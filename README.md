@@ -57,6 +57,43 @@ Open the folder in VSCode and hit `F5` to start an Extension Development Host, t
 
 See `docs/vscode.md` for a full walkthrough of the available commands, multi-turn response history, and configuration options.
 
+## Frontend (VS Code Extension) – Contributor Notes
+
+If you’re joining to improve the extension UI/UX, here’s the quickest path to get productive:
+
+### Dev Setup
+- Workspace: `vscode-extension/`
+- Install deps: `npm install`
+- Type-check/build: `npm run compile`
+- Package (when network is available): `npx @vscode/vsce package`
+- Run in dev: open the repo in VS Code → press `F5` to launch the Extension Development Host → command palette: “Local Code Assistant: Run Query”.
+
+### Key Files
+- `src/extension.ts`  
+  - Registers the webview view (`localCodeAssistant.history`), manages form state, persists history to `globalState`, shells out to `scripts/cli/langgraph_agent.py`.  
+  - Suggestions (`@file`) are gathered via `vscode.workspace.findFiles` (limited to 30) and sent to the webview on `hydrate`.
+- `media/icon.svg`  
+  - Sidebar icon.
+- `dist/extension.js`  
+  - Built output (do not edit directly; edit `src/extension.ts` and recompile).
+
+### Webview Behaviour (current)
+- Form state is persisted via `vscode.setState` and hydrated from the extension on load.
+- “New Chat” clears inputs but keeps past responses visible (for now). History is always shown.
+- @-context suggestions appear when typing `@...` in the context box (ensure hydrate/suggestions log shows a non-zero count).
+- Backend call errors (e.g., Ollama not running) surface as response text (`Agent execution error: [Errno 111] Connection refused`).
+
+### Common Debug Tips
+- Output channel: “Local Code Assistant” shows the CLI args, timeouts, and exit codes.
+- Developer Tools console: look for `[local-code-assistant/webview]` logs; if suggestions don’t show, check the hydrate log and the `findFiles` limit.
+- If the UI “resets” when switching tabs, confirm `hydrate` is firing and `vscode.setState` is being applied in the webview.
+
+### UX Ideas to Consider
+- Optional “Show history” toggle (hide history by default on first load).
+- Validate context entries (drop stray `@` tokens, surface missing files).
+- Add lightweight status/streaming indicator on Run.
+- Make context suggestions scrollable and compact when many files are present.
+
 ## Diagnostics & Manual Tests
 
 ```bash
