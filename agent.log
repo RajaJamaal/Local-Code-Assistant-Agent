@@ -12,3 +12,11 @@
 2025-11-19 12:37:09,035 - httpx - INFO - HTTP Request: POST http://127.0.0.1:11434/api/chat "HTTP/1.1 200 OK"
 2025-11-22 17:42:45,614 - src.agent.manager - INFO - Agent initialized with model: codellama:7b-code-q4_K_M (temp=0.1)
 2025-11-22 17:43:33,932 - httpx - INFO - HTTP Request: POST http://127.0.0.1:11434/api/chat "HTTP/1.1 200 OK"
+2025-11-29 21:58:01,092 - src.agent.manager - INFO - Agent initialized with model: phi4-mini:3.8b (temp=0.1)
+2025-11-29 21:58:05,570 - httpx - INFO - HTTP Request: POST http://127.0.0.1:11434/api/chat "HTTP/1.1 200 OK"
+2025-11-29 21:58:10,584 - src.agent.manager - INFO - Processed query: analyze the provided context and give me a summary...
+2025-11-29 22:06:52,413 - src.agent.manager - INFO - Agent initialized with model: phi4-mini:3.8b (temp=0.1)
+2025-11-29 22:07:43,915 - httpx - INFO - HTTP Request: POST http://127.0.0.1:11434/api/chat "HTTP/1.1 200 OK"
+2025-11-29 22:36:36,687 - src.agent.manager - INFO - Agent initialized with model: phi4-mini:3.8b (temp=0.1)
+2025-12-06 01:46:28,602 - src.agent.manager - INFO - Agent initialized with model: phi4-mini:3.8b (temp=0.1)
+2025-12-06 01:46:28,607 - src.agent.manager - INFO - Processed query: summarize the provided context...
