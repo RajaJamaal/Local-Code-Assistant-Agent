@@ -87,7 +87,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://example.com/your-private-repo.git"
+    "url": "https://github.com/RajaJamaal/Local-Code-Assistant-Agent.git"
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
