@@ -1,0 +1,42 @@
+# Working agreement for AI-assisted sessions
+
+This file is for Claude Code and other coding agents working in this repository. Humans are welcome to read it too. The plan lives in [docs/ROADMAP.md](docs/ROADMAP.md), and the findings it answers are in [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md). Finding IDs such as CORE-1 refer to the audit.
+
+## How work is delivered
+
+- One branch per roadmap phase, named `type/short-scope` (for example `fix/security-hardening`).
+- Branch each phase from an up-to-date `main`, and only after the previous phase's pull request has merged. Do not stack branches.
+- Small [Conventional Commits](https://www.conventionalcommits.org/), such as `feat(agent): …`, `fix(extension): …` or `docs: …`. Each commit does one thing and builds on its own.
+- Before every push, lint, type checks and tests pass locally (`make test-all` until Phase 1 adds `make check`). Every behaviour change ships with tests.
+- Every pull request has:
+  - a description with Why, What changed, How verified and Follow-ups (see `.github/pull_request_template.md`)
+  - a CHANGELOG entry under `Unreleased`
+  - docstrings or TSDoc on public code
+  - an ADR in `docs/adr/` for each significant decision
+  - updated README and docs
+  - the phase's row in the roadmap's Status table updated
+- After opening a pull request, stop and wait for the maintainer's review.
+
+## What needs the maintainer's explicit approval
+
+- Merging any pull request. The maintainer reviews and merges every one.
+- Force-pushes and any history rewrite.
+- Deleting branches, locally or on GitHub.
+- Releases and tags.
+- Downloading new models.
+
+Pushing a feature branch and opening its pull request do not need approval.
+
+## Repository conventions
+
+- Python dependencies are declared in `pyproject.toml` and pinned in `uv.lock` (ADR-0001). Use `uv sync` and `uv run`. Do not add `requirements.txt` or `pip install` into the environment.
+- Generated files are never committed: `.venv/`, `node_modules/`, `dist/`, `*.vsix`, bytecode, logs and test outputs. `.gitignore` covers them.
+- Tests and scripts must not write into the repository root. Use a temporary directory.
+- Do not edit `vscode-extension/dist/`. Edit `vscode-extension/src/` and run `npm run compile`.
+
+## Local environment
+
+- Ollama runs as a system service on `127.0.0.1:11434` with `phi4-mini:3.8b`. Never start a second Ollama server.
+- The target machine is a laptop CPU at about 12 prompt tokens per second, so a large prompt takes minutes. Keep prompts small, and use `LANGGRAPH_AGENT_MOCK=1` or a fake model when the model's answer does not matter.
+- With phi4-mini, Ollama's native tool calls fail. JSON output constrained by an `anyOf` schema, one branch per tool, works (audit CORE-2).
+- CI has no Ollama, so tests must not need a real model.

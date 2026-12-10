@@ -1,0 +1,18 @@
+[project]
+name = "local-code-assistant"
+version = "0.1.0"
+description = "A local coding agent for VS Code, built on LangGraph and a small Ollama model"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "langchain-core>=1.0.4",
+    "langchain-ollama>=1.0.0",
+    "langgraph>=1.0.3",
+    # Used only by src/agent/manager.py; Phase 3 removes that use.
+    "psutil>=5.9",
+]
+
+[tool.uv]
+# Not installable yet: the scripts import `src` from the repository root.
+# Phase 4 turns this into the installable `lca` package.
+package = false

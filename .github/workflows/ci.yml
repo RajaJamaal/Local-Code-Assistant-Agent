@@ -11,21 +11,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: '3.12'
-      - name: Set up virtualenv
-        run: |
-          python -m venv .venv
-          . .venv/bin/activate
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
       - name: Run CLI regression tests
         run: |
-          . .venv/bin/activate
-          python tests/manual/test_cli_simple_suite.py
-          python tests/manual/test_cli_json.py
-          LANGGRAPH_AGENT_MOCK=1 python tests/manual/test_cli_langgraph_mock.py
+          uv run --locked python tests/manual/test_cli_simple_suite.py
+          uv run --locked python tests/manual/test_cli_json.py
+          LANGGRAPH_AGENT_MOCK=1 uv run --locked python tests/manual/test_cli_langgraph_mock.py
       - uses: actions/setup-node@v4
         with:
           node-version: '18'

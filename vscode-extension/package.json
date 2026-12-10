@@ -87,12 +87,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://example.com/your-private-repo.git"
+    "url": "https://github.com/RajaJamaal/Local-Code-Assistant-Agent.git"
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./"
+    "watch": "tsc -watch -p ./",
+    "package:vsix": "npm run compile && npx @vscode/vsce package",
+    "package:install": "npm run compile && npx @vscode/vsce package && code --install-extension ./local-code-assistant-0.0.1.vsix --force"
   },
   "devDependencies": {
     "@types/node": "^18.19.0",
