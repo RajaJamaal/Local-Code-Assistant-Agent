@@ -30,6 +30,9 @@ Local-first LangGraph/LangChain playground for experimenting with file-oriented 
 # Heuristic (LLM-free) workflow for simple file commands
 python3 scripts/cli/local_assistant.py --interactive
 
+# Interactive chat assistant (improved simple agent)
+python3 scripts/cli/interactive_assistant.py
+
 # Full LangGraph agent using the local Ollama model
 python3 scripts/cli/langgraph_agent.py --interactive --model phi4-mini:3.8b
 
@@ -114,6 +117,9 @@ LANGGRAPH_AGENT_MOCK=1 python tests/manual/test_cli_langgraph_mock.py
 
 # Confirm filesystem helpers are healthy
 python tests/manual/test_direct_write.py
+
+# Interactive tool to debug file operations (list, read, write)
+python scripts/diagnostics/debug_file_tools.py
 ```
 
 ## Automation Shortcuts

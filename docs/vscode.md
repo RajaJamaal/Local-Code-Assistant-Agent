@@ -23,6 +23,7 @@ Open the `vscode-extension/` folder in VSCode and press `F5` to start an **Exten
 
 - **Local Code Assistant: Run Query** – prompt for any command
 - **Local Code Assistant: Use Selection** – send current selection (+ optional instructions) to the CLI
+- **Local Code Assistant: Open History Panel** – manually reveal the history sidebar
 
 Responses now appear both in the output channel and in a history-enabled webview sidebar. The sidebar hosts a chat-style form with fields for the prompt, optional context, backend/model selectors, and a temperature slider—mirroring a typical coding assistant UI.
 
