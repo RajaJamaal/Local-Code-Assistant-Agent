@@ -5,6 +5,7 @@ Command-line interface for the LangGraph-powered coding agent.
 Supports both LangGraph (LLM-powered) and simple heuristic backends so the tool
 can run even when the local LLM isn't available yet.
 """
+
 import argparse
 import json
 import os
@@ -33,7 +34,9 @@ def format_response(success: bool, message: str, json_output: bool) -> None:
         print(f"{prefix} {message}")
 
 
-def run_interactive(runner: QueryRunner, json_output: bool, temperature: float, context: Optional[str]) -> None:
+def run_interactive(
+    runner: QueryRunner, json_output: bool, temperature: float, context: Optional[str]
+) -> None:
     """Interactive REPL loop for the agent."""
     print("🤖 Local Code Assistant (type 'exit' to quit)")
     while True:
@@ -52,7 +55,9 @@ def run_interactive(runner: QueryRunner, json_output: bool, temperature: float, 
         run_and_report(runner, user_input, context, json_output)
 
 
-def run_and_report(runner: QueryRunner, query: str, context: Optional[str], json_output: bool) -> None:
+def run_and_report(
+    runner: QueryRunner, query: str, context: Optional[str], json_output: bool
+) -> None:
     """Execute a single query and format the response."""
     try:
         response = runner(query, context)
@@ -67,8 +72,10 @@ def create_runner(backend: str, model_name: str, temperature: float) -> QueryRun
         return create_simple_runner()
 
     if USE_LANGGRAPH_MOCK:
+
         def mock_runner(query: str, _context: Optional[str]) -> str:
             return f"[Mock LangGraph response] {query}"
+
         return mock_runner
 
     from src.agent.manager import AgentManager  # Local import to avoid heavy deps during --help
@@ -77,7 +84,9 @@ def create_runner(backend: str, model_name: str, temperature: float) -> QueryRun
     manager.initialize_agent(model_name=model_name, temperature=temperature)
 
     def langgraph_runner(query: str, context: Optional[str]) -> str:
-        return manager.process_query(query, context=context, model_name=model_name, temperature=temperature)
+        return manager.process_query(
+            query, context=context, model_name=model_name, temperature=temperature
+        )
 
     return langgraph_runner
 

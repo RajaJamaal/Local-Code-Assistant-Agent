@@ -3,6 +3,7 @@
 Smoke test for the langgraph_agent.py CLI JSON mode.
 Runs with the simple backend so it does not require the LLM stack.
 """
+
 import json
 import os
 import subprocess

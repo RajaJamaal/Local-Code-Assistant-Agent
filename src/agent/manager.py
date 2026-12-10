@@ -3,6 +3,7 @@ import gc
 import logging
 from src.agent.graph import CodeAssistantAgent
 
+
 class AgentManager:
     def __init__(self, max_memory_gb=16):
         self.agent = None
@@ -14,11 +15,8 @@ class AgentManager:
     def _setup_logging(self):
         logging.basicConfig(
             level=logging.INFO,
-            format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-            handlers=[
-                logging.FileHandler('agent.log'),
-                logging.StreamHandler()
-            ]
+            format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+            handlers=[logging.FileHandler("agent.log"), logging.StreamHandler()],
         )
         return logging.getLogger(__name__)
 
@@ -38,13 +36,19 @@ class AgentManager:
             self.logger.warning("High memory usage detected, clearing cache")
             gc.collect()
 
-    def process_query(self, query: str, context: str | None = None, model_name: str | None = None, temperature: float | None = None):
+    def process_query(
+        self,
+        query: str,
+        context: str | None = None,
+        model_name: str | None = None,
+        temperature: float | None = None,
+    ):
         """Process a user query with error handling."""
         desired_model = model_name or self.model_name or "phi4-mini:3.8b"
         desired_temp = temperature if temperature is not None else (self.temperature or 0.1)
         if not self.agent or desired_model != self.model_name or desired_temp != self.temperature:
             self.initialize_agent(model_name=desired_model, temperature=desired_temp)
-        
+
         try:
             self.check_memory()
             response = self.agent.invoke(query, context=context)

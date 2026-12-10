@@ -3,6 +3,7 @@
 Ensures the LangGraph backend can be mocked via LANGGRAPH_AGENT_MOCK=1.
 This allows CI to cover the LangGraph code path without requiring Ollama.
 """
+
 import json
 import os
 import subprocess
