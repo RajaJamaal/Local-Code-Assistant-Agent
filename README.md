@@ -8,7 +8,8 @@ Local-first LangGraph/LangChain playground for experimenting with file-oriented 
 
 - `src/` – production code (`agent`, `tools`, `utils`) powering LangGraph and heuristic agents.
 - `scripts/cli/` – runnable entry points (heuristic CLI, LangGraph CLI, interactive demo).
-- `tests/manual/` – the three regression scripts that CI runs.
+- `tests/` – the pytest suite; see [tests/README.md](tests/README.md).
+- `examples/sample-workspace/` – the folder F5 opens for trying the extension.
 - `vscode-extension/` – the VS Code extension.
 - `docs/` – the roadmap, the audit, and the extension guide.
 
@@ -50,14 +51,12 @@ The `vscode-extension/` folder contains an extension that shells out to the Lang
 
 ```bash
 cd vscode-extension
-npm install
+npm ci
 npm run compile
-# optional: create .vsix for local install
-npm install -g @vscode/vsce
-vsce package
+npm run package:vsix   # optional: build a .vsix for a local install
 ```
 
-Open the folder in VSCode and hit `F5` to start an Extension Development Host, then run **Local Code Assistant: Run Query** from the command palette. The extension exposes settings for the Python path, CLI location, working directory, and Ollama model so it can adapt to different setups.
+Open the repository root in VS Code and press `F5`. That compiles the extension and opens `examples/sample-workspace` in an Extension Development Host, wired to this repository's CLI and `.venv` (see [its README](examples/sample-workspace/README.md)). Run `make setup` first. Then run **Local Code Assistant: Run Query** from the command palette. The extension exposes settings for the Python path, CLI location, working directory, and Ollama model so it can adapt to different setups.
 
 See `docs/vscode.md` for a full walkthrough of the available commands, multi-turn response history, and configuration options.
 
@@ -67,10 +66,11 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 
 ### Dev Setup
 - Workspace: `vscode-extension/`
-- Install deps: `npm install`
+- Install deps: `npm ci` (or `make setup` for everything)
+- Lint: `npm run lint`
 - Type-check/build: `npm run compile`
-- Package (when network is available): `npx @vscode/vsce package`
-- Run in dev: open the repo in VS Code → press `F5` to launch the Extension Development Host → command palette: “Local Code Assistant: Run Query”.
+- Package: `npm run package:vsix`
+- Run in dev: open the repository root in VS Code → press `F5` → the Extension Development Host opens `examples/sample-workspace` → command palette: “Local Code Assistant: Run Query”.
 
 ### Key Files
 - `src/extension.ts`
@@ -98,35 +98,30 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 - Add lightweight status/streaming indicator on Run.
 - Make context suggestions scrollable and compact when many files are present.
 
-## Regression Tests
-
-None of these needs Ollama. A pytest suite replaces them in Phase 1 of the roadmap.
+## Tests and Checks
 
 ```bash
-# Regression test for simple backend (text responses)
-uv run tests/manual/test_cli_simple_suite.py
-
-# Validate CLI JSON mode (simple backend)
-uv run tests/manual/test_cli_json.py
-
-# Mocked LangGraph backend (exercises CLI JSON mode without Ollama)
-LANGGRAPH_AGENT_MOCK=1 uv run tests/manual/test_cli_langgraph_mock.py
+make check   # ruff, ESLint, mypy, tsc and pytest with coverage: what CI runs
+make test    # pytest only
 ```
+
+No test needs Ollama: a fake chat model stands in for it, and every test runs in a temporary folder. Known bugs from the audit are strict `xfail` tests; [tests/README.md](tests/README.md) explains them and maps each finding to its test.
+
+To run the checks before every commit, install the hooks once with `uv run pre-commit install`.
 
 ## Automation Shortcuts
 
 Common tasks are available via `make`:
 
 ```bash
-make setup           # create .venv from uv.lock
-make test-cli        # run simple-backend regression test
-make test-json       # run CLI JSON-mode test
-make test-llm        # run LangGraph mock-path test
-make test-all        # run all three regression tests
-make build-extension # install npm deps and build the VSCode extension
-make package-extension # build and package VSCode extension into a .vsix
+make setup             # install Python and npm dependencies from the lockfiles
+make check             # lint, type checks and tests
+make format            # apply ruff fixes and formatting
+make audit             # known vulnerabilities in locked dependencies
+make build-extension   # build the VS Code extension
+make package-extension # build and package the extension into a .vsix
 ```
 
 ## Continuous Integration
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `main`: it installs the locked dependencies with uv, runs the three regression tests, and builds the VS Code extension. CI has no Ollama, so it never calls a model.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `main`, in three jobs: Python (ruff, mypy, pytest with a coverage summary), the extension (ESLint and the build on Node 22), and a dependency audit (pip-audit and npm audit). CI has no Ollama, so it never calls a model. Dependabot proposes weekly dependency updates.
