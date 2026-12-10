@@ -2,33 +2,74 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main]
   pull_request:
-    branches: [ main, master ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  tests:
+  python:
+    name: Python (lint, types, tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
         with:
-          python-version: '3.12'
+          python-version: "3.12"
           enable-cache: true
       - name: Install dependencies
         run: uv sync --locked
-      - name: Run CLI regression tests
+      - name: Lint
         run: |
-          uv run --locked python tests/manual/test_cli_simple_suite.py
-          uv run --locked python tests/manual/test_cli_json.py
-          LANGGRAPH_AGENT_MOCK=1 uv run --locked python tests/manual/test_cli_langgraph_mock.py
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-          cache: 'npm'
-          cache-dependency-path: vscode-extension/package-lock.json
-      - name: Build VSCode extension
+          uv run --locked ruff check --output-format=github
+          uv run --locked ruff format --check
+      - name: Type check
+        run: uv run --locked mypy
+      - name: Test
+        run: uv run --locked pytest --cov
+      - name: Coverage summary
+        if: always()
+        run: uv run --locked coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+  extension:
+    name: Extension (lint, types, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run compile
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: pip-audit (locked runtime dependencies)
         run: |
-          npm ci
-          npm run compile
+          uv export --frozen --no-dev --no-emit-project --format requirements-txt --quiet > requirements-audit.txt
+          uvx pip-audit --requirement requirements-audit.txt --disable-pip --require-hashes
+      - name: npm audit
+        working-directory: vscode-extension
+        run: npm audit --audit-level=moderate
