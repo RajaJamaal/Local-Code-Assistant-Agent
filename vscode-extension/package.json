@@ -94,11 +94,15 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "package:vsix": "npm run compile && npx @vscode/vsce package",
-    "package:install": "npm run compile && npx @vscode/vsce package && code --install-extension ./local-code-assistant-0.0.1.vsix --force"
+    "package:install": "npm run compile && npx @vscode/vsce package && code --install-extension ./local-code-assistant-0.0.1.vsix --force",
+    "lint": "eslint src"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/node": "^18.19.0",
     "@types/vscode": "^1.85.0",
-    "typescript": "^5.4.0"
+    "eslint": "^9.39.5",
+    "typescript": "^5.4.0",
+    "typescript-eslint": "^8.75.0"
   }
 }
