@@ -1,18 +1,35 @@
-.PHONY: setup test-cli test-json test-llm test-all build-extension package-extension clean
+# Common tasks. `make check` runs everything CI runs, except the audits.
 
-setup:
+PY_REQS := .venv/audit-requirements.txt
+
+.PHONY: setup check lint format typecheck test audit build-extension package-extension clean
+
+setup:            ## Install Python and extension dependencies from the lockfiles
 	uv sync --locked
+	cd vscode-extension && npm ci
 
-test-cli:
-	uv run --locked python tests/manual/test_cli_simple_suite.py
+check: lint typecheck test
 
-test-json:
-	uv run --locked python tests/manual/test_cli_json.py
+lint:             ## ruff and ESLint, without changing files
+	uv run --locked ruff check
+	uv run --locked ruff format --check
+	cd vscode-extension && npm run --silent lint
 
-test-llm:
-	LANGGRAPH_AGENT_MOCK=1 uv run --locked python tests/manual/test_cli_langgraph_mock.py
+format:           ## Apply ruff's fixes and formatting
+	uv run --locked ruff check --fix
+	uv run --locked ruff format
 
-test-all: test-cli test-json test-llm
+typecheck:        ## mypy and the TypeScript compiler
+	uv run --locked mypy
+	cd vscode-extension && npx tsc -p ./ --noEmit
+
+test:             ## pytest with branch coverage
+	uv run --locked pytest --cov
+
+audit:            ## Known vulnerabilities in the locked dependencies
+	uv export --frozen --no-dev --no-emit-project --format requirements-txt --quiet > $(PY_REQS)
+	uvx pip-audit --requirement $(PY_REQS) --disable-pip --require-hashes
+	cd vscode-extension && npm audit --audit-level=moderate
 
 build-extension:
 	cd vscode-extension && npm ci && npm run compile
@@ -21,4 +38,5 @@ package-extension: build-extension
 	cd vscode-extension && npx --yes @vscode/vsce package
 
 clean:
-	rm -rf .venv vscode-extension/node_modules vscode-extension/dist vscode-extension/*.vsix
+	rm -rf .venv vscode-extension/node_modules vscode-extension/dist vscode-extension/*.vsix \
+		.pytest_cache .mypy_cache .ruff_cache .coverage htmlcov
