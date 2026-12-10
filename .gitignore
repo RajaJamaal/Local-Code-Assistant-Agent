@@ -1,6 +1,27 @@
+# Python
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node and the VS Code extension
 node_modules/
 dist/
+out/
+*.vsix
+.vscode-test/
+
+# Logs and test outputs
+*.log
+cli_simple_suite.txt
+cli_json_test.txt
+
+# Local environment and editor files
+.env
 .DS_Store
