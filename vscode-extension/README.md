@@ -24,5 +24,5 @@ Use the “Local Code Assistant: Run Query” command from the palette to ask th
 
 ### Commands
 
-- **Local Code Assistant: Run Query** – prompts for a free-form question and streams the response.
+- **Local Code Assistant: Run Query** – prompts for a free-form question and shows the response when the agent finishes.
 - **Local Code Assistant: Use Selection** – sends the current editor selection (optionally with extra instructions) to the CLI, which is handy for quick reviews or file-specific tasks.
