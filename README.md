@@ -73,12 +73,12 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 - Run in dev: open the repo in VS Code → press `F5` to launch the Extension Development Host → command palette: “Local Code Assistant: Run Query”.
 
 ### Key Files
-- `src/extension.ts`  
-  - Registers the webview view (`localCodeAssistant.history`), manages form state, persists history to `globalState`, shells out to `scripts/cli/langgraph_agent.py`.  
+- `src/extension.ts`
+  - Registers the webview view (`localCodeAssistant.history`), manages form state, persists history to `globalState`, shells out to `scripts/cli/langgraph_agent.py`.
   - Suggestions (`@file`) are gathered via `vscode.workspace.findFiles` (limited to 30) and sent to the webview on `hydrate`.
-- `media/icon.svg`  
+- `media/icon.svg`
   - Sidebar icon.
-- `dist/extension.js`  
+- `dist/extension.js`
   - Built output (do not edit directly; edit `src/extension.ts` and recompile).
 
 ### Webview Behaviour (current)

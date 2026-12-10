@@ -1,6 +1,6 @@
 ## VSCode Extension (Local Code Assistant)
 
-This extension shells out to `scripts/cli/langgraph_agent.py` and displays the response inside VSCode.  
+This extension shells out to `scripts/cli/langgraph_agent.py` and displays the response inside VSCode.
 It is intentionally minimal so you can iterate on the Python agent without shipping data to external services.
 
 ### Setup
@@ -11,7 +11,7 @@ npm install
 npm run compile
 ```
 
-Open this folder in VSCode and press `F5` to launch an Extension Development Host.  
+Open this folder in VSCode and press `F5` to launch an Extension Development Host.
 Use the “Local Code Assistant: Run Query” command from the palette to ask the agent for help.
 
 ### Settings
