@@ -1,0 +1,271 @@
+# Roadmap
+
+**Status: approved 2026-12-10.** This plan answers the [2026-12-10 audit](audit/2026-12-10-audit.md); finding IDs such as CORE-1 refer to it.
+
+## Goals
+
+1. The agent reads and changes code in the user's own projects, reliably, with a 3–4B model on a laptop CPU.
+2. Nothing is written to disk or executed without the user's approval.
+3. Output starts appearing quickly, any request can be stopped, and nothing depends on a fixed timeout.
+4. Every claim about quality or speed is backed by a repeatable evaluation.
+5. The repository reads as a professional project: small reviewed pull requests, tests, decision records and releases.
+
+## Target architecture
+
+```mermaid
+flowchart LR
+  subgraph EXT["VS Code extension (TypeScript)"]
+    UI["Chat view<br/>webview, nonce CSP"]
+    CTX["Context collector<br/>@ files, selection, token budget"]
+    CLIENT["Agent client<br/>one process per window"]
+    REVIEW["Change review<br/>diff editor, WorkspaceEdit"]
+  end
+  subgraph AGENT["Agent: Python package lca, long-lived"]
+    RPC["Protocol<br/>JSON-RPC 2.0 over stdio"]
+    LOOP["LangGraph loop<br/>model step, tool step, final answer"]
+    STRAT["Tool-calling strategy<br/>constrained JSON or native"]
+    TOOLS["Workspace tools<br/>list, read, search, edit, run"]
+    BOX["Sandbox<br/>resolved paths, allowlist"]
+  end
+  OLLAMA[("Ollama<br/>phi4-mini:3.8b")]
+  UI <--> CLIENT
+  CTX --> CLIENT
+  CLIENT <-->|"one JSON message per line"| RPC
+  RPC <--> LOOP
+  LOOP --> STRAT --> OLLAMA
+  LOOP --> TOOLS --> BOX
+  RPC -->|"approval request"| REVIEW
+```
+
+### VS Code extension
+
+- **Chat view.** A webview with its own `media/` script and stylesheet, a nonce-based Content Security Policy without `'unsafe-inline'`, VS Code theme colours, and incremental rendering of streamed text.
+- **Context collector.** Resolves `@file` references and the current selection, checks every real path against the workspace root, and fits the result into a token budget. Whole editors are no longer sent automatically; the agent reads more through its tools when it needs to.
+- **Agent client.** Starts one agent process per window, exchanges messages with it over stdin and stdout, restarts it after a crash, and turns VS Code's cancellation into `cancel` messages.
+- **Change review.** Every proposed edit opens in VS Code's diff editor with Apply and Reject. Approved edits are applied as a `WorkspaceEdit`, so they can be undone and they respect unsaved changes. Commands are shown with their exact arguments before they run.
+
+### Agent
+
+- **An installable package, `lca`.** One command with subcommands (`lca run`, `lca chat`, `lca serve`, `lca doctor`), so the extension works in any folder and no `sys.path` hacks remain.
+- **Protocol.** JSON-RPC 2.0, one message per line over stdio. Message types are defined once with pydantic, mirrored as TypeScript types, and documented in `docs/protocol.md`.
+- **Agent loop.** A LangGraph graph that alternates model steps and tool steps until the model gives a final answer, with a step limit, an error budget and streamed events.
+- **Tool-calling strategy.** Pluggable:
+  - `constrained` (the default) decodes each model step under a JSON schema generated from the tool definitions: one `anyOf` branch per tool, the action name as a constant, every argument required. This is the method that scored 4/4 in the audit.
+  - `native` uses `bind_tools` for models whose tool calls Ollama parses reliably.
+  - `auto` chooses per model.
+- **Workspace tools.**
+  - `list_dir`.
+  - `read_file`, with line ranges and a size cap.
+  - `search`.
+  - `propose_edit`, which returns a change for review instead of writing.
+  - `run_command`, off by default. It runs only allowlisted programs, with no shell, after approval, under a timeout.
+- **Sandbox.** Every path is fully resolved, symlinks included, and must stay under the workspace root. `.git/` and similar folders are off limits.
+- **Model runtime.** Ollama through `langchain-ollama`:
+  - `keep_alive` keeps the model loaded between requests.
+  - The prompt is laid out stable-prefix-first, so Ollama can reuse its cache.
+  - `lca doctor` checks the server, the model and its capabilities.
+
+### Quality and delivery
+
+- pytest with a fake chat model for the agent loop; contract tests that run the same protocol messages against both sides; VS Code extension tests.
+- ruff, mypy, ESLint and `tsc --strict`; `pip-audit` and `npm audit`; Dependabot.
+- An evaluation harness that runs a task suite across models and strategies, measuring success rate, valid tool-call rate, steps, latency and prompt tokens.
+- Tagged releases built by CI, with the `.vsix` and the Python wheel attached to a GitHub Release.
+
+### One request, end to end
+
+1. The user asks to add a function `add(a, b)` to `utils/math_ops.py`. The extension sends a `chat` request with the prompt, the selection and any `@` files, within the token budget.
+2. The model's first step returns `{"action": "read_file", "file_path": "utils/math_ops.py"}`, and the tool reads the file inside the sandbox.
+3. The next step returns a `propose_edit` action. The agent sends an approval request carrying the new content.
+4. The extension opens a diff. The user clicks Apply; the change lands as a normal, undoable editor edit, and the extension reports it as approved.
+5. The model returns its final answer, streamed into the chat as it is generated. Stop cancels the request at any point.
+
+### Decisions this design rests on
+
+Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the phase that introduces it.
+
+| ADR | Decision | Reason | Phase |
+| --- | --- | --- | --- |
+| 0001 | Manage Python dependencies with `uv`, `pyproject.toml` and a lockfile | Reproducible installs; undeclared and outdated packages (BUG-2, SEC-5) | 0 |
+| 0002 | Constrained JSON tool calling by default | Native tool calls 0 of 3, constrained 4 of 4 with phi4-mini (CORE-2) | 3 |
+| 0003 | Remove the keyword "simple" backend | It misroutes requests and corrupts input (BUG-1, BUG-4); a fake model covers CI | 3 |
+| 0004 | Token budget instead of whole editors | About 12 prompt tokens per second on the target CPU (PERF-1) | 3 |
+| 0005 | One long-lived agent process speaking JSON-RPC over stdio | A process per request costs over a second and rules out streaming and cancel (PERF-2) | 4 |
+| 0006 | The extension applies edits after review | Undo, unsaved buffers and diff view; nothing is written without approval | 5 |
+
+## Phases
+
+Each phase is one branch and one pull request, branched from an up-to-date `main` after the previous pull request is merged.
+
+### Phase 0: `chore/repo-hygiene`
+
+Fixes HYG-1, HYG-3 (dead code), HYG-6, BUG-2, SEC-5 (pinning), and DOC-1 and DOC-3 (in part).
+
+- Commit the staged work-in-progress first, unchanged: removal of the commented-out extension code, the README and docs additions, and the packaging scripts.
+- Stop tracking `.venv/`, `node_modules/`, `dist/`, `*.vsix`, `*.pyc`, logs and test outputs, and extend `.gitignore` to cover them.
+- Delete code with no remaining purpose:
+  - `scripts/maintenance/` and `scripts/diagnostics/`.
+  - The broken `tests/manual` scripts. The three CI scripts stay until Phase 1 replaces them.
+  - `src/agent/simple_agent.py`, and the empty `src/api` and `src/tests` packages.
+- Replace `requirements.txt` with `pyproject.toml` and `uv.lock`:
+  - Drop the unused `requests`, `python-dotenv` and `langchain-community`.
+  - Declare `psutil` until Phase 3 removes its only use.
+  - Update the Makefile and CI to match.
+- Add `CHANGELOG.md`, `CLAUDE.md` (the working agreement for AI-assisted sessions), this roadmap, the audit, `docs/adr/` (a template and ADR-0001), and `.github/pull_request_template.md`.
+- Remove README claims that are not true today.
+
+Acceptance criteria:
+
+- `git ls-files` lists only source, docs and configuration, and `.gitignore` keeps generated files out.
+- In a fresh clone, `uv sync` followed by the three CI scripts passes, and `--backend langgraph` starts without `ModuleNotFoundError`.
+- The README's instructions match what the code does.
+- CI passes.
+
+### Phase 1: `test/ci-foundation`
+
+Fixes HYG-2 and HYG-4, and DOC-2.
+
+- A pytest suite with a temporary-workspace fixture and a fake chat model, so CI needs no Ollama. The three CI scripts are ported. Known bugs are captured as strict `xfail` tests that will fail loudly once fixed, so they get switched to normal tests.
+- ruff (lint and format), mypy and ESLint, all run by `make check`, plus a `pre-commit` configuration.
+- `.vscode/launch.json` and `tasks.json`, so F5 opens a development window on a sample folder.
+- CI: lint, type check, tests and extension build on Node 22 LTS; `pip-audit` and `npm audit`; Dependabot for pip, npm and GitHub Actions.
+
+Acceptance criteria:
+
+- `make check` passes locally and in CI, and coverage is reported.
+- Every audit finding that can be tested has a test, passing or strict `xfail`.
+- Pressing F5 opens a working development host.
+
+### Phase 2: `fix/security-hardening`
+
+Fixes SEC-1 to SEC-4, SEC-6 and PERF-3. This lands before Phase 3 because enabling tools turns these from latent into live.
+
+- A sandbox module: resolved real paths, containment under the workspace root, size caps.
+- `run_command` replaces `execute_command`:
+  - arguments passed as a list, never through a shell
+  - an allowlist of programs
+  - approval before running
+  - a timeout and an output cap
+  - off by default
+- In the webview, the DOM is built with `textContent`, the CSP uses a nonce without `'unsafe-inline'`, and incoming messages are validated.
+- `@` references are confined to the workspace, and context is sent over stdin instead of the command line.
+- Settings that name executables are machine-scoped, and the extension declares that it does not support untrusted workspaces.
+
+Acceptance criteria:
+
+- Each security finding has a regression test that fails on `main` and passes on the branch.
+- A file named `<img src=x onerror=alert(1)>.py` appears as plain text in the suggestion list. This is checked by hand, with a screenshot in the pull request.
+
+### Phase 3: `feat/agent-core`
+
+Fixes CORE-1, CORE-2, BUG-1, BUG-3, BUG-4 and BUG-6, the agent side of PERF-1, and the rest of HYG-3.
+
+- The package moves to `src/lca/` with the `lca` command. There is one CLI and one agent; the keyword backend is removed.
+- Pluggable tool-calling strategies (`constrained` by default, `native`), a real system prompt, a step limit, an error budget and structured events. Failures are reported as failures.
+- A token budget with a stable-prefix prompt layout. The extension stops sending whole editors and sends `@` files and the selection instead.
+- ADR-0002, ADR-0003 and ADR-0004.
+
+Acceptance criteria:
+
+- On the development machine with `phi4-mini:3.8b`, `lca run` completes three tasks, with wall times recorded in the pull request:
+  - create `hello.py`
+  - add `add(a, b)` to `utils/math_ops.py`
+  - read and summarise `README.md`
+- Deterministic tests with the fake model cover tool call, observation and final answer, the step limit, and error reporting.
+- With Ollama stopped, the CLI returns a clear error with `success: false`.
+
+### Phase 4: `feat/agent-server`
+
+Fixes CORE-3 and PERF-2.
+
+- `lca serve --stdio` speaks JSON-RPC 2.0, one message per line:
+  - Requests: `initialize`, `chat`, `cancel`, `approval/respond` and `shutdown`.
+  - Notifications for streamed text, steps, approval requests, final answers and errors.
+  - Documented in `docs/protocol.md` and ADR-0005.
+- Text streamed from Ollama through LangGraph; cancellation that aborts the model request; `keep_alive`; `lca doctor`.
+- The extension's agent client: one process per window, restart with backoff, request IDs, a Stop button, and no fixed timeout.
+
+Acceptance criteria:
+
+- The extension works with any folder open, and the `cliPath` setting is gone.
+- Text appears while the model is generating, and Stop ends a request within one second.
+- One agent process runs per window, not one per request.
+- The same protocol messages pass the contract tests on both sides.
+
+### Phase 5: `feat/extension-ux`
+
+Fixes BUG-5, BUG-7, HYG-5 and PERF-4, and adds change review.
+
+- The webview is rebuilt as separate files:
+  - theme colours
+  - Markdown and code rendering
+  - copy buttons and history
+- Around the chat:
+  - a status bar item showing Ollama and model status
+  - a model picker listing installed models
+  - fuzzy `@` search across the whole workspace
+- Change review: the diff editor with Apply and Reject, applied through `WorkspaceEdit`, and an approval dialog for commands. ADR-0006.
+- Extension tests in CI with `@vscode/test-electron` under xvfb.
+
+Acceptance criteria:
+
+- No file changes without Apply, and applied changes undo with Ctrl+Z.
+- Light, dark and high-contrast themes render correctly, with screenshots in the pull request.
+- The extension tests pass in CI.
+
+### Phase 6: `feat/evals`
+
+- `evals/` holds tasks as YAML, each with:
+  - a prompt
+  - a fixture workspace
+  - checks, such as a file exists, its content matches, it compiles, or its unit tests pass
+- A runner across models, strategies and repetitions writes JSON results and a Markdown report with charts to `docs/evals/`.
+- The comparison covers `phi4-mini` with native and constrained tool calling, plus two or three other small tool-capable models. Downloading them needs the maintainer's approval.
+
+Acceptance criteria:
+
+- One command reproduces the report, and the README's claims cite it.
+
+### Phase 7: `docs/release-v0.2.0`
+
+Fixes the rest of DOC-1 and DOC-3, and HYG-6 (metadata).
+
+- A README rewrite covering what the project is, a demo GIF, a quick start, the architecture diagram and evaluation highlights; `docs/architecture.md` as built; `CONTRIBUTING.md`; an ADR index.
+- A release workflow: on a `v*` tag, build the `.vsix` and the wheel and attach both to a GitHub Release, with notes from the CHANGELOG.
+
+Acceptance criteria:
+
+- The quick start works in a clean environment.
+- v0.2.0 is published, which needs the maintainer's approval.
+
+## How work is delivered
+
+- One branch per phase, named `type/short-scope`, branched from an up-to-date `main`.
+- Small Conventional Commits, such as `feat(agent): …` or `fix(extension): …`.
+- Lint, type checks and tests pass locally before every push, and every behaviour change ships with tests.
+- Every pull request has:
+  - a description with Why, What changed, How verified and Follow-ups
+  - a CHANGELOG entry
+  - docstrings or TSDoc on public code
+  - an ADR for each significant decision
+  - updated README and docs
+- The maintainer reviews and merges every pull request. Force-pushes, branch deletions and releases happen only with explicit approval.
+
+## Open decisions
+
+1. Whether to rewrite history to remove the committed virtualenv. That shrinks `.git` from 92 MB, but it needs a force-push of `main` and changes every commit ID. The alternative is only to stop tracking it.
+2. Whether to delete the stale branches (`additinal_functionalities`, `model_replacement_to_ph4mini`, `sidebar_implementations`, `extension_ui_state_fixes`, and `UI_enhancements` once Phase 0 carries its work), locally and on GitHub.
+3. For Phase 6: which extra models to download for the comparison.
+
+## Status
+
+| Phase | Branch | Pull request | Status |
+| --- | --- | --- | --- |
+| 0 | `chore/repo-hygiene` | — | In progress |
+| 1 | `test/ci-foundation` | — | Proposed |
+| 2 | `fix/security-hardening` | — | Proposed |
+| 3 | `feat/agent-core` | — | Proposed |
+| 4 | `feat/agent-server` | — | Proposed |
+| 5 | `feat/extension-ux` | — | Proposed |
+| 6 | `feat/evals` | — | Proposed |
+| 7 | `docs/release-v0.2.0` | — | Proposed |
