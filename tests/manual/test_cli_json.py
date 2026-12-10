@@ -5,7 +5,6 @@ Runs with the simple backend so it does not require the LLM stack.
 """
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path

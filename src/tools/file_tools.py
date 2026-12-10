@@ -1,7 +1,8 @@
 import os
 import subprocess
-from typing import List
+
 from langchain_core.tools import tool
+
 from ..utils.security import SecurityValidator
 
 
@@ -12,7 +13,7 @@ def read_file(file_path: str) -> str:
         return "Error: Invalid file path or security violation detected."
 
     try:
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, encoding="utf-8") as f:
             return f.read()
     except FileNotFoundError:
         return f"Error: File '{file_path}' not found."
@@ -67,7 +68,8 @@ def execute_command(command: str, timeout: int = 30) -> str:
         return "Error: Command blocked for security reasons."
 
     try:
-        result = subprocess.run(
+        # SEC-1: shell=True behind a substring blocklist. Phase 2 replaces this.
+        result = subprocess.run(  # noqa: S602
             command,
             shell=True,
             capture_output=True,

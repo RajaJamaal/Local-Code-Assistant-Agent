@@ -39,7 +39,10 @@ class ImprovedCodeAssistant:
             else:
                 return "Please specify which file to read."
         else:
-            return "I can help with: creating files, listing directories, reading files. Try: 'Create a file called example.py with content print(\\'hello\\')'"
+            return (
+                "I can help with: creating files, listing directories, reading files. "
+                "Try: 'Create a file called example.py with content print(\\'hello\\')'"
+            )
 
     def _handle_file_creation(self, query: str) -> str:
         """Handle file creation with improved parsing."""

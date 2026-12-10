@@ -11,21 +11,21 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-QueryRunner = Callable[[str, Optional[str]], str]
+QueryRunner = Callable[[str, str | None], str]
 USE_LANGGRAPH_MOCK = os.getenv("LANGGRAPH_AGENT_MOCK", "0") == "1"
 
 
 def format_response(success: bool, message: str, json_output: bool) -> None:
     """Print response in either JSON or plain text."""
     if json_output:
-        payload = {"success": success}
+        payload: dict[str, bool | str] = {"success": success}
         key = "response" if success else "error"
         payload[key] = message
         print(json.dumps(payload))
@@ -35,7 +35,7 @@ def format_response(success: bool, message: str, json_output: bool) -> None:
 
 
 def run_interactive(
-    runner: QueryRunner, json_output: bool, temperature: float, context: Optional[str]
+    runner: QueryRunner, json_output: bool, temperature: float, context: str | None
 ) -> None:
     """Interactive REPL loop for the agent."""
     print("🤖 Local Code Assistant (type 'exit' to quit)")
@@ -55,9 +55,7 @@ def run_interactive(
         run_and_report(runner, user_input, context, json_output)
 
 
-def run_and_report(
-    runner: QueryRunner, query: str, context: Optional[str], json_output: bool
-) -> None:
+def run_and_report(runner: QueryRunner, query: str, context: str | None, json_output: bool) -> None:
     """Execute a single query and format the response."""
     try:
         response = runner(query, context)
@@ -73,7 +71,7 @@ def create_runner(backend: str, model_name: str, temperature: float) -> QueryRun
 
     if USE_LANGGRAPH_MOCK:
 
-        def mock_runner(query: str, _context: Optional[str]) -> str:
+        def mock_runner(query: str, _context: str | None) -> str:
             return f"[Mock LangGraph response] {query}"
 
         return mock_runner
@@ -83,7 +81,7 @@ def create_runner(backend: str, model_name: str, temperature: float) -> QueryRun
     manager = AgentManager()
     manager.initialize_agent(model_name=model_name, temperature=temperature)
 
-    def langgraph_runner(query: str, context: Optional[str]) -> str:
+    def langgraph_runner(query: str, context: str | None) -> str:
         return manager.process_query(
             query, context=context, model_name=model_name, temperature=temperature
         )
@@ -206,7 +204,7 @@ def create_simple_runner() -> QueryRunner:
             return query.split("containing", 1)[1].strip(" \"'")
         return "File created by Local Code Assistant"
 
-    def simple_runner(query: str, context: Optional[str]) -> str:
+    def simple_runner(query: str, context: str | None) -> str:
         if context:
             query = f"{context.strip()}\n\n{query}"
         lower = query.lower()

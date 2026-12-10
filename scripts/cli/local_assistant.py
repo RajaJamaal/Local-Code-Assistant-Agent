@@ -3,9 +3,8 @@
 Main entry point for Local AI Code Assistant
 """
 
-import os
-import sys
 import argparse
+import sys
 from pathlib import Path
 
 # Add project root to path

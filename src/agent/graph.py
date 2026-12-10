@@ -1,5 +1,7 @@
 from langchain_ollama import ChatOllama
-from langgraph.graph import StateGraph, END
+from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+
 from src.agent.state import AgentState, ToolExecutor
 from src.tools.file_tools import tools
 
@@ -47,7 +49,7 @@ class CodeAssistantAgent:
 
         # Create tool messages
         tool_messages = []
-        for tool_call, response in zip(last_message.tool_calls, responses):
+        for tool_call, response in zip(last_message.tool_calls, responses, strict=True):
             tool_messages.append(
                 {"role": "tool", "content": str(response), "tool_call_id": tool_call["id"]}
             )
@@ -66,7 +68,7 @@ class CodeAssistantAgent:
             "last_tool_used": last_tool_used,
         }
 
-    def _build_graph(self) -> StateGraph:
+    def _build_graph(self) -> CompiledStateGraph:
         """Build the LangGraph state graph."""
         workflow = StateGraph(AgentState)
 

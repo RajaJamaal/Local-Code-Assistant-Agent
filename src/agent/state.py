@@ -1,11 +1,11 @@
-from typing import Annotated, TypedDict, List
 import operator
+from typing import Annotated, TypedDict
 
 
 class AgentState(TypedDict):
     """State management for the LangGraph agent."""
 
-    messages: Annotated[List, operator.add]
+    messages: Annotated[list, operator.add]
     current_step: str
     error_count: int
     last_tool_used: str
@@ -26,7 +26,7 @@ class ToolExecutor:
         except Exception as e:
             return f"Error executing tool {tool_name}: {str(e)}"
 
-    def batch(self, tool_calls) -> List[str]:
+    def batch(self, tool_calls) -> list[str]:
         results = []
         for tool_call in tool_calls:
             result = self.execute(tool_call["name"], tool_call["args"])
