@@ -261,7 +261,7 @@ Acceptance criteria:
 
 | Phase | Branch | Pull request | Status |
 | --- | --- | --- | --- |
-| 0 | `chore/repo-hygiene` | — | In progress |
+| 0 | `chore/repo-hygiene` | [#7](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/7) | In review |
 | 1 | `test/ci-foundation` | — | Proposed |
 | 2 | `fix/security-hardening` | — | Proposed |
 | 3 | `feat/agent-core` | — | Proposed |
