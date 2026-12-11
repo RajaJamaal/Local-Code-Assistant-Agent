@@ -52,7 +52,7 @@ from lca.agent.strategies import (
 )
 from lca.sandbox import Workspace
 from lca.tools.commands import Approver, CommandRunner
-from lca.tools.files import FileToolState, make_file_tools
+from lca.tools.files import Change, FileToolState, make_file_tools
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +83,8 @@ class AgentConfig:
     #: How long Ollama keeps the model loaded after a request. Loading it
     #: takes seconds to minutes on a laptop; Ollama's own default is 5 minutes.
     keep_alive: str = "30m"
+    #: Propose file changes for review instead of writing them (ADR-0006).
+    review_changes: bool = False
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,8 @@ class AgentResult:
     steps: int = 0
     tool_errors: int = 0
     files_written: list[str] = field(default_factory=list)
+    #: In review mode, the changes proposed instead of written.
+    changes: list[Change] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
     elapsed_seconds: float = 0.0
@@ -124,6 +128,7 @@ class AgentResult:
             steps=self.steps,
             tool_errors=self.tool_errors,
             files_written=self.files_written,
+            **({"changes": [asdict(change) for change in self.changes]} if self.changes else {}),
             usage={
                 "input_tokens": self.input_tokens,
                 "output_tokens": self.output_tokens,
@@ -186,7 +191,7 @@ class Agent:
     ) -> None:
         self.workspace = workspace
         self.config = config or AgentConfig()
-        self._files = FileToolState()
+        self._files = FileToolState(review=self.config.review_changes)
         self.tools = list(tools) if tools is not None else make_file_tools(workspace, self._files)
         if approver is not None:
             self.tools.append(CommandRunner(workspace, approve=approver).as_tool())
@@ -282,7 +287,8 @@ class Agent:
 
     def _result(self, run: _Run, started: float, **fields: Any) -> AgentResult:
         return AgentResult(
-            files_written=list(self._files.written),
+            files_written=[] if self._files.review else list(self._files.written),
+            changes=self._files.changes,
             input_tokens=run.input_tokens,
             output_tokens=run.output_tokens,
             elapsed_seconds=time.monotonic() - started,

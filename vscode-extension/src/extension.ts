@@ -155,7 +155,8 @@ function getAgent(output: vscode.OutputChannel, cwd: string): AgentClient {
         workspace: cwd,
         model: config.model,
         strategy: asStrategy(config.strategy),
-        allowCommands: config.allowCommands
+        allowCommands: config.allowCommands,
+        reviewChanges: false
       },
       spawn: (command, args, options) => cp.spawn(command, args, { cwd: options.cwd, stdio: 'pipe' }),
       approve: approveCommand,

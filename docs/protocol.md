@@ -36,8 +36,8 @@ editor                                   lca serve --stdio
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `initialize` | `workspace` (an existing folder; required), `model` (default `phi4-mini:3.8b`), `strategy` (`constrained` or `native`), `temperature` (0 to 2, default 0.1), `allowCommands` (default false), `ollamaUrl`, `warmUp` (default true) | `protocolVersion`, `serverVersion`, `workspace` (resolved), `tools` |
-| `chat` | `prompt` (required, not empty), `context`, and optionally `model`, `strategy` and `temperature` to override the `initialize` values for this chat | `success`, `response`, `error`, `cancelled`, `steps`, `toolErrors`, `filesWritten`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`), `elapsedSeconds` |
+| `initialize` | `workspace` (an existing folder; required), `model` (default `phi4-mini:3.8b`), `strategy` (`constrained` or `native`), `temperature` (0 to 2, default 0.1), `allowCommands` (default false), `ollamaUrl`, `warmUp` (default true), `reviewChanges` (default true) | `protocolVersion`, `serverVersion`, `workspace` (resolved), `tools` |
+| `chat` | `prompt` (required, not empty), `context`, and optionally `model`, `strategy` and `temperature` to override the `initialize` values for this chat | `success`, `response`, `error`, `cancelled`, `steps`, `toolErrors`, `filesWritten`, `changes`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`), `elapsedSeconds` |
 | `cancel` | `id`: the request id of the chat to stop | `cancelled`: false if no chat with that id is running |
 | `approval/respond` | `approvalId`, `approved` | `{}` |
 | `shutdown` | none | `null` |
@@ -45,6 +45,7 @@ editor                                   lca serve --stdio
 Notes:
 
 - **`warmUp`** loads the model and processes the system prompt as soon as `initialize` returns, with the same settings the chats use. Ollama keeps the model loaded for 30 minutes after the last request (`keep_alive`), and caches the system prompt, so a chat then starts without the cold-start cost.
+- **`reviewChanges`** keeps the workspace unchanged: each file the agent writes or edits comes back in the result's `changes` as `{path, original, content}`, for the editor to show and apply (ADR-0006). `original` is the content the agent read before its first change, and is absent for a new file. Within a chat the agent reads its own proposed changes back. `filesWritten` is then empty. With `reviewChanges: false` the agent writes the files and lists them in `filesWritten`.
 - **`allowCommands`** adds `run_command` to the tools (ADR-0008). Every command still needs the user's approval through `approval/requested`.
 - **A cancelled chat** still answers its `chat` request: `success` false, `cancelled` true and `error` "Stopped by the user.". The model request is aborted, and Ollama stops generating.
 - **A failed chat** (the model is unreachable, or the step limit is reached) is a normal result with `success` false and an `error`, not a JSON-RPC error. JSON-RPC errors are for messages the server cannot act on.
@@ -97,4 +98,4 @@ cd "$(mktemp -d)"
 } | LCA_MOCK_MODEL=1 uv run --project /path/to/Local-Code-Assistant lca serve --stdio
 ```
 
-`LCA_MOCK_MODEL=1` replaces the model with an echo, so this needs no Ollama. Leave it out, and allow a minute instead of two seconds, to use the real model.
+`LCA_MOCK_MODEL=1` replaces the model with an echo, so this needs no Ollama. Add `LCA_MOCK_SCRIPT=replies.json`, a JSON list of replies such as `{"action": "write_file", "file_path": "a.py", "content": "x = 1\n"}` and then `{"action": "final_answer", "answer": "Done."}`, to have the mock play them in order: a chat that proposes a change. Leave it out, and allow a minute instead of two seconds, to use the real model.

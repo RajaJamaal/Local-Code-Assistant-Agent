@@ -6,7 +6,7 @@ import pytest
 from langchain_core.tools import BaseTool
 
 from lca.sandbox import Workspace
-from lca.tools.files import FileToolState, make_file_tools
+from lca.tools.files import Change, FileToolState, make_file_tools
 
 
 @pytest.fixture
@@ -217,3 +217,62 @@ def test_written_files_are_recorded_once_relative_to_the_workspace(workspace: Pa
     edit(tools, "a.py", "1", "2")
     edit(tools, "pkg/b.py", "", "y = 1")
     assert state.written == ["a.py", "pkg/b.py"]
+
+
+# Review mode (ADR-0006): writes become proposed changes; nothing touches the disk.
+
+
+def _review_tools(workspace: Path) -> tuple[dict[str, BaseTool], FileToolState]:
+    state = FileToolState(review=True)
+    tools = {t.name: t for t in make_file_tools(Workspace(workspace), state)}
+    return tools, state
+
+
+def test_review_mode_proposes_instead_of_writing(workspace: Path):
+    (workspace / "a.py").write_text("x = 1\n")
+    tools, state = _review_tools(workspace)
+    tools["read_file"].invoke({"file_path": "a.py"})
+    tools["edit_file"].invoke({"file_path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})
+    tools["write_file"].invoke({"file_path": "pkg/new.py", "content": "y = 3\n"})
+    assert (workspace / "a.py").read_text() == "x = 1\n"
+    assert not (workspace / "pkg").exists()
+    assert state.changes == [
+        Change("a.py", "x = 1\n", "x = 2\n"),
+        Change("pkg/new.py", None, "y = 3\n"),
+    ]
+    assert state.written == ["a.py", "pkg/new.py"]
+
+
+def test_later_steps_see_the_proposed_content(workspace: Path):
+    tools, state = _review_tools(workspace)
+    tools["write_file"].invoke({"file_path": "pkg/new.py", "content": "def f():\n    pass\n"})
+    assert tools["read_file"].invoke({"file_path": "pkg/new.py"}) == "def f():\n    pass\n"
+    assert "new.py" in tools["list_directory"].invoke({"directory_path": "pkg"})
+    assert "pkg" in tools["list_directory"].invoke({"directory_path": "."})
+    tools["edit_file"].invoke(
+        {"file_path": "pkg/new.py", "old_text": "", "new_text": "def g():\n    pass"}
+    )
+    (change,) = state.changes
+    assert change.original is None, "still a new file after a second change"
+    assert change.content.endswith("def g():\n    pass\n")
+
+
+def test_a_change_undone_by_the_agent_is_not_proposed(workspace: Path):
+    (workspace / "a.txt").write_text("same\n")
+    tools, state = _review_tools(workspace)
+    tools["read_file"].invoke({"file_path": "a.txt"})
+    tools["write_file"].invoke({"file_path": "a.txt", "content": "other\n"})
+    tools["write_file"].invoke({"file_path": "a.txt", "content": "same\n"})
+    assert state.changes == []
+
+
+def test_review_mode_keeps_the_rules(workspace: Path):
+    (workspace / "a.txt").write_text("keep\n")
+    tools, state = _review_tools(workspace)
+    refused = tools["write_file"].invoke({"file_path": "a.txt", "content": "lost"})
+    assert refused.startswith("Error:") and "Read it" in refused
+    outside = tools["write_file"].invoke({"file_path": "../x.txt", "content": "x"})
+    assert outside.startswith("Error:")
+    huge = tools["write_file"].invoke({"file_path": "big.txt", "content": "x" * 300_000})
+    assert huge.startswith("Error:") and "limit" in huge
+    assert state.changes == []

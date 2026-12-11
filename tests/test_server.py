@@ -1,5 +1,7 @@
 """The agent server (lca/server.py): JSON-RPC over lines, with a fake model."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import os
@@ -143,7 +145,8 @@ def test_a_chat_streams_text_and_events_then_returns_its_result(workspace: Path)
         ChatResult.model_validate(result)
         assert result["success"] is True
         assert result["response"] == "Wrote a.txt for you."
-        assert result["filesWritten"] == ["a.txt"]
+        assert result["filesWritten"] == []
+        assert result["changes"] == [{"path": "a.txt", "content": "A"}]
         text = h.notifications("chat/text")
         assert len(text) > 1 and all(t["chatId"] == 7 for t in text)
         assert "".join(t["delta"] for t in text) == "Wrote a.txt for you."
@@ -152,6 +155,18 @@ def test_a_chat_streams_text_and_events_then_returns_its_result(workspace: Path)
         step = h.notifications("chat/event")[0]["data"]
         assert set(step) == {"seconds", "inputTokens", "outputTokens"}
         assert h.configs[-1].temperature == 0.5
+        assert not (workspace / "a.txt").exists(), "nothing is written before review"
+
+    run(scenario)
+
+
+def test_an_editor_can_ask_for_direct_writes(workspace: Path):
+    async def scenario():
+        h = Harness(action("write_file", file_path="a.txt", content="A"), final("Done."))
+        await h.initialize(workspace, reviewChanges=False)
+        h.send(1, "chat", {"prompt": "Write a.txt"})
+        result = (await h.reply(1))["result"]
+        assert result["filesWritten"] == ["a.txt"] and result["changes"] == []
         assert (workspace / "a.txt").read_text() == "A"
 
     run(scenario)
@@ -243,35 +258,63 @@ def test_shutdown_stops_the_server(workspace: Path):
     run(scenario)
 
 
-def test_serve_over_stdio(workspace: Path):
-    """The real process, as the extension runs it: one process, several chats."""
-    process = subprocess.Popen(  # noqa: S603
-        [sys.executable, "-m", "lca", "serve", "--stdio"],
-        cwd=workspace,
-        env={**os.environ, "LCA_MOCK_MODEL": "1"},
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    assert process.stdin and process.stdout
+class ServerProcess:
+    """``python -m lca serve --stdio`` as the extension runs it, with the mock model."""
 
-    def call(id_: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        assert process.stdin and process.stdout
+    def __init__(self, workspace: Path, **env: str) -> None:
+        self.process = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "lca", "serve", "--stdio"],
+            cwd=workspace,
+            env={**os.environ, "LCA_MOCK_MODEL": "1", **env},
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    def call(self, id_: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Send a request and return its response, skipping notifications."""
+        assert self.process.stdin and self.process.stdout
         message = {"jsonrpc": "2.0", "id": id_, "method": method, "params": params}
-        process.stdin.write(json.dumps(message) + "\n")
-        process.stdin.flush()
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
         while True:
-            reply = json.loads(process.stdout.readline())
+            reply = json.loads(self.process.stdout.readline())
             if reply.get("id") == id_:
                 return reply
 
-    try:
-        call(1, "initialize", {"workspace": str(workspace), "warmUp": False})
-        assert call(2, "chat", {"prompt": "first"})["result"]["response"] == "[mock] first"
-        assert call(3, "chat", {"prompt": "second"})["result"]["response"] == "[mock] second"
-        assert call(4, "shutdown", {})["result"] is None
-        assert process.wait(timeout=10) == 0
-    finally:
-        process.kill()
-        process.wait()
+    def __enter__(self) -> ServerProcess:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.process.kill()
+        self.process.wait()
+
+
+def test_serve_over_stdio(workspace: Path):
+    """The real process, as the extension runs it: one process, several chats."""
+    with ServerProcess(workspace) as server:
+        server.call(1, "initialize", {"workspace": str(workspace), "warmUp": False})
+        assert server.call(2, "chat", {"prompt": "first"})["result"]["response"] == "[mock] first"
+        assert server.call(3, "chat", {"prompt": "second"})["result"]["response"] == "[mock] second"
+        assert server.call(4, "shutdown", {})["result"] is None
+        assert server.process.wait(timeout=10) == 0
+
+
+def test_a_scripted_mock_proposes_a_change_end_to_end(workspace: Path, tmp_path: Path):
+    """LCA_MOCK_SCRIPT: replies that make a change, for tests of the editor's review."""
+    script = tmp_path / "script.json"
+    script.write_text(
+        json.dumps(
+            [
+                {"action": "write_file", "file_path": "hello.py", "content": "print('hi')\n"},
+                {"action": "final_answer", "answer": "Created hello.py."},
+            ]
+        )
+    )
+    with ServerProcess(workspace, LCA_MOCK_SCRIPT=str(script)) as server:
+        server.call(1, "initialize", {"workspace": str(workspace), "warmUp": False})
+        result = server.call(2, "chat", {"prompt": "make hello.py"})["result"]
+    assert result["response"] == "Created hello.py."
+    assert result["changes"] == [{"path": "hello.py", "content": "print('hi')\n"}]
+    assert not (workspace / "hello.py").exists()

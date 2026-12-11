@@ -77,6 +77,9 @@ class InitializeParams(Message):
     ollama_url: str | None = None
     #: Load the model and process the system prompt now, so the first chat starts sooner.
     warm_up: bool = True
+    #: Return file changes in the result for the user to review, instead of
+    #: writing them (ADR-0006). Off only for an editor that writes directly.
+    review_changes: bool = True
 
 
 class InitializeResult(Message):
@@ -102,8 +105,22 @@ class Usage(Message):
     total_tokens: int
 
 
+class FileChange(Message):
+    """A change the agent proposes; nothing is written until the editor applies it."""
+
+    #: Relative to the workspace, with forward slashes.
+    path: str
+    #: The content the agent read before changing it; absent for a new file.
+    original: str | None = None
+    content: str
+
+
 class ChatResult(Message):
-    """The outcome of a chat. A stopped chat has ``cancelled`` and no ``response``."""
+    """The outcome of a chat. A stopped chat has ``cancelled`` and no ``response``.
+
+    In review mode ``changes`` lists the proposed changes and ``filesWritten``
+    is empty; otherwise the reverse.
+    """
 
     success: bool
     response: str | None = None
@@ -112,6 +129,7 @@ class ChatResult(Message):
     steps: int
     tool_errors: int
     files_written: list[str]
+    changes: list[FileChange] = Field(default_factory=list)
     usage: Usage
     elapsed_seconds: float
 
