@@ -1,103 +1,80 @@
 // Script for the Local Code Assistant sidebar. Loaded with a CSP nonce; see
 // src/lib/html.ts. It talks to the extension only through postMessage.
+//
+// Text from the model, file names and the user's input are set with
+// textContent (SEC-3). HTML is inserted only from the extension's own
+// renderer (renderEntry, renderChanges), which escapes everything.
 (function () {
   const vscode = acquireVsCodeApi();
 
-  const form = document.getElementById('assistant-form');
-  const promptEl = document.getElementById('prompt');
-  const contextEl = document.getElementById('context');
-  const dropdownEl = document.getElementById('context-dropdown');
-  const strategyEl = document.getElementById('strategy');
-  const modelEl = document.getElementById('model');
-  const tempSlider = document.getElementById('temperature');
-  const tempLabel = document.getElementById('temperature-label');
-  var suggestionPool = [];
-  const newChatBtn = document.getElementById('new-chat');
-  const toggleHistoryBtn = document.getElementById('toggle-history');
-  const statusLine = document.getElementById('status-line');
-  const tipsDismiss = document.getElementById('dismiss-tips');
+  const byId = function (id) { return document.getElementById(id); };
+  const form = byId('assistant-form');
+  const promptEl = byId('prompt');
+  const contextEl = byId('context');
+  const dropdownEl = byId('context-dropdown');
+  const strategyEl = byId('strategy');
+  const modelEl = byId('model');
+  const tempSlider = byId('temperature');
+  const tempLabel = byId('temperature-label');
+  const statusLine = byId('status-line');
+  const clearHistoryBtn = byId('clear-history');
+  const tipsDismiss = byId('dismiss-tips');
   const tipsContainer = document.querySelector('.tips');
-  const responsesEl = document.getElementById('responses');
+  const responsesEl = byId('responses');
+  const liveEl = byId('live');
+  const livePromptEl = byId('live-prompt');
+  const liveStepsEl = byId('live-steps');
+  const liveTextEl = byId('live-text');
+  const stopBtn = byId('stop');
+  const runBtn = byId('run');
+  let suggestionPool = [];
+
+  // Form state, kept by VS Code while the sidebar is hidden.
 
   function readFormState() {
-    const rawContext = contextEl && 'value' in contextEl ? contextEl.value : '';
-    const contexts = rawContext
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
+    const rawContext = contextEl ? contextEl.value : '';
     return {
-      prompt: promptEl && 'value' in promptEl ? promptEl.value : '',
-      contexts: contexts,
-      strategy: strategyEl && 'value' in strategyEl ? strategyEl.value : 'constrained',
-      model: modelEl && 'value' in modelEl ? modelEl.value : '',
-      temperature: tempSlider && 'value' in tempSlider ? Number(tempSlider.value) : 0.1
+      prompt: promptEl ? promptEl.value : '',
+      contexts: rawContext.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+      strategy: strategyEl ? strategyEl.value : 'constrained',
+      model: modelEl ? modelEl.value : '',
+      temperature: tempSlider ? Number(tempSlider.value) : 0.1
     };
   }
 
-  var state = vscode.getState() || {
+  let state = vscode.getState() || {
     ...readFormState(),
-    showHistory: document.body.dataset.showHistory === 'true',
-    tipsVisible: document.body.dataset.tipsVisible !== 'false',
-    status: 'Ready'
+    tipsVisible: document.body.dataset.tipsVisible !== 'false'
   };
 
+  function showTemperature(value) {
+    if (tempLabel) tempLabel.textContent = (typeof value === 'number' ? value : 0.1).toFixed(2);
+  }
+
   function applyStateToForm() {
-    if (promptEl && 'value' in promptEl) promptEl.value = state.prompt || '';
-    const ctxs = Array.isArray(state.contexts)
-      ? state.contexts
-      : state.context
-      ? [state.context]
-      : [];
-    if (contextEl && 'value' in contextEl) contextEl.value = ctxs.join(', ');
-    if (strategyEl && 'value' in strategyEl) strategyEl.value = state.strategy || 'constrained';
-    if (modelEl && 'value' in modelEl) modelEl.value = state.model || '';
-    if (tempSlider && 'value' in tempSlider) {
-      tempSlider.value = String(typeof state.temperature === 'number' ? state.temperature : 0.1);
-    }
-    if (tempLabel) {
-      var t = typeof state.temperature === 'number' ? state.temperature : 0.1;
-      tempLabel.textContent = t.toFixed(2);
-    }
-    if (statusLine && state.status) statusLine.textContent = state.status;
-    if (responsesEl) responsesEl.style.display = state.showHistory ? 'block' : 'none';
-    if (!state.tipsVisible && tipsContainer) {
-      tipsContainer.remove();
-    }
+    if (promptEl) promptEl.value = state.prompt || '';
+    const contexts = Array.isArray(state.contexts) ? state.contexts : state.context ? [state.context] : [];
+    if (contextEl) contextEl.value = contexts.join(', ');
+    if (strategyEl) strategyEl.value = state.strategy || 'constrained';
+    if (modelEl) modelEl.value = state.model || '';
+    if (tempSlider) tempSlider.value = String(typeof state.temperature === 'number' ? state.temperature : 0.1);
+    showTemperature(state.temperature);
+    if (!state.tipsVisible && tipsContainer) tipsContainer.remove();
   }
 
   function saveStateFromForm() {
     state = { ...state, ...readFormState() };
     vscode.setState(state);
-    if (tempLabel) {
-      var t = typeof state.temperature === 'number' ? state.temperature : 0.1;
-      tempLabel.textContent = t.toFixed(2);
-    }
+    showTemperature(state.temperature);
   }
 
-  function clearInputs() {
-    if (promptEl && 'value' in promptEl) promptEl.value = '';
-    if (contextEl && 'value' in contextEl) contextEl.value = '';
-    state.prompt = '';
-    state.contexts = [];
-    vscode.setState(state);
-  }
+  applyStateToForm();
+  [promptEl, modelEl, tempSlider].forEach(function (el) {
+    if (el) el.addEventListener('input', saveStateFromForm);
+  });
+  if (strategyEl) strategyEl.addEventListener('change', saveStateFromForm);
 
-  if (newChatBtn && 'addEventListener' in newChatBtn) {
-    newChatBtn.addEventListener('click', function () {
-      clearInputs();
-      vscode.postMessage({ command: 'newChat' });
-    });
-  }
-
-  if (toggleHistoryBtn && 'addEventListener' in toggleHistoryBtn) {
-    toggleHistoryBtn.addEventListener('click', function () {
-      state.showHistory = !state.showHistory;
-      if (responsesEl) responsesEl.style.display = state.showHistory ? 'block' : 'none';
-      vscode.setState(state);
-    });
-  }
-
-  if (tipsDismiss && 'addEventListener' in tipsDismiss) {
+  if (tipsDismiss) {
     tipsDismiss.addEventListener('click', function () {
       if (tipsContainer) tipsContainer.remove();
       state.tipsVisible = false;
@@ -105,20 +82,26 @@
     });
   }
 
+  if (clearHistoryBtn) {
+    clearHistoryBtn.addEventListener('click', function () {
+      vscode.postMessage({ command: 'clearHistory' });
+    });
+  }
+
+  // @ suggestions. They are workspace file names, which anyone who controls
+  // the repository can choose: built with textContent, never as HTML (SEC-3).
+
   function getFilterToken() {
-    const raw = contextEl && 'value' in contextEl ? contextEl.value : '';
-    const parts = raw.split(',');
+    const parts = (contextEl ? contextEl.value : '').split(',');
     return parts[parts.length - 1].trim();
   }
 
   function setContexts(list) {
-    if (!contextEl || !('value' in contextEl)) return;
+    if (!contextEl) return;
     contextEl.value = list.join(', ') + (list.length ? ', ' : '');
     saveStateFromForm();
   }
 
-  // Suggestions are workspace file names, which anyone who controls the
-  // repository can choose: build them with textContent, never as HTML (SEC-3).
   function renderSuggestions(filterText) {
     if (!dropdownEl) return;
     const filter = filterText ? filterText.toLowerCase() : '';
@@ -133,13 +116,12 @@
     matches.forEach(function (item) {
       const el = document.createElement('div');
       el.className = 'dropdown-item';
+      el.setAttribute('role', 'option');
       el.textContent = item;
       el.addEventListener('mousedown', function (evt) {
         evt.preventDefault();
         const current = readFormState().contexts;
-        if (!current.includes(item)) {
-          current.push(item);
-        }
+        if (!current.includes(item)) current.push(item);
         setContexts(current);
         dropdownEl.classList.add('hidden');
       });
@@ -148,44 +130,21 @@
     dropdownEl.classList.remove('hidden');
   }
 
-  applyStateToForm();
-
-  if (tempSlider && tempLabel) {
-    tempSlider.addEventListener('input', function () {
-      tempLabel.textContent = Number(tempSlider.value).toFixed(2);
-      saveStateFromForm();
-    });
-  }
-
-  if (promptEl && 'addEventListener' in promptEl) {
-    promptEl.addEventListener('input', saveStateFromForm);
-  }
-  if (contextEl && 'addEventListener' in contextEl) {
+  if (contextEl) {
     contextEl.addEventListener('input', function () {
       saveStateFromForm();
       renderSuggestions(getFilterToken());
     });
-    contextEl.addEventListener('focus', function () {
-      renderSuggestions(getFilterToken());
-    });
+    contextEl.addEventListener('focus', function () { renderSuggestions(getFilterToken()); });
     contextEl.addEventListener('blur', function () {
-      setTimeout(function () {
-        if (dropdownEl) dropdownEl.classList.add('hidden');
-      }, 150);
+      setTimeout(function () { if (dropdownEl) dropdownEl.classList.add('hidden'); }, 150);
     });
-  }
-  if (strategyEl && 'addEventListener' in strategyEl) {
-    strategyEl.addEventListener('change', saveStateFromForm);
-  }
-  if (modelEl && 'addEventListener' in modelEl) {
-    modelEl.addEventListener('input', saveStateFromForm);
   }
 
   if (form) {
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       saveStateFromForm();
-
       const current = readFormState();
       vscode.postMessage({
         command: 'runQuery',
@@ -195,22 +154,14 @@
           strategy: current.strategy,
           model: current.model,
           temperature: current.temperature,
-          showHistory: state.showHistory,
           tipsVisible: state.tipsVisible
         }
       });
-      // keep inputs; user may chain prompts
     });
   }
 
-  // The request in progress: its prompt, a line per step and the answer as it
-  // streams. Everything is set with textContent: the model's text is data (SEC-3).
-  const liveEl = document.getElementById('live');
-  const livePromptEl = document.getElementById('live-prompt');
-  const liveStepsEl = document.getElementById('live-steps');
-  const liveTextEl = document.getElementById('live-text');
-  const stopBtn = document.getElementById('stop');
-  const runBtn = document.getElementById('run');
+  // The request in progress: its prompt, a line per step and the answer as
+  // it streams.
 
   function showLive(message) {
     if (!liveEl) return;
@@ -240,52 +191,92 @@
     });
   }
 
-  window.addEventListener('message', function (event) {
-    const message = event.data;
-    if (!message) return;
-    if (message.command === 'live') {
-      showLive(message);
-      return;
-    }
-    if (message.command === 'hydrate' || message.command === 'suggestions') {
-      if (message.status && statusLine) statusLine.textContent = message.status;
-      if (message.formState) {
-        state = { ...state, ...message.formState };
-        vscode.setState(state);
-        applyStateToForm();
-      }
-      if (Array.isArray(message.suggestions)) {
-        suggestionPool = message.suggestions;
-        renderSuggestions(getFilterToken());
-      }
-    }
-  });
+  // The history. Entries come rendered from the extension; buttons in them
+  // are handled here, by delegation, so new entries need no wiring.
 
-  // Review actions under an answer (ADR-0006): the extension checks each id.
+  function entryElement(index) {
+    return responsesEl ? responsesEl.querySelector('.entry[data-index="' + Number(index) + '"]') : null;
+  }
+
+  function copyCode(button) {
+    const block = button.closest('.code-block');
+    const code = block ? block.querySelector('pre') : null;
+    if (!code || !navigator.clipboard) return;
+    navigator.clipboard.writeText(code.textContent || '').then(function () {
+      button.textContent = 'Copied';
+      setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+    });
+  }
+
   if (responsesEl) {
     responsesEl.addEventListener('click', function (event) {
       const target = event.target;
-      const button = target && target.closest ? target.closest('.change-action') : null;
+      const button = target && target.closest ? target.closest('button') : null;
       if (!button) return;
-      const action = button.getAttribute('data-action');
-      if (action === 'applyAll' || action === 'rejectAll') {
-        vscode.postMessage({ command: action, setId: button.getAttribute('data-set') });
-      } else {
-        vscode.postMessage({ command: action, id: button.getAttribute('data-id') });
+      if (button.classList.contains('copy-code')) {
+        copyCode(button);
+      } else if (button.classList.contains('copy') || button.classList.contains('open-file')) {
+        const command = button.classList.contains('copy') ? 'copy' : 'openFile';
+        vscode.postMessage({ command: command, index: Number(button.getAttribute('data-index')) });
+      } else if (button.classList.contains('change-action')) {
+        // Review actions (ADR-0006): the extension checks each id.
+        const action = button.getAttribute('data-action');
+        if (action === 'applyAll' || action === 'rejectAll') {
+          vscode.postMessage({ command: action, setId: button.getAttribute('data-set') });
+        } else {
+          vscode.postMessage({ command: action, id: button.getAttribute('data-id') });
+        }
       }
     });
   }
 
-  document.querySelectorAll('.copy').forEach(function (button) {
-    button.addEventListener('click', function () {
-      const index = Number(button.getAttribute('data-index'));
-      vscode.postMessage({ command: 'copy', index: index });
-    });
-  });
-  document.querySelectorAll('.open-file').forEach(function (button) {
-    button.addEventListener('click', function () {
-      const index = Number(button.getAttribute('data-index'));
-      vscode.postMessage({ command: 'openFile', index: index });
-    });
+  function addEntry(html) {
+    if (!responsesEl || typeof html !== 'string') return;
+    const empty = byId('empty');
+    if (empty) empty.remove();
+    responsesEl.insertAdjacentHTML('afterbegin', html);
+  }
+
+  function replaceEntry(index, html) {
+    const old = entryElement(index);
+    if (old && typeof html === 'string') old.outerHTML = html;
+  }
+
+  function setEntries(html) {
+    if (responsesEl && typeof html === 'string') responsesEl.innerHTML = html;
+  }
+
+  window.addEventListener('message', function (event) {
+    const message = event.data;
+    if (!message || typeof message.command !== 'string') return;
+    switch (message.command) {
+      case 'live':
+        showLive(message);
+        return;
+      case 'status':
+        if (statusLine && typeof message.text === 'string') statusLine.textContent = message.text;
+        return;
+      case 'addEntry':
+        addEntry(message.html);
+        return;
+      case 'replaceEntry':
+        replaceEntry(message.index, message.html);
+        return;
+      case 'setEntries':
+        setEntries(message.html);
+        return;
+      case 'hydrate':
+        if (typeof message.status === 'string' && statusLine) statusLine.textContent = message.status;
+        if (message.formState) {
+          state = { ...state, ...message.formState };
+          vscode.setState(state);
+          applyStateToForm();
+        }
+        if (Array.isArray(message.suggestions)) {
+          suggestionPool = message.suggestions;
+          renderSuggestions(getFilterToken());
+        }
+        return;
+    }
   });
 })();

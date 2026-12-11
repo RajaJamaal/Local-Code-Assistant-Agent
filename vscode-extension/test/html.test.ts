@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { contentSecurityPolicy, renderChanges, createNonce, renderWebviewHtml } from '../src/lib/html';
+import { contentSecurityPolicy, createNonce, renderChanges, renderHistory, renderWebviewHtml } from '../src/lib/html';
 import { formState, XSS_NAME } from './helpers';
 
 function render(overrides: Partial<Parameters<typeof renderWebviewHtml>[0]> = {}) {
@@ -76,8 +76,30 @@ test('history shows steps and time, and tolerates entries saved before 0.2', () 
   const legacy = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', backend: 'langgraph', mode: 'agent' };
   const doc = new JSDOM(render({ history: [entry, legacy] })).window.document;
   const metas = [...doc.querySelectorAll('.meta')].map((m) => m.textContent ?? '');
-  assert.match(metas[1], /Tool calling: constrained \| Model: m \| Temp: n\/a \| Steps: 3 in 41.5 s/);
-  assert.match(metas[0], /Tool calling: n\/a/);
+  assert.match(metas[0], /· m$/, 'newest first; an old entry shows what it has');
+  assert.match(metas[1], /· m · constrained · 3 steps · 41.5 s$/);
+});
+
+test('answers render as Markdown, prompts as text', () => {
+  const entry = { response: '**Done.**\n\n```py\nx = 1\n```', prompt: '**not bold**', cwd: '/w', timestamp: 0, model: 'm' };
+  const doc = new JSDOM(render({ history: [entry] })).window.document;
+  assert.equal(doc.querySelector('#responses .bubble.assistant strong')?.textContent, 'Done.');
+  assert.ok(doc.querySelector('#responses .bubble.assistant .code-block .copy-code'));
+  assert.equal(doc.querySelector('#responses .bubble.user')?.textContent, '**not bold**');
+});
+
+test('an empty history says so, and the newest answer comes first', () => {
+  assert.match(renderHistory([]), /No answers yet/);
+  const older = { response: 'old', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm' };
+  const newer = { ...older, response: 'new' };
+  const doc = new JSDOM(renderHistory([older, newer])).window.document;
+  assert.deepEqual(
+    [...doc.querySelectorAll('.entry')].map((e) => [e.getAttribute('data-index'), e.querySelector('.assistant')?.textContent?.trim()]),
+    [
+      ['1', 'new'],
+      ['0', 'old'],
+    ]
+  );
 });
 
 test('nonces are random', () => {

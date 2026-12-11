@@ -139,3 +139,30 @@ test('the change list posts each action with its id', () => {
     ])
   );
 });
+
+// PERF-4: answers are added and updated in place, not by rebuilding the page.
+function send(dom: JSDOM, data: Record<string, unknown>) {
+  dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data }));
+}
+
+test('new answers are added at the top, and replaced in place', () => {
+  const { dom, doc } = loadSidebar();
+  assert.ok(doc.getElementById('empty'));
+  send(dom, { command: 'addEntry', html: '<section class="entry" data-index="0">first</section>' });
+  send(dom, { command: 'addEntry', html: '<section class="entry" data-index="1">second</section>' });
+  assert.equal(doc.getElementById('empty'), null);
+  const texts = () => [...doc.querySelectorAll('.entry')].map((e) => e.textContent);
+  assert.deepEqual(texts(), ['second', 'first']);
+  send(dom, { command: 'replaceEntry', index: 0, html: '<section class="entry" data-index="0">first, applied</section>' });
+  assert.deepEqual(texts(), ['second', 'first, applied']);
+  send(dom, { command: 'status', text: 'Ready' });
+  assert.equal(doc.getElementById('status-line')?.textContent, 'Ready');
+});
+
+test('Clear history and the Copy buttons post their messages', () => {
+  const entry: QueryResult = { response: 'r', cwd: '/w', timestamp: 0, prompt: 'p', model: 'm' };
+  const { doc, posted } = loadSidebar([entry]);
+  (doc.getElementById('clear-history') as HTMLButtonElement).click();
+  (doc.querySelector('.entry .copy') as HTMLButtonElement).click();
+  assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'clearHistory' }, { command: 'copy', index: 0 }]));
+});

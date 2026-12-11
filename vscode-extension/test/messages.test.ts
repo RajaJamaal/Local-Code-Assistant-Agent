@@ -10,7 +10,8 @@ const valid = {
 
 test('well-formed messages pass', () => {
   assert.deepEqual(parseWebviewMessage(valid)?.command, 'runQuery');
-  assert.deepEqual(parseWebviewMessage({ command: 'newChat' }), { command: 'newChat' });
+  assert.deepEqual(parseWebviewMessage({ command: 'clearHistory' }), { command: 'clearHistory' });
+  assert.equal(parseWebviewMessage({ command: 'newChat' }), undefined, 'removed in Phase 5');
   assert.deepEqual(parseWebviewMessage({ command: 'stop', extra: 1 }), { command: 'stop' });
   assert.deepEqual(parseWebviewMessage({ command: 'applyChange', id: 'abcs1-2' }), { command: 'applyChange', id: 'abcs1-2' });
   assert.deepEqual(parseWebviewMessage({ command: 'rejectAll', setId: 'abcs1' }), { command: 'rejectAll', setId: 'abcs1' });

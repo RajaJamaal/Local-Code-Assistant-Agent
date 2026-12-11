@@ -32,7 +32,6 @@ export interface FormMessage {
   strategy?: Strategy;
   model?: string;
   temperature?: number;
-  showHistory?: boolean;
   tipsVisible?: boolean;
 }
 
@@ -42,7 +41,6 @@ export interface FormState {
   strategy: string;
   model: string;
   temperature: number;
-  showHistory: boolean;
   tipsVisible: boolean;
 }
 

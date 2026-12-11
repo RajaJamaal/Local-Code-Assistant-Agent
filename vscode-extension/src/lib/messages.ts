@@ -11,7 +11,7 @@ import { FormMessage, STRATEGIES } from './types';
 
 export type WebviewMessage =
   | { command: 'runQuery'; data: FormMessage }
-  | { command: 'newChat' }
+  | { command: 'clearHistory' }
   | { command: 'stop' }
   | { command: 'reviewChange' | 'applyChange' | 'rejectChange' | 'openChange'; id: string }
   | { command: 'applyAll' | 'rejectAll'; setId: string }
@@ -67,19 +67,18 @@ function isContexts(value: unknown): value is string[] {
 
 function parseForm(data: unknown): FormMessage | undefined {
   if (!isObject(data)) return undefined;
-  const { prompt, contexts, strategy, model, temperature, showHistory, tipsVisible } = data;
+  const { prompt, contexts, strategy, model, temperature, tipsVisible } = data;
   if (typeof prompt !== 'string' || prompt.length > LIMITS.promptChars) return undefined;
   if (
     !optional(contexts, isContexts) ||
     !optional(strategy, isOneOf(STRATEGIES)) ||
     !optional(model, isModel) ||
     !optional(temperature, isTemperature) ||
-    !optional(showHistory, isBoolean) ||
     !optional(tipsVisible, isBoolean)
   ) {
     return undefined;
   }
-  return { prompt, contexts, strategy, model, temperature, showHistory, tipsVisible };
+  return { prompt, contexts, strategy, model, temperature, tipsVisible };
 }
 
 /** Returns the message if it is well formed, otherwise undefined. */
@@ -90,8 +89,8 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       const data = parseForm(raw.data);
       return data ? { command: 'runQuery', data } : undefined;
     }
-    case 'newChat':
-      return { command: 'newChat' };
+    case 'clearHistory':
+      return { command: 'clearHistory' };
     case 'stop':
       return { command: 'stop' };
     case 'reviewChange':

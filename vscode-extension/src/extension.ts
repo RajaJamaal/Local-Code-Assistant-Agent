@@ -5,7 +5,7 @@ import { ChangeStore, ProposedChange, summarize } from './lib/changes';
 import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
 import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
-import { createNonce, renderWebviewHtml } from './lib/html';
+import { createNonce, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, Strategy } from './lib/protocol';
@@ -33,7 +33,6 @@ let formState: FormState = {
   strategy: 'constrained',
   model: 'phi4-mini:3.8b',
   temperature: 0.1,
-  showHistory: false,
   tipsVisible: true
 };
 const MAX_HISTORY = 20;
@@ -276,12 +275,13 @@ async function offerReview(changes: ProposedChange[]): Promise<void> {
 
 /** Keeps history and the sidebar in step with Apply and Reject. */
 function recordSettled(change: ProposedChange): void {
-  for (const entry of responseHistory) {
+  responseHistory.forEach((entry, index) => {
     const summary = entry.changes?.find((c) => c.id === change.id);
-    if (summary) summary.status = change.status;
-  }
+    if (!summary) return;
+    summary.status = change.status;
+    chatViewProvider?.updateEntry(index);
+  });
   persistState();
-  chatViewProvider?.refresh();
   void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', changeStore.pending().length > 0);
 }
 
@@ -373,7 +373,6 @@ export function activate(context: vscode.ExtensionContext) {
       strategy: data.strategy ?? baseConfig.strategy,
       model: data.model ?? baseConfig.model,
       temperature: typeof data.temperature === 'number' ? data.temperature : formState.temperature ?? 0.1,
-      showHistory: data.showHistory ?? formState.showHistory,
       tipsVisible: data.tipsVisible ?? formState.tipsVisible
     };
     persistState();
@@ -517,12 +516,19 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'rejectAll':
           changeReview?.rejectAll(message.setId);
           return;
-        case 'newChat':
-          formState.prompt = '';
-          formState.contexts = [];
+        case 'clearHistory': {
+          if (!responseHistory.length) return;
+          const choice = await vscode.window.showWarningMessage(
+            `Clear all ${responseHistory.length} answers from the history?`,
+            { modal: true },
+            'Clear'
+          );
+          if (choice !== 'Clear') return;
+          responseHistory.splice(0, responseHistory.length);
           persistState();
-          this.postState();
+          this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
           return;
+        }
         case 'copy': {
           const entry = responseHistory[message.index];
           if (!entry) return;
@@ -596,7 +602,11 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
   }
   setStatus(status: string) {
     this.currentStatus = status;
-    this.postState();
+    this.post({ command: 'status', text: status });
+  }
+
+  private post(message: object) {
+    void this.view?.webview.postMessage(message);
   }
 
   private async getWorkspaceFiles(): Promise<string[]> {
@@ -632,20 +642,24 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     });
   }
 
+  /** Adds an answer at the top; rebuilds the list only when old answers drop off. */
   addResponse(result: QueryResult) {
     responseHistory.push(result);
-    if (responseHistory.length > MAX_HISTORY) {
-      responseHistory.splice(0, responseHistory.length - MAX_HISTORY);
-    }
+    const trimmed = responseHistory.length > MAX_HISTORY;
+    if (trimmed) responseHistory.splice(0, responseHistory.length - MAX_HISTORY);
     persistState();
-    this.refresh();
+    if (trimmed) {
+      this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
+    } else {
+      const index = responseHistory.length - 1;
+      this.post({ command: 'addEntry', html: renderEntry(result, index) });
+    }
   }
 
-  refresh() {
-    if (this.view) {
-      this.view.webview.html = this.getHtml(this.view.webview);
-      this.postState();
-    }
+  /** Redraws one answer, for example when one of its changes was applied. */
+  updateEntry(index: number) {
+    const entry = responseHistory[index];
+    if (entry) this.post({ command: 'replaceEntry', index, html: renderEntry(entry, index) });
   }
 
   reveal() {
