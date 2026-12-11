@@ -94,6 +94,8 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0006 | The extension applies edits after review | Undo, unsaved buffers and diff view; nothing is written without approval | 5 |
 | 0007 | Confine file access by resolved real path | Prefix and symlink escapes (SEC-2, SEC-4) | 2 |
 | 0008 | Run commands from an allowlist, without a shell, after approval | A shell behind a blocklist (SEC-1) | 2 |
+| 0009 | Render answers as Markdown with markdown-it, raw HTML off | Readable answers and code without reopening SEC-3 | 5 |
+| 0010 | The extension reads Ollama's status over HTTP itself | Status before the agent starts, GET requests only, a machine-scoped URL | 5 |
 
 ## Phases
 
