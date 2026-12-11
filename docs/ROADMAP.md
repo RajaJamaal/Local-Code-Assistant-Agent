@@ -92,6 +92,8 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0004 | Token budget instead of whole editors | About 12 prompt tokens per second on the target CPU (PERF-1) | 3 |
 | 0005 | One long-lived agent process speaking JSON-RPC over stdio | A process per request costs over a second and rules out streaming and cancel (PERF-2) | 4 |
 | 0006 | The extension applies edits after review | Undo, unsaved buffers and diff view; nothing is written without approval | 5 |
+| 0007 | Confine file access by resolved real path | Prefix and symlink escapes (SEC-2, SEC-4) | 2 |
+| 0008 | Run commands from an allowlist, without a shell, after approval | A shell behind a blocklist (SEC-1) | 2 |
 
 ## Phases
 
@@ -262,8 +264,8 @@ Acceptance criteria:
 | Phase | Branch | Pull request | Status |
 | --- | --- | --- | --- |
 | 0 | `chore/repo-hygiene` | [#7](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/7) | Merged |
-| 1 | `test/ci-foundation` | [#8](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/8) | In review |
-| 2 | `fix/security-hardening` | — | Proposed |
+| 1 | `test/ci-foundation` | [#8](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/8) | Merged |
+| 2 | `fix/security-hardening` | — | In progress |
 | 3 | `feat/agent-core` | — | Proposed |
 | 4 | `feat/agent-server` | — | Proposed |
 | 5 | `feat/extension-ux` | — | Proposed |
