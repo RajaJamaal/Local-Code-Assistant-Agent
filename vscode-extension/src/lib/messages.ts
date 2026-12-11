@@ -16,12 +16,14 @@ export type WebviewMessage =
   | { command: 'reviewChange' | 'applyChange' | 'rejectChange' | 'openChange'; id: string }
   | { command: 'applyAll' | 'rejectAll'; setId: string }
   | { command: 'copy'; index: number }
-  | { command: 'openFile'; index: number };
+  | { command: 'openFile'; index: number }
+  | { command: 'searchFiles'; query: string; requestId: number };
 
 export const LIMITS = {
   promptChars: 32_000,
   contexts: 50,
   contextChars: 1_000,
+  searchChars: 200,
 } as const;
 
 /** Ollama model names such as `phi4-mini:3.8b` or `library/qwen2.5-coder:3b`. */
@@ -106,6 +108,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'copy':
     case 'openFile':
       return isIndex(raw.index) ? { command: raw.command, index: raw.index } : undefined;
+    case 'searchFiles':
+      return typeof raw.query === 'string' && raw.query.length <= LIMITS.searchChars && isIndex(raw.requestId)
+        ? { command: 'searchFiles', query: raw.query, requestId: raw.requestId }
+        : undefined;
     default:
       return undefined;
   }

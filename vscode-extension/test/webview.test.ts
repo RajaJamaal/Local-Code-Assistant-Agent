@@ -30,37 +30,88 @@ function loadSidebar(history: QueryResult[] = []) {
   return { dom, doc: dom.window.document, posted };
 }
 
-test('a file name containing HTML appears as plain text in the @ suggestions', () => {
-  const { dom, doc } = loadSidebar();
-  const suggestion = `@${XSS_NAME}`;
-  dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: { command: 'hydrate', suggestions: [suggestion] } }));
+type Sidebar = ReturnType<typeof loadSidebar>;
+type Search = { command: string; query: string; requestId: number };
 
+/** Types into the context field and returns the search the sidebar posts after its short delay. */
+async function typeContext({ dom, doc, posted }: Sidebar, value: string): Promise<Search | undefined> {
   const input = doc.getElementById('context') as HTMLInputElement;
-  input.value = '@';
+  input.value = value;
   input.dispatchEvent(new dom.window.Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return (posted as Search[]).filter((m) => m.command === 'searchFiles').pop();
+}
+
+function answer({ dom }: Sidebar, requestId: number, items: unknown[]) {
+  dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: { command: 'fileMatches', requestId, items } }));
+}
+
+function suggestions(doc: Document): string[] {
+  return [...doc.querySelectorAll('#context-dropdown .dropdown-item')].map((el) => el.textContent ?? '');
+}
+
+test('typing @ asks the extension to search the workspace', async () => {
+  const sidebar = loadSidebar();
+  const search = await typeContext(sidebar, 'a note, @ext');
+  assert.ok(search);
+  assert.equal(search.query, 'ext');
+  assert.ok(Number.isInteger(search.requestId));
+  sidebar.posted.length = 0;
+  assert.equal(await typeContext(sidebar, 'just a note'), undefined, 'no search without @');
+});
+
+test('a file name containing HTML appears as plain text in the @ suggestions', async () => {
+  const sidebar = loadSidebar();
+  const { doc } = sidebar;
+  const search = await typeContext(sidebar, '@x');
+  assert.ok(search);
+  answer(sidebar, search.requestId, [{ path: XSS_NAME, positions: [0, 1] }]);
 
   const dropdown = doc.getElementById('context-dropdown');
   assert.ok(dropdown);
   assert.equal(dropdown.querySelectorAll('img').length, 0, 'no element was created from the name');
-  const items = dropdown.querySelectorAll('.dropdown-item');
-  assert.equal(items.length, 1);
-  assert.equal(items[0].textContent, suggestion);
+  assert.deepEqual(suggestions(doc), [`@${XSS_NAME}`]);
+  assert.equal(dropdown.querySelectorAll('mark').length, 1, 'matched characters are highlighted');
 
-  items[0].dispatchEvent(new dom.window.MouseEvent('mousedown', { cancelable: true }));
-  // The typed `@` stays as its own entry: existing behaviour, a Phase 5 UX fix.
-  assert.ok(input.value.endsWith(`${suggestion}, `), input.value);
+  dropdown.querySelector('.dropdown-item')?.dispatchEvent(new sidebar.dom.window.MouseEvent('mousedown', { cancelable: true }));
+  const input = doc.getElementById('context') as HTMLInputElement;
+  assert.equal(input.value, `@${XSS_NAME}, `, 'the typed @x is replaced by the choice');
 });
 
-test('non-string suggestions are ignored', () => {
-  const { dom, doc } = loadSidebar();
-  dom.window.dispatchEvent(
-    new dom.window.MessageEvent('message', { data: { command: 'hydrate', suggestions: [{ evil: true }, '@ok.py'] } })
-  );
+test('malformed matches are ignored, and only the latest search is shown', async () => {
+  const sidebar = loadSidebar();
+  const first = await typeContext(sidebar, '@o');
+  const second = await typeContext(sidebar, '@ok');
+  assert.ok(first && second && second.requestId > first.requestId);
+  answer(sidebar, first.requestId, [{ path: 'stale.py' }]);
+  assert.deepEqual(suggestions(sidebar.doc), []);
+  answer(sidebar, second.requestId, [{ evil: true }, { path: 'ok.py', positions: ['0', 1.5] }]);
+  assert.deepEqual(suggestions(sidebar.doc), ['@ok.py']);
+});
+
+test('arrow keys and Enter pick a suggestion without submitting', async () => {
+  const sidebar = loadSidebar();
+  const { dom, doc, posted } = sidebar;
+  const search = await typeContext(sidebar, 'keep me, @src');
+  assert.ok(search);
+  answer(sidebar, search.requestId, [{ path: 'src/' }, { path: 'src/app.py' }]);
   const input = doc.getElementById('context') as HTMLInputElement;
-  input.value = '@';
-  input.dispatchEvent(new dom.window.Event('input'));
-  const items = [...doc.querySelectorAll('.dropdown-item')].map((el) => el.textContent);
-  assert.deepEqual(items, ['@ok.py']);
+  const key = (k: string) => input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, cancelable: true }));
+
+  assert.equal(input.getAttribute('aria-expanded'), 'true');
+  key('ArrowDown');
+  assert.equal(input.getAttribute('aria-activedescendant'), 'suggestion-1');
+  posted.length = 0;
+  assert.equal(key('Enter'), false, 'Enter is taken by the dropdown');
+  assert.equal(input.value, 'keep me, @src/app.py, ');
+  assert.equal(posted.filter((m) => (m as Search).command === 'runQuery').length, 0);
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+
+  const again = await typeContext(sidebar, '@s');
+  assert.ok(again);
+  answer(sidebar, again.requestId, [{ path: 'src/' }]);
+  key('Escape');
+  assert.deepEqual(suggestions(doc), []);
 });
 
 test('submitting posts a runQuery message', () => {

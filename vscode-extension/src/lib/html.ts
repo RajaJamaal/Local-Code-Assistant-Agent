@@ -184,7 +184,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
     <textarea id="prompt" rows="3" placeholder="Ask the assistant...">${escapeHtml(form.prompt || '')}</textarea>
     <label for="context">Context <span class="hint">(optional: @ adds a file or folder)</span></label>
     <div class="dropdown">
-      <input id="context" placeholder="@src/app.py, or a note" autocomplete="off" value="${escapeHtml((form.contexts || []).join(', '))}" />
+      <input id="context" placeholder="@src/app.py, or a note" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="context-dropdown" aria-expanded="false" value="${escapeHtml((form.contexts || []).join(', '))}" />
       <div id="context-dropdown" class="dropdown-list hidden" role="listbox"></div>
     </div>
     <details class="settings">

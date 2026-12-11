@@ -106,6 +106,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .dropdown-list.hidden { display: none; }
 .dropdown-item { padding: 0.2rem 0.45rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dropdown-item mark { color: var(--vscode-list-highlightForeground); background: none; font-weight: 600; }
+.dropdown-item.active mark { color: var(--vscode-list-focusHighlightForeground, var(--vscode-list-highlightForeground)); }
 .dropdown-item:hover, .dropdown-item.active {
   color: var(--vscode-list-activeSelectionForeground);
   background: var(--vscode-list-activeSelectionBackground);

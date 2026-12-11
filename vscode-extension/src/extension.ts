@@ -7,11 +7,13 @@ import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
 import { createNonce, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
+import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, Strategy } from './lib/protocol';
 import { formatCommand } from './lib/quote';
 import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
 import { ChangeReview } from './review';
+import { WorkspaceFiles } from './workspaceFiles';
 
 interface QueryOverrides {
   strategy?: string;
@@ -116,7 +118,7 @@ async function resolveReferences(refs: string[], root: string): Promise<Resolved
       } else if (stat.type === vscode.FileType.Directory) {
         const files = await vscode.workspace.findFiles(
           new vscode.RelativePattern(target, '**/*'),
-          '**/{.git,.hg,.svn,.vscode,.idea,.venv,node_modules}/**',
+          EXCLUDE_GLOB,
           20
         );
         resolved.push({ ref, kind: 'folder', entries: files.map((u) => vscode.workspace.asRelativePath(u, false)) });
@@ -392,8 +394,10 @@ export function activate(context: vscode.ExtensionContext) {
     void getAgent(outputChannel, config.workingDirectory || folder.uri.fsPath).prepare();
   };
 
-  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, prepareAgent);
+  const workspaceFiles = new WorkspaceFiles();
+  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, prepareAgent, workspaceFiles);
   context.subscriptions.push(
+    workspaceFiles,
     vscode.window.registerWebviewViewProvider('localCodeAssistant.history', chatViewProvider)
   );
 
@@ -471,7 +475,8 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly submitHandler: (data: FormMessage) => void,
-    private readonly onOpen: () => void
+    private readonly onOpen: () => void,
+    private readonly files: WorkspaceFiles
   ) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
@@ -498,6 +503,15 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'stop':
           activeRequest?.abort();
           return;
+        case 'searchFiles': {
+          const matches = await this.files.search(message.query);
+          this.post({
+            command: 'fileMatches',
+            requestId: message.requestId,
+            items: matches.map(({ path, positions }) => ({ path, positions }))
+          });
+          return;
+        }
         case 'reviewChange':
           await changeReview?.review(message.id);
           return;
@@ -590,15 +604,8 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     if (this.live.text) webview.postMessage({ command: 'live', state: 'text', delta: this.live.text });
   }
 
-  private async postState() {
-    if (!this.view) return;
-    const files = await this.getWorkspaceFiles();
-    this.view.webview.postMessage({
-      command: 'hydrate',
-      formState,
-      suggestions: files,
-      status: this.currentStatus
-    });
+  private postState() {
+    this.post({ command: 'hydrate', formState, status: this.currentStatus });
   }
   setStatus(status: string) {
     this.currentStatus = status;
@@ -607,24 +614,6 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
 
   private post(message: object) {
     void this.view?.webview.postMessage(message);
-  }
-
-  private async getWorkspaceFiles(): Promise<string[]> {
-    const folders = vscode.workspace.workspaceFolders;
-    if (!folders) return [];
-    try {
-      const uris = await vscode.workspace.findFiles(
-        '**/*',
-        '**/{.git,node_modules,.venv}/**',
-        60
-      );
-      const rel = uris.map((u) => vscode.workspace.asRelativePath(u, false));
-      const prefixed = rel.map((p) => `@${p}`);
-      // Limit total suggestions to keep the dropdown compact
-      return Array.from(new Set(prefixed)).slice(0, 30);
-    } catch {
-      return [];
-    }
   }
 
   private getHtml(webview: vscode.Webview): string {

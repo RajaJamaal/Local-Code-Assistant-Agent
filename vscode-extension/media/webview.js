@@ -27,7 +27,6 @@
   const liveTextEl = byId('live-text');
   const stopBtn = byId('stop');
   const runBtn = byId('run');
-  let suggestionPool = [];
 
   // Form state, kept by VS Code while the sidebar is hidden.
 
@@ -88,8 +87,14 @@
     });
   }
 
-  // @ suggestions. They are workspace file names, which anyone who controls
-  // the repository can choose: built with textContent, never as HTML (SEC-3).
+  // @ suggestions. The extension searches the whole workspace (BUG-7) and
+  // only the answer to the latest search is shown. Paths are names anyone
+  // who controls the repository can choose: built with textContent, never as
+  // HTML (SEC-3).
+
+  let searchSeq = 0;
+  let searchTimer;
+  let activeIndex = -1;
 
   function getFilterToken() {
     const parts = (contextEl ? contextEl.value : '').split(',');
@@ -102,42 +107,139 @@
     saveStateFromForm();
   }
 
-  function renderSuggestions(filterText) {
-    if (!dropdownEl) return;
-    const filter = filterText ? filterText.toLowerCase() : '';
-    const matches = suggestionPool
-      .filter(function (s) { return typeof s === 'string' && (!filter || s.toLowerCase().includes(filter)); })
-      .slice(0, 30);
-    dropdownEl.replaceChildren();
-    if (!matches.length || !filterText.startsWith('@')) {
+  function suggestionItems() {
+    return dropdownEl ? dropdownEl.querySelectorAll('.dropdown-item') : [];
+  }
+
+  function hideSuggestions() {
+    activeIndex = -1;
+    if (dropdownEl) {
       dropdownEl.classList.add('hidden');
-      return;
+      dropdownEl.replaceChildren();
     }
-    matches.forEach(function (item) {
+    if (contextEl) {
+      contextEl.setAttribute('aria-expanded', 'false');
+      contextEl.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function setActive(index) {
+    const items = suggestionItems();
+    if (!items.length) return;
+    activeIndex = (index + items.length) % items.length;
+    items.forEach(function (el, i) {
+      el.classList.toggle('active', i === activeIndex);
+      el.setAttribute('aria-selected', i === activeIndex ? 'true' : 'false');
+    });
+    const active = items[activeIndex];
+    if (contextEl) contextEl.setAttribute('aria-activedescendant', active.id);
+    if (typeof active.scrollIntoView === 'function') active.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Replaces the reference being typed with the chosen one.
+  function choose(path) {
+    if (!contextEl) return;
+    const parts = contextEl.value.split(',');
+    parts.pop();
+    const kept = parts.map(function (s) { return s.trim(); }).filter(Boolean);
+    const item = '@' + path;
+    if (!kept.includes(item)) kept.push(item);
+    setContexts(kept);
+    hideSuggestions();
+    contextEl.focus();
+  }
+
+  // The path with its matched characters wrapped in <mark>.
+  function appendHighlighted(el, path, positions) {
+    const marked = new Set(Array.isArray(positions) ? positions.filter(Number.isInteger) : []);
+    let run = '';
+    let runMarked = false;
+    function flush() {
+      if (!run) return;
+      if (runMarked) {
+        const mark = document.createElement('mark');
+        mark.textContent = run;
+        el.appendChild(mark);
+      } else {
+        el.appendChild(document.createTextNode(run));
+      }
+      run = '';
+    }
+    for (let i = 0; i < path.length; i++) {
+      const isMarked = marked.has(i);
+      if (isMarked !== runMarked) {
+        flush();
+        runMarked = isMarked;
+      }
+      run += path[i];
+    }
+    flush();
+  }
+
+  function renderSuggestions(items) {
+    if (!dropdownEl || !contextEl) return;
+    hideSuggestions();
+    items.forEach(function (item, i) {
+      if (!item || typeof item.path !== 'string') return;
       const el = document.createElement('div');
       el.className = 'dropdown-item';
+      el.id = 'suggestion-' + i;
       el.setAttribute('role', 'option');
-      el.textContent = item;
+      el.title = '@' + item.path;
+      el.dataset.path = item.path;
+      el.appendChild(document.createTextNode('@'));
+      appendHighlighted(el, item.path, item.positions);
       el.addEventListener('mousedown', function (evt) {
         evt.preventDefault();
-        const current = readFormState().contexts;
-        if (!current.includes(item)) current.push(item);
-        setContexts(current);
-        dropdownEl.classList.add('hidden');
+        choose(item.path);
       });
       dropdownEl.appendChild(el);
     });
+    if (!suggestionItems().length) return;
     dropdownEl.classList.remove('hidden');
+    contextEl.setAttribute('aria-expanded', 'true');
+    setActive(0);
+  }
+
+  function requestSuggestions() {
+    clearTimeout(searchTimer);
+    const token = getFilterToken();
+    if (!token.startsWith('@')) {
+      searchSeq++;
+      hideSuggestions();
+      return;
+    }
+    searchTimer = setTimeout(function () {
+      searchSeq++;
+      vscode.postMessage({ command: 'searchFiles', query: token.slice(1), requestId: searchSeq });
+    }, 60);
   }
 
   if (contextEl) {
     contextEl.addEventListener('input', function () {
       saveStateFromForm();
-      renderSuggestions(getFilterToken());
+      requestSuggestions();
     });
-    contextEl.addEventListener('focus', function () { renderSuggestions(getFilterToken()); });
+    contextEl.addEventListener('focus', requestSuggestions);
     contextEl.addEventListener('blur', function () {
-      setTimeout(function () { if (dropdownEl) dropdownEl.classList.add('hidden'); }, 150);
+      setTimeout(hideSuggestions, 150);
+    });
+    contextEl.addEventListener('keydown', function (evt) {
+      const items = suggestionItems();
+      if (!dropdownEl || dropdownEl.classList.contains('hidden') || !items.length) return;
+      if (evt.key === 'ArrowDown') {
+        evt.preventDefault();
+        setActive(activeIndex + 1);
+      } else if (evt.key === 'ArrowUp') {
+        evt.preventDefault();
+        setActive(activeIndex - 1);
+      } else if ((evt.key === 'Enter' || evt.key === 'Tab') && activeIndex >= 0) {
+        evt.preventDefault();
+        choose(items[activeIndex].dataset.path);
+      } else if (evt.key === 'Escape') {
+        evt.preventDefault();
+        hideSuggestions();
+      }
     });
   }
 
@@ -272,9 +374,10 @@
           vscode.setState(state);
           applyStateToForm();
         }
-        if (Array.isArray(message.suggestions)) {
-          suggestionPool = message.suggestions;
-          renderSuggestions(getFilterToken());
+        return;
+      case 'fileMatches':
+        if (message.requestId === searchSeq && getFilterToken().startsWith('@')) {
+          renderSuggestions(Array.isArray(message.items) ? message.items : []);
         }
         return;
     }

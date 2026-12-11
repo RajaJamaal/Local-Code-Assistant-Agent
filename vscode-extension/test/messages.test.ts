@@ -17,6 +17,11 @@ test('well-formed messages pass', () => {
   assert.deepEqual(parseWebviewMessage({ command: 'rejectAll', setId: 'abcs1' }), { command: 'rejectAll', setId: 'abcs1' });
   assert.deepEqual(parseWebviewMessage({ command: 'copy', index: 2 }), { command: 'copy', index: 2 });
   assert.deepEqual(parseWebviewMessage({ command: 'runQuery', data: { prompt: 'only a prompt' } })?.command, 'runQuery');
+  assert.deepEqual(parseWebviewMessage({ command: 'searchFiles', query: 'ext', requestId: 3 }), {
+    command: 'searchFiles',
+    query: 'ext',
+    requestId: 3,
+  });
 });
 
 test('unknown fields are dropped', () => {
@@ -44,6 +49,9 @@ const invalid: Array<[string, unknown]> = [
   ['change id with a path', { command: 'applyChange', id: '../../etc/passwd' }],
   ['change id that is not a string', { command: 'reviewChange', id: 1 }],
   ['set id with spaces', { command: 'applyAll', setId: 'a b' }],
+  ['search query too long', { command: 'searchFiles', query: 'x'.repeat(LIMITS.searchChars + 1), requestId: 1 }],
+  ['search without a request id', { command: 'searchFiles', query: 'x' }],
+  ['search query not a string', { command: 'searchFiles', query: 1, requestId: 1 }],
 ];
 
 for (const [name, message] of invalid) {
