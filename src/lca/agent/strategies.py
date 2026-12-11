@@ -1,0 +1,235 @@
+"""How the model asks for a tool: constrained JSON or native tool calls.
+
+With ``phi4-mini`` on Ollama, native tool calls failed 0 of 3 times, while a
+reply constrained by a JSON schema with one ``anyOf`` branch per tool, the
+action name as a constant and every argument required, worked 4 of 4 times
+(audit CORE-2). Constrained JSON is therefore the default; native tool calls
+remain for models whose tool calls Ollama parses. See ADR-0002.
+
+A strategy does three things:
+
+- ``bind`` prepares the model, with a JSON schema or with bound tools.
+- ``render`` turns the conversation into the messages the model sees.
+- ``parse`` reads the model's reply as tool requests, a final answer, or an
+  invalid reply to report back to the model.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
+
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
+
+StrategyName = Literal["constrained", "native"]
+STRATEGIES: tuple[StrategyName, ...] = ("constrained", "native")
+
+#: The pseudo-action that ends the task in constrained mode.
+FINAL_ANSWER = "final_answer"
+
+
+@dataclass(frozen=True)
+class ToolRequest:
+    """The model asks to run tool ``name`` with ``args``."""
+
+    name: str
+    args: dict[str, Any]
+    id: str
+
+
+@dataclass(frozen=True)
+class FinalAnswer:
+    """The model is done and answers the user."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class InvalidReply:
+    """The reply could not be understood; ``reason`` is told to the model."""
+
+    reason: str
+
+
+Decision = list[ToolRequest] | FinalAnswer | InvalidReply
+
+
+class ToolCallingStrategy(Protocol):
+    """One way for a model to choose its next action."""
+
+    name: StrategyName
+
+    def instructions(self) -> str:
+        """Rules about the reply format, added to the system prompt."""
+        ...
+
+    def actions(self) -> list[tuple[str, str]]:
+        """Pseudo-actions to list next to the tools, as (signature, description)."""
+        ...
+
+    def bind(self, model: BaseChatModel) -> Runnable[LanguageModelInput, BaseMessage]:
+        """The model, prepared to reply in this strategy's format."""
+        ...
+
+    def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+        """The conversation as this strategy shows it to the model."""
+        ...
+
+    def parse(self, reply: AIMessage, step: int) -> Decision:
+        """What the model asked for in ``reply``."""
+        ...
+
+
+def _argument_schema(spec: dict[str, Any]) -> dict[str, Any]:
+    """A tool argument's JSON schema without the keys a grammar does not need."""
+    return {key: value for key, value in spec.items() if key not in {"title", "default"}}
+
+
+def action_schema(tools: Sequence[BaseTool]) -> dict[str, Any]:
+    """The JSON schema a constrained reply must match.
+
+    One ``anyOf`` branch per tool plus one for the final answer. ``action``
+    comes first and is a constant, so the model commits to an action before
+    writing its arguments, and every argument is required, because the model
+    otherwise ends the object early (CORE-2).
+    """
+    branches = []
+    for tool in tools:
+        properties: dict[str, Any] = {"action": {"const": tool.name}}
+        for arg, spec in tool.args.items():
+            properties[arg] = _argument_schema(spec)
+        branches.append(
+            {
+                "type": "object",
+                "properties": properties,
+                "required": list(properties),
+                "additionalProperties": False,
+            }
+        )
+    branches.append(
+        {
+            "type": "object",
+            "properties": {"action": {"const": FINAL_ANSWER}, "answer": {"type": "string"}},
+            "required": ["action", "answer"],
+            "additionalProperties": False,
+        }
+    )
+    return {"anyOf": branches}
+
+
+def _text(message: BaseMessage) -> str:
+    content = message.content
+    return content if isinstance(content, str) else json.dumps(content)
+
+
+@dataclass
+class ConstrainedJson:
+    """The model replies with one JSON object, decoded under a JSON schema."""
+
+    tools: Sequence[BaseTool]
+    name: StrategyName = "constrained"
+    schema: dict[str, Any] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.schema = action_schema(self.tools)
+        self._names = [tool.name for tool in self.tools]
+
+    def instructions(self) -> str:
+        return (
+            "Reply with one JSON object that names the action and gives all its "
+            'arguments, for example {"action": "read_file", "file_path": "README.md"}.'
+        )
+
+    def actions(self) -> list[tuple[str, str]]:
+        return [(f"{FINAL_ANSWER}(answer)", "Answer the user and stop.")]
+
+    def bind(self, model: BaseChatModel) -> Runnable[LanguageModelInput, BaseMessage]:
+        return model.bind(format=self.schema)
+
+    def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+        """Tool calls become the JSON the model wrote; results become user turns.
+
+        Ollama's chat template for phi4-mini renders earlier tool calls as
+        broken JSON (CORE-2), so the history uses plain turns only.
+        """
+        rendered: list[BaseMessage] = []
+        for message in messages:
+            if isinstance(message, AIMessage) and message.tool_calls:
+                text = _text(message)
+                if not text:
+                    call = message.tool_calls[0]
+                    text = json.dumps({"action": call["name"], **call["args"]})
+                rendered.append(AIMessage(content=text))
+            elif isinstance(message, ToolMessage):
+                rendered.append(
+                    HumanMessage(content=f"Result of {message.name}:\n{_text(message)}")
+                )
+            else:
+                rendered.append(message)
+        return rendered
+
+    def parse(self, reply: AIMessage, step: int) -> Decision:
+        text = _text(reply).strip()
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return InvalidReply("Your reply was not a complete JSON object.")
+        if not isinstance(data, dict):
+            return InvalidReply("Your reply must be a JSON object.")
+        action = data.pop("action", None)
+        if action == FINAL_ANSWER:
+            answer = data.get("answer")
+            if not isinstance(answer, str):
+                return InvalidReply('A final_answer needs an "answer" string.')
+            return FinalAnswer(answer)
+        if action not in self._names:
+            choices = ", ".join([*self._names, FINAL_ANSWER])
+            return InvalidReply(f"Unknown action {action!r}. Choose one of: {choices}.")
+        return [ToolRequest(name=action, args=data, id=f"call_{step}")]
+
+
+@dataclass
+class NativeToolCalls:
+    """The model uses Ollama's own tool calls, through ``bind_tools``."""
+
+    tools: Sequence[BaseTool]
+    name: StrategyName = "native"
+
+    def instructions(self) -> str:
+        return "Call a tool when you need one. When you are done, answer in plain text."
+
+    def actions(self) -> list[tuple[str, str]]:
+        return []
+
+    def bind(self, model: BaseChatModel) -> Runnable[LanguageModelInput, BaseMessage]:
+        return model.bind_tools(self.tools)
+
+    def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+        return list(messages)
+
+    def parse(self, reply: AIMessage, step: int) -> Decision:
+        if reply.tool_calls:
+            return [
+                ToolRequest(
+                    name=call["name"], args=call["args"], id=call["id"] or f"call_{step}_{i}"
+                )
+                for i, call in enumerate(reply.tool_calls)
+            ]
+        if reply.invalid_tool_calls:
+            error = reply.invalid_tool_calls[0].get("error") or "it could not be parsed"
+            return InvalidReply(f"Your tool call was invalid: {error}.")
+        return FinalAnswer(_text(reply))
+
+
+def create_strategy(name: StrategyName, tools: Sequence[BaseTool]) -> ToolCallingStrategy:
+    """The strategy called ``name``, for ``tools``."""
+    if name == "constrained":
+        return ConstrainedJson(tools)
+    if name == "native":
+        return NativeToolCalls(tools)
+    raise ValueError(f"Unknown tool-calling strategy: {name!r}")

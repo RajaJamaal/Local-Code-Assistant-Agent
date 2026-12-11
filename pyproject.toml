@@ -5,12 +5,18 @@ description = "A local coding agent for VS Code, built on LangGraph and a small 
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    # Imported directly to recognise connection errors (lca/agent/models.py).
+    "httpx>=0.28",
     "langchain-core>=1.0.4",
     "langchain-ollama>=1.0.0",
     "langgraph>=1.0.3",
-    # Used only by src/agent/manager.py; Phase 3 removes that use.
-    "psutil>=5.9",
+    # Imported directly to recognise a missing model (lca/agent/models.py).
+    "ollama>=0.6",
+    "pydantic>=2.11",
 ]
+
+[project.scripts]
+lca = "lca.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -26,7 +32,6 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.7",
-    "types-psutil>=7.2.2.20261206",
 ]
 
 [tool.pytest.ini_options]
@@ -41,14 +46,14 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src/lca", "scripts"]
+source = ["src/lca"]
 branch = true
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
 # Raise this as coverage grows; it stops it from quietly falling.
-fail_under = 65
+fail_under = 85
 
 [tool.ruff]
 target-version = "py312"
@@ -64,7 +69,7 @@ select = ["E", "W", "F", "I", "B", "UP", "S"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src", "scripts", "tests"]
+files = ["src", "tests"]
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true

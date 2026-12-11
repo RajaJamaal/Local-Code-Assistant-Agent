@@ -1,9 +1,4 @@
-"""The command-line interface the VS Code extension runs.
-
-Ports tests/manual/test_cli_simple_suite.py, test_cli_json.py and
-test_cli_langgraph_mock.py, run in a temporary workspace instead of the
-repository root.
-"""
+"""The ``lca`` command (lca/cli.py), as the VS Code extension runs it."""
 
 import io
 import json
@@ -11,97 +6,120 @@ import os
 from pathlib import Path
 
 import pytest
-from langchain_core.messages import AIMessage
+
+from lca import cli
+from tests.fakes import action, final
 
 
 def last_json(stdout: str) -> dict:
-    """The CLI may log before answering; the answer is the last line."""
+    """The answer is the last line on stdout."""
     return json.loads(stdout.strip().splitlines()[-1])
 
 
-def test_help_runs_without_the_llm_stack(run_cli):
+def test_help_and_version(run_cli):
     result = run_cli("--help")
     assert result.returncode == 0
-    assert "--backend" in result.stdout
+    assert "run" in result.stdout and "chat" in result.stdout
+    assert run_cli("--version").stdout.startswith("lca ")
 
 
-def test_simple_backend_creates_lists_and_reads_a_file(run_cli, workspace: Path):
-    result = run_cli("--backend", "simple", "Create a file called notes.txt with content Simple")
+def test_run_prints_one_json_object(run_cli):
+    result = run_cli("run", "--json", "Describe the mock.")
     assert result.returncode == 0, result.stderr
-    assert "Successfully wrote" in result.stdout
-    assert (workspace / "notes.txt").read_text() == "Simple"
-
-    result = run_cli("--backend", "simple", "list directory")
-    assert "notes.txt" in result.stdout
-
-    result = run_cli("--backend", "simple", "read file notes.txt")
-    assert "Simple" in result.stdout
-
-
-def test_json_mode_returns_one_json_object(run_cli, workspace: Path):
-    result = run_cli(
-        "--backend", "simple", "--json", "Create a file called data.txt with content Hello JSON"
-    )
     payload = last_json(result.stdout)
     assert payload["success"] is True
-    assert (workspace / "data.txt").read_text() == "Hello JSON"
-
-    payload = last_json(run_cli("--backend", "simple", "--json", "read file data.txt").stdout)
-    assert payload == {"success": True, "response": "Hello JSON"}
-
-
-def test_langgraph_backend_can_be_mocked(run_cli):
-    env = {**os.environ, "LANGGRAPH_AGENT_MOCK": "1"}
-    result = run_cli("--json", "Describe the mock behavior.", env=env)
-    payload = last_json(result.stdout)
-    assert payload["success"] is True
-    assert payload["response"] == "[Mock LangGraph response] Describe the mock behavior."
-
-
-def test_langgraph_runner_returns_the_model_reply(cli, fake_llm, workspace, capsys):
-    fake_llm(AIMessage(content="Hi there"))
-    runner = cli.create_runner("langgraph", "phi4-mini:3.8b", 0.1)
-    cli.run_and_report(runner, "Say hi", None, True)
-    assert last_json(capsys.readouterr().out) == {"success": True, "response": "Hi there"}
+    assert payload["response"] == "[mock] Describe the mock."
+    assert payload["steps"] == 1
+    assert set(payload) == {
+        "success",
+        "response",
+        "steps",
+        "tool_errors",
+        "files_written",
+        "usage",
+        "elapsed_seconds",
+    }
 
 
-@pytest.mark.finding("BUG-3")
-@pytest.mark.xfail(reason="BUG-3: agent errors are reported as success; fixed in Phase 3")
-def test_model_failure_is_reported_as_failure(cli, fake_llm, workspace, capsys):
-    fake_llm(ConnectionError("[Errno 111] Connection refused"))
-    runner = cli.create_runner("langgraph", "phi4-mini:3.8b", 0.1)
-    cli.run_and_report(runner, "Say hi", None, True)
-    assert last_json(capsys.readouterr().out)["success"] is False
+def test_a_task_that_looks_like_an_option(run_cli):
+    payload = last_json(run_cli("run", "--json", "--", "--help").stdout)
+    assert payload["response"] == "[mock] --help"
+
+
+def test_plain_output_and_progress_on_stderr(run_cli):
+    result = run_cli("run", "Hello")
+    assert result.stdout.strip() == "[mock] Hello"
+    assert "[step 1] model replied" in result.stderr
 
 
 @pytest.mark.finding("PERF-3")
-def test_context_is_read_from_stdin(cli, monkeypatch, capsys):
+def test_context_is_read_from_stdin(run_cli):
     """The extension sends context over stdin, not as a command-line argument."""
-    seen: list[str | None] = []
-
-    def runner(query: str, context: str | None) -> str:
-        seen.append(context)
-        return "ok"
-
-    def fake_runner(backend, model, temperature):
-        return runner
-
-    monkeypatch.setattr(cli, "create_runner", fake_runner)
-    monkeypatch.setattr("sys.stdin", io.StringIO("Open file: a.py\n" + "x" * 200_000))
-    cli.main(["--context-stdin", "--json", "Explain a.py"])
-    assert seen[0] is not None and seen[0].startswith("Open file: a.py")
-    assert len(seen[0]) > 200_000
-    assert last_json(capsys.readouterr().out)["success"] is True
+    big = "Open file: a.py\n" + "x" * 200_000
+    result = run_cli("run", "--json", "--context-stdin", "--", "Explain a.py", stdin=big)
+    assert result.returncode == 0, result.stderr
+    assert last_json(result.stdout)["response"].startswith("[mock] Context from the editor:")
 
 
 @pytest.mark.parametrize(
     "argv",
     [
-        ["--context-stdin"],
-        ["--context-stdin", "--context", "x", "q"],
-        ["--context-stdin", "-i", "q"],
+        ["run"],
+        ["run", "--context-stdin", "--context", "x", "q"],
+        ["run", "--strategy", "telepathy", "q"],
+        ["chat", "--context-stdin"],
     ],
 )
-def test_context_stdin_needs_a_single_command(cli, argv):
-    with pytest.raises(SystemExit):
-        cli.parse_args(argv)
+def test_invalid_command_lines(argv):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(argv)
+    assert exc.value.code == 2
+
+
+def test_the_workspace_option(run_cli, workspace: Path, tmp_path: Path):
+    other = tmp_path / "other"
+    other.mkdir()
+    result = run_cli("run", "--workspace", str(other), "Hi")
+    assert result.returncode == 0
+    assert run_cli("run", "--workspace", str(tmp_path / "missing"), "Hi").returncode == 2
+
+
+@pytest.mark.finding("BUG-3")
+def test_ollama_unreachable_is_a_clear_failure(run_cli):
+    """Acceptance: with Ollama stopped, the CLI fails clearly with success: false."""
+    env = {k: v for k, v in os.environ.items() if k != "LCA_MOCK_MODEL"}
+    result = run_cli("run", "--json", "--ollama-url", "http://127.0.0.1:9", "Say hi", env=env)
+    assert result.returncode == 1
+    payload = last_json(result.stdout)
+    assert payload["success"] is False
+    assert payload["error"].startswith("Cannot reach Ollama at http://127.0.0.1:9.")
+
+
+def test_failure_without_json_goes_to_stderr(fake_llm, workspace, capsys):
+    fake_llm(*[action("read_file", file_path="nope") for _ in range(4)])
+    assert cli.main(["run", "Read nope"]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert "Error: Stopped after 4 failed actions" in out.err
+
+
+def test_run_in_process_with_the_fake_model(fake_llm, workspace: Path, capsys):
+    fake_llm(action("write_file", file_path="hello.py", content="print('hi')\n"), final("Done"))
+    assert cli.main(["run", "--json", "Create hello.py"]) == 0
+    payload = last_json(capsys.readouterr().out)
+    assert payload["files_written"] == ["hello.py"]
+    assert (workspace / "hello.py").exists()
+
+
+def test_chat_runs_each_line_as_a_task(run_cli):
+    result = run_cli("chat", stdin="first\n\nsecond\nexit\n")
+    assert result.returncode == 0
+    assert "[mock] first" in result.stdout
+    assert "[mock] second" in result.stdout
+
+
+def test_chat_ends_at_end_of_input(fake_llm, workspace, monkeypatch, capsys):
+    fake_llm(final("one"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("a task\n"))
+    assert cli.main(["chat"]) == 0
+    assert "one" in capsys.readouterr().out

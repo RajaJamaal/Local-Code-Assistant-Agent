@@ -1,0 +1,99 @@
+"""The chat model: Ollama, a mock for development, and readable errors."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Sequence
+from typing import Any
+
+import httpx
+import ollama
+from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_ollama import ChatOllama
+
+DEFAULT_MODEL = "phi4-mini:3.8b"
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+
+#: Set to 1 to answer every task at once without a model, for example to
+#: work on the VS Code extension without Ollama.
+MOCK_ENV = "LCA_MOCK_MODEL"
+
+
+def ollama_url(base_url: str | None = None) -> str:
+    """The Ollama server in use: the argument, then ``OLLAMA_HOST``, then the default."""
+    return base_url or os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_URL
+
+
+def create_chat_model(
+    model: str,
+    *,
+    temperature: float,
+    context_window: int,
+    max_output_tokens: int,
+    base_url: str | None = None,
+) -> BaseChatModel:
+    """The chat model for ``model``, or the mock when ``LCA_MOCK_MODEL=1``."""
+    if os.environ.get(MOCK_ENV) == "1":
+        return EchoChatModel()
+    return ChatOllama(
+        model=model,
+        temperature=temperature,
+        base_url=ollama_url(base_url),
+        num_ctx=context_window,
+        num_predict=max_output_tokens,
+    )
+
+
+def describe_model_error(exc: BaseException, model: str, base_url: str | None = None) -> str:
+    """A message for the user that says what failed and what to do about it."""
+    url = ollama_url(base_url)
+    if isinstance(exc, httpx.ConnectError | ConnectionError):
+        return (
+            f"Cannot reach Ollama at {url}. Start Ollama (for example "
+            "`sudo systemctl start ollama`), then try again."
+        )
+    if isinstance(exc, httpx.TimeoutException):
+        return f"Ollama at {url} did not answer in time."
+    if isinstance(exc, ollama.ResponseError):
+        if exc.status_code == 404:
+            return (
+                f"Ollama has no model named '{model}'. Install it with "
+                f"`ollama pull {model}`, or choose an installed model."
+            )
+        return f"Ollama returned an error ({exc.status_code}): {exc.error}"
+    return f"The model call failed: {type(exc).__name__}: {exc}"
+
+
+class EchoChatModel(BaseChatModel):
+    """Answers every task at once by echoing it, without calling a model.
+
+    It replies in the format the strategy asks for: JSON when a schema is
+    bound, plain text otherwise.
+    """
+
+    @property
+    def _llm_type(self) -> str:
+        return "echo"
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        task = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
+        answer = f"[mock] {task}"
+        content = (
+            json.dumps({"action": "final_answer", "answer": answer})
+            if "format" in kwargs
+            else answer
+        )
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> EchoChatModel:
+        return self
