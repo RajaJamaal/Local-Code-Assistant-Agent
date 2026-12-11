@@ -29,7 +29,7 @@ def tools(workspace: Path):
 def test_the_schema_has_one_branch_per_tool_and_one_for_the_answer(tools):
     branches = action_schema(tools)["anyOf"]
     actions = [b["properties"]["action"]["const"] for b in branches]
-    assert actions == ["list_directory", "read_file", "write_file", FINAL_ANSWER]
+    assert actions == ["list_directory", "read_file", "write_file", "edit_file", FINAL_ANSWER]
 
 
 def test_every_argument_is_required_and_nothing_else_is_allowed(tools):
@@ -105,7 +105,8 @@ def test_constrained_history_uses_plain_turns(tools):
 def test_native_binds_the_tools(tools):
     model = FakeChatModel(responses=[])
     NativeToolCalls(tools).bind(model)
-    assert [t.name for t in model.bound_tools] == ["list_directory", "read_file", "write_file"]
+    names = [t.name for t in model.bound_tools]
+    assert names == ["list_directory", "read_file", "write_file", "edit_file"]
 
 
 def test_native_parses_tool_calls_and_plain_answers(tools):

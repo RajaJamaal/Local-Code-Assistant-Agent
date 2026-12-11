@@ -49,6 +49,38 @@ def test_read_then_edit(make_agent, workspace: Path):
     assert "def sub(a, b)" in model.calls[1][-1].content
 
 
+def test_an_unread_file_is_not_replaced_and_the_model_recovers(make_agent, workspace: Path):
+    (workspace / "math_ops.py").write_text("def sub(a, b):\n    return a - b\n")
+    both = "def sub(a, b):\n    return a - b\n\n\ndef add(a, b):\n    return a + b\n"
+    model = script(
+        action("write_file", file_path="math_ops.py", content="def add(a, b):\n    return a + b\n"),
+        action("read_file", file_path="math_ops.py"),
+        action("write_file", file_path="math_ops.py", content=both),
+        final("Added add."),
+    )
+    result = make_agent(model).run("Add add(a, b) to math_ops.py")
+    assert result.success
+    assert result.tool_errors == 1
+    assert "Read it with read_file first" in model.calls[1][-1].text
+    assert (workspace / "math_ops.py").read_text() == both
+    assert result.files_written == ["math_ops.py"]
+
+
+def test_each_task_starts_without_having_read_anything(make_agent, workspace: Path):
+    (workspace / "a.txt").write_text("a")
+    model = script(
+        action("read_file", file_path="a.txt"),
+        final("read"),
+        action("write_file", file_path="a.txt", content="b"),
+        final("tried"),
+    )
+    agent = make_agent(model)
+    agent.run("Read a.txt")
+    result = agent.run("Replace a.txt")
+    assert result.tool_errors == 1
+    assert (workspace / "a.txt").read_text() == "a"
+
+
 @pytest.mark.finding("CORE-1")
 def test_the_model_is_told_about_its_tools(make_agent):
     """CORE-1: the tools reach the model, in the prompt and in the reply schema."""
@@ -56,7 +88,7 @@ def test_the_model_is_told_about_its_tools(make_agent):
     make_agent(model).run("Create hello.py that prints hi")
     system = model.calls[0][0]
     assert isinstance(system, SystemMessage)
-    for name in ("list_directory", "read_file", "write_file", "final_answer"):
+    for name in ("list_directory", "read_file", "write_file", "edit_file", "final_answer"):
         assert f"- {name}(" in system.content
     branches = model.call_kwargs[0]["format"]["anyOf"]
     assert {b["properties"]["action"]["const"] for b in branches} >= {"write_file"}
@@ -87,7 +119,7 @@ def test_native_strategy(make_agent, workspace: Path):
     assert result.success
     assert result.answer == "Wrote a.txt"
     assert (workspace / "a.txt").read_text() == "A"
-    assert [t.name for t in model.bound_tools] == ["list_directory", "read_file", "write_file"]
+    assert [t.name for t in model.bound_tools][-1] == "edit_file"
 
 
 def test_the_step_limit_ends_the_task_as_a_failure(make_agent):

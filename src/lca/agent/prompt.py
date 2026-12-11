@@ -26,19 +26,21 @@ Actions:
 Rules:
 - Paths are relative to the project folder, for example "hello.py" or "utils/math_ops.py".
 - Read a file before you change it. Never guess what a file contains.
-- To change a file, write its complete new content.
+- To change part of a file, or to add code at its end, use edit_file.
+- Use write_file only for a new file, or to rewrite a whole file you have read.
 - When the task is done, or cannot be done, answer the user and say what you did.
 - {format_rule}"""
 
 
-def _first_line(text: str) -> str:
-    return text.strip().splitlines()[0] if text.strip() else ""
+def _summary(text: str) -> str:
+    """A docstring's first paragraph, on one line."""
+    return " ".join(text.strip().split("\n\n")[0].split())
 
 
 def system_message(tools: Sequence[BaseTool], strategy: ToolCallingStrategy) -> SystemMessage:
     """The fixed system message, listing every action the model can take."""
     lines = [
-        f"- {tool.name}({', '.join(tool.args)}): {_first_line(tool.description)}" for tool in tools
+        f"- {tool.name}({', '.join(tool.args)}): {_summary(tool.description)}" for tool in tools
     ]
     lines += [f"- {signature}: {description}" for signature, description in strategy.actions()]
     return SystemMessage(
