@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - The agent uses its tools. The model is told about them and replies under a JSON schema with one branch per tool, which works with phi4-mini where native tool calls do not (CORE-1, CORE-2, [ADR-0002](docs/adr/0002-constrained-json-tool-calling.md)).
 - Failures are reported as failures: Ollama not running, a missing model, a step limit or too many failed actions give `success: false`, a message that says what to do, and exit code 1 (BUG-3).
-- The extension no longer sends every open editor, which made typical requests time out, and reports a timeout as a timeout instead of "exited with code null" (PERF-1, [ADR-0004](docs/adr/0004-token-budget.md)).
+- The extension no longer sends every open editor, which made typical requests time out (PERF-1, [ADR-0004](docs/adr/0004-token-budget.md)).
+- The extension works in any folder, not only inside this repository (CORE-3).
 - `@` references in the Context field may contain spaces.
 - No `agent.log` is written into the workspace (BUG-6).
 
@@ -24,16 +25,21 @@ All notable changes to this project are documented here. The format follows [Kee
 - Messages from the sidebar are validated (SEC-6).
 - `@` references and "Open file" stay inside the workspace (SEC-4).
 - `pythonPath` and `workingDirectory` are machine-scoped, and the extension does not run in untrusted workspaces (SEC-6).
-- The context goes to the CLI over stdin (`--context-stdin`), not on the command line (PERF-3).
+- The context goes to the agent over stdin, not on the command line (PERF-3).
 
 ### Added
 
+- `lca serve --stdio`: one agent process per VS Code window, speaking JSON-RPC 2.0 over stdin and stdout, instead of a new process per request (PERF-2, [ADR-0005](docs/adr/0005-agent-server-json-rpc-stdio.md), [docs/protocol.md](docs/protocol.md)). `protocol/examples.json` holds an example of every message, and contract tests on both sides check it.
+- The answer streams into the sidebar as the model writes it, with a line for each step. Stop, or Cancel on the notification, ends a request within a second and stops Ollama generating; the fixed time limit is gone.
+- The agent starts when the sidebar opens and loads the model with the chats' settings, and Ollama keeps it loaded for 30 minutes (`keep_alive`), so the first request skips the load.
+- `localCodeAssistant.allowCommands` (machine scope, off by default) lets the agent ask to run an allowlisted program. A modal dialog shows the command, with control characters escaped, and only **Run** approves it ([ADR-0008](docs/adr/0008-run-commands-allowlist-approval.md)).
+- `lca doctor` checks Ollama, the model and its context window, and says what to do when something is wrong; `--json` for scripts.
 - The `lca` package and command: `lca run` for one task, `lca chat` for several, with `--model`, `--strategy`, `--context-stdin`, `--context-tokens`, `--max-steps`, `--workspace` and `--ollama-url`.
 - An agent loop with a fixed system prompt, a step limit, an error budget and progress events; tool-calling strategies `constrained` (default) and `native`.
 - A token budget: context, tool results and the conversation are cut to fit phi4-mini's 4,096-token window, keeping the prompt's prefix stable for Ollama's cache ([ADR-0004](docs/adr/0004-token-budget.md)).
 - `edit_file`, which replaces one exact piece of text or adds text at the end of a file. `write_file` replaces an existing file only after the agent has read it.
 - The extension sends `@` files, notes and the selection; its `toolCalling` setting chooses the strategy, and the sidebar shows each answer's steps and time.
-- ADR-0002, ADR-0003 and ADR-0004.
+- ADR-0002, ADR-0003, ADR-0004 and ADR-0005.
 - A pytest suite that needs no Ollama: a temporary-workspace fixture, a fake chat model, the three old CI scripts ported, and strict `xfail` tests for 12 known bugs. Branch coverage is reported, with a floor of 85% since Phase 3.
 - `make check` (ruff, ESLint, mypy, tsc, pytest), `make audit` (pip-audit, npm audit) and a pre-commit configuration.
 - ESLint for the extension, and extension unit tests with `node:test` and jsdom (`npm test`).

@@ -200,6 +200,13 @@ Acceptance criteria:
 - One agent process runs per window, not one per request.
 - The same protocol messages pass the contract tests on both sides.
 
+As delivered:
+
+- Measured on the development laptop through the extension's client and the real server: Stop returned the cancelled result 12 ms after it was pressed, and Ollama was idle straight away (a short request then took 1.2 s, as on an idle server). In tests, Stop ends a chat within a second both during a model call and while a command waits for approval.
+- The warm-up has to start before the first request to help it. The extension starts the agent when the sidebar opens, and with the model unloaded the first step of a request sent 40 s later took 9 s instead of 38 s.
+- The approval dialog for `run_command` (ADR-0008) came in this phase, with the `allowCommands` setting (machine scope, off by default). Phase 5 keeps its diff review for file changes.
+- `lca doctor` checks Ollama, the model, its capabilities, its context window against the token budget, and whether it is loaded. It reports a missing model with the `ollama pull` command and never downloads one.
+
 ### Phase 5: `feat/extension-ux`
 
 Fixes BUG-5, BUG-7, HYG-5 and PERF-4, and adds change review.
