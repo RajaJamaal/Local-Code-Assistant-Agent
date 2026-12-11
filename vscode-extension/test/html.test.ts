@@ -72,12 +72,12 @@ test('the form offers the tool-calling strategies and no backend or mode', () =>
 });
 
 test('history shows steps and time, and tolerates entries saved before 0.2', () => {
-  const entry = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', strategy: 'constrained', steps: 3, elapsedSeconds: 41.5 };
+  const entry = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', strategy: 'constrained', steps: 3, elapsedSeconds: 41.5, usage: { promptTokens: 900, completionTokens: 40, totalTokens: 940 } };
   const legacy = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', backend: 'langgraph', mode: 'agent' };
   const doc = new JSDOM(render({ history: [entry, legacy] })).window.document;
   const metas = [...doc.querySelectorAll('.meta')].map((m) => m.textContent ?? '');
   assert.match(metas[0], /· m$/, 'newest first; an old entry shows what it has');
-  assert.match(metas[1], /· m · constrained · 3 steps · 41.5 s$/);
+  assert.match(metas[1], /· m · constrained · 3 steps · 41.5 s · 900 \+ 40 tokens$/, 'the usage line shows (BUG-5)');
 });
 
 test('answers render as Markdown, prompts as text', () => {

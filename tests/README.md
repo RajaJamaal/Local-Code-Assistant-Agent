@@ -4,9 +4,12 @@
 make test        # pytest with coverage, then the extension's tests
 uv run pytest    # Python only, without coverage
 cd vscode-extension && npm test   # extension only
+make test-integration             # the extension inside a real VS Code
 ```
 
 No test needs Ollama. The agent's model is replaced by `FakeChatModel` (`tests/fakes.py`), which replays scripted replies and records everything the agent sends it, including the JSON schema of each call. `action(...)` and `final(...)` build constrained replies. Every test runs in a temporary `workspace` folder (`tests/conftest.py`), so nothing is written into the repository. CLI tests run `python -m lca` in a subprocess with `LCA_MOCK_MODEL=1`.
+
+The extension's integration tests (`vscode-extension/integration/`) run inside VS Code with `@vscode/test-electron`. They use the real agent server with `LCA_MOCK_MODEL=1` and `LCA_MOCK_SCRIPT`, which makes the mock propose changes, and a stub Ollama API for the status bar. CI runs them on VS Code 1.85.0 and stable under `xvfb-run`. See [docs/vscode.md](../docs/vscode.md#tests).
 
 ## Known bugs as strict xfail tests
 
@@ -38,12 +41,17 @@ Since Phase 3 every finding with a test passes, so no `xfail` tests remain. The 
 | BUG-2 | `test_cli.py` imports the whole agent in a subprocess, in CI's fresh `uv sync --locked` environment | passes (fixed in Phase 0) |
 | BUG-3 | `test_cli.py::test_ollama_unreachable_is_a_clear_failure`, `test_agent.py::test_model_errors_are_failures_with_a_clear_message`, `vscode-extension/test/agentClient.test.ts` (a crash, a missing interpreter or `lca` package, and JSON-RPC errors become messages that say what to do) | passes (Phase 3, Phase 4) |
 | BUG-4 | Removed with the keyword agent ([ADR-0003](../docs/adr/0003-remove-keyword-backend.md)) | fixed by removal (Phase 3) |
+| BUG-5 | `vscode-extension/test/html.test.ts` (the usage line, no mode selector; Open is per applied change); `integration/suite/review.test.ts` | passes (Phase 5) |
 | BUG-6 | `test_agent.py::test_running_writes_nothing_but_the_requested_files`; the type errors are checked by mypy | passes (Phase 3) |
+| BUG-7 | `vscode-extension/test/fuzzy.test.ts` (20,000 paths), `pathIndex.test.ts`, `webview.test.ts` (search messages, keyboard); `integration/suite/files.test.ts` (the index follows creates and deletes) | passes (Phase 5) |
+| PERF-4 | `vscode-extension/test/manifest.test.ts` (no startup activation); `webview.test.ts` (entries are added and replaced, not re-rendered) | passes (Phase 5) |
+| HYG-5 | The sidebar's script and styles are files that ESLint checks; `webview.test.ts` runs the script in jsdom | done (Phases 2 and 5) |
+| Change review (ADR-0006) | `test_file_tools.py` (review mode), `test_server.py` (scripted end to end); `vscode-extension/test/changes.test.ts`; `integration/suite/review.test.ts` (nothing written before Apply, Ctrl+Z, Reject, conflicts, the diff editor) | passes (Phase 5) |
 | HYG-2 | This suite replaces `tests/manual` | done |
 | HYG-4 | `make check`: ruff, mypy, ESLint, tsc | done |
 
 Not covered by a test yet, and why:
 
-- **In the extension's VS Code glue: BUG-5, BUG-7, and the VS Code side of CORE-3 and PERF-2** (the progress notification, the approval dialog). They need VS Code itself and are checked by hand with F5; Phase 5 adds `@vscode/test-electron`. The extension's pure logic lives in `vscode-extension/src/lib/`, which `npm test` covers with `node:test` and jsdom.
-- **About the model or the machine: CORE-2, PERF-4, and PERF-1's timing.** A fake model cannot show them. The Phase 3 pull request records real runs; Phase 6's evaluation harness measures them properly.
-- **About the repository, not the code: HYG-1, HYG-3, HYG-5, HYG-6, SEC-5, DOC-1, DOC-2, DOC-3.** CI's audit jobs cover SEC-5.
+- **Parts of the extension's VS Code glue**: the progress notification, the command approval dialog and the status bar item's look. They are checked by hand with F5. The logic behind them lives in `vscode-extension/src/lib/`, which `npm test` covers with `node:test` and jsdom.
+- **About the model or the machine: CORE-2 and PERF-1's timing.** A fake model cannot show them. The Phase 3 pull request records real runs; Phase 6's evaluation harness measures them properly.
+- **About the repository, not the code: HYG-1, HYG-3, HYG-6, SEC-5, DOC-1, DOC-2, DOC-3.** CI's audit jobs cover SEC-5.

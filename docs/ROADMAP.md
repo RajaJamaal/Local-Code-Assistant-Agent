@@ -228,6 +228,19 @@ Acceptance criteria:
 - Light, dark and high-contrast themes render correctly, with screenshots in the pull request.
 - The extension tests pass in CI.
 
+As delivered:
+
+- **Review is the server's default.** `lca serve` proposes changes unless an editor sends `reviewChanges: false`. `lca run` and `lca chat` still write directly, since a terminal has no diff editor. The approval dialog for commands shipped in Phase 4, and Phase 5 keeps it.
+- **Integration tests caught a real bug.** On VS Code 1.85.0 a cached copy of a file that had changed on disk made Apply report a conflict that was not there. Conflicts are now judged by the disk unless the document has unsaved edits.
+- **The integration test runner is about 40 lines** (`integration/suite/harness.ts`) instead of mocha. mocha 11's dependencies fail `npm audit`, and mocha 12 is ESM-only.
+- **The tests run on 1.85.0 and stable.** Nine tests run inside VS Code: review, Apply and Ctrl+Z, a new file in a new folder, Reject, conflicts, the diff editor, `@` search following file changes, and the model picker against a stub Ollama API.
+- **Fuzzy `@` search** indexes up to 50,000 files and their folders, and follows creates and deletes. On the development laptop, with a synthetic workspace that has a folder per file:
+  - 5,000 files: a search takes 4 to 16 ms.
+  - 50,000 files: 33 to 123 ms, behind a 60 ms typing delay.
+- **The status bar reads Ollama's HTTP API itself** (ADR-0010), with GET requests only, so it works before the agent starts. A new machine-scoped `ollamaUrl` setting serves both the status bar and the agent.
+- **Answers render as Markdown with markdown-it** (ADR-0009): raw HTML and images off, links limited to http, https and mailto. It is the extension's first runtime dependency, so the `.vsix` now ships production `node_modules`.
+- **PERF-4.** The extension no longer activates at startup, and the sidebar no longer re-renders the page or searches the workspace on every status change. `gc.collect()` went with `AgentManager` in Phase 3.
+
 ### Phase 6: `feat/evals`
 
 - `evals/` holds tasks as YAML, each with:
@@ -283,7 +296,7 @@ Decided:
 | 1 | `test/ci-foundation` | [#8](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/8) | Merged |
 | 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | Merged |
 | 3 | `feat/agent-core` | [#13](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/13) | Merged |
-| 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | In review |
-| 5 | `feat/extension-ux` | — | Proposed |
+| 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
+| 5 | `feat/extension-ux` | — | In review |
 | 6 | `feat/evals` | — | Proposed |
 | 7 | `docs/release-v0.2.0` | — | Proposed |
