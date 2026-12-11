@@ -8,6 +8,7 @@ answer is the last line on stdout; progress goes to stderr. The exit code is
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import sys
@@ -83,6 +84,18 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "chat", parents=[common], help="Carry out tasks typed at a prompt, one at a time"
     )
+
+    serve = commands.add_parser(
+        "serve",
+        help="Serve an editor over JSON-RPC: one long-lived process (docs/protocol.md)",
+    )
+    serve.add_argument(
+        "--stdio",
+        action="store_true",
+        required=True,
+        help="Use stdin and stdout (the only transport)",
+    )
+    serve.add_argument("-v", "--verbose", action="store_true", help="Log details to stderr")
     return parser
 
 
@@ -150,11 +163,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     defaults = AgentConfig()
+    quiet = logging.INFO if args.command == "serve" else logging.WARNING
     logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.WARNING,
+        level=logging.DEBUG if args.verbose else quiet,
         format="%(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    if args.command == "serve":
+        from lca.server import serve_stdio
+
+        asyncio.run(serve_stdio())
+        return EXIT_OK
     try:
         workspace = Workspace(args.workspace)
     except (OSError, SandboxError) as exc:
