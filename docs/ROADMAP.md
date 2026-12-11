@@ -255,9 +255,12 @@ Acceptance criteria:
 
 ## Open decisions
 
-1. Whether to rewrite history to remove the committed virtualenv. That shrinks `.git` from 92 MB, but it needs a force-push of `main` and changes every commit ID. The alternative is only to stop tracking it.
-2. Whether to delete the stale branches (`additinal_functionalities`, `model_replacement_to_ph4mini`, `sidebar_implementations`, `extension_ui_state_fixes`, and `UI_enhancements` once Phase 0 carries its work), locally and on GitHub.
-3. For Phase 6: which extra models to download for the comparison.
+1. For Phase 6: which extra models to download for the comparison.
+
+Decided:
+
+- 2026-12-11: the committed virtualenv stays in history; Phase 0 only stopped tracking it. Rewriting history would not shrink the repository on GitHub, which keeps `refs/pull/*` pointing at the old commits.
+- 2026-12-11: the stale branches (`additinal_functionalities`, `model_replacement_to_ph4mini`, `sidebar_implementations`, `extension_ui_state_fixes`, `UI_enhancements`) are deleted, and PR #6 is closed. `main` is protected: a pull request merges only when the three CI checks pass.
 
 ## Status
 
@@ -265,8 +268,8 @@ Acceptance criteria:
 | --- | --- | --- | --- |
 | 0 | `chore/repo-hygiene` | [#7](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/7) | Merged |
 | 1 | `test/ci-foundation` | [#8](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/8) | Merged |
-| 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | In review |
-| 3 | `feat/agent-core` | — | Proposed |
+| 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | Merged |
+| 3 | `feat/agent-core` | — | In progress |
 | 4 | `feat/agent-server` | — | Proposed |
 | 5 | `feat/extension-ux` | — | Proposed |
 | 6 | `feat/evals` | — | Proposed |
