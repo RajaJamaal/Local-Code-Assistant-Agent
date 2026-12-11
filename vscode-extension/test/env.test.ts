@@ -9,5 +9,5 @@ test('expands ${env:NAME|fallback}', () => {
   assert.equal(expandEnv('${env:PY}', 'fallback', {}), 'fallback');
   assert.equal(expandEnv('', 'fallback', {}), 'fallback');
   assert.equal(expandEnv('/usr/bin/python3', 'x', {}), '/usr/bin/python3');
-  assert.equal(expandEnv('${env:CLI|scripts/cli/langgraph_agent.py}', 'x', {}), 'scripts/cli/langgraph_agent.py');
+  assert.equal(expandEnv('${env:PY|/usr/bin/python3}', 'x', {}), '/usr/bin/python3');
 });

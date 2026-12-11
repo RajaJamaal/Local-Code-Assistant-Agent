@@ -1,18 +1,11 @@
 # Sample workspace
 
-The folder that the development window opens when you press F5 in this repository (see `.vscode/launch.json` at the repository root). Try prompts such as:
+The folder that the development window opens when you press F5 in this repository (see `.vscode/launch.json` at the repository root). Try tasks such as:
 
-- `list directory`
-- `read file math_ops.py`
-- `Create a file called notes.txt with content hello`
+- `Create a file hello.py that prints 'Hello, world!'`
+- `Add a function add(a, b) to math_ops.py`
+- `Read README.md and summarise it in two sentences`
 
-With the simple backend, avoid paths containing "ls" or "dir", such as `utils/`: it matches keywords inside words, so the request becomes a directory listing (audit BUG-1, fixed in Phase 3).
+The launch configuration sets `LOCAL_CODE_ASSISTANT_PYTHON` to the repository's `.venv` Python, which the default `localCodeAssistant.pythonPath` reads. It is not a workspace setting, because a workspace cannot choose which program the extension runs (audit SEC-6).
 
-The launch configuration points the extension back at this repository through two environment variables, which the default settings read:
-
-- `LOCAL_CODE_ASSISTANT_PYTHON`: the repository's `.venv` Python, for `localCodeAssistant.pythonPath`.
-- `LOCAL_CODE_ASSISTANT_CLI`: the repository's CLI, for `localCodeAssistant.cliPath`.
-
-They are not workspace settings, because a workspace cannot set either: both name a program to run (audit SEC-6).
-
-Phase 4 of the roadmap packages the agent, so this wiring goes away. Files the assistant creates here are ignored by git.
+Files the assistant creates here are ignored by git.

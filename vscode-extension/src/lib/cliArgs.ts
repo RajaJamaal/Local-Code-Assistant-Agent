@@ -1,21 +1,21 @@
 /**
- * The CLI's command line (audit PERF-3).
+ * The agent's command line: `python -m lca run …`.
  *
  * The context, which can hold whole files, is never an argument: it goes to
- * the CLI's stdin (`--context-stdin`). An argument is capped at 128 KiB on
- * Linux and other users can read it in `ps`.
+ * the agent's stdin (`--context-stdin`, audit PERF-3). An argument is capped
+ * at 128 KiB on Linux and other users can read it in `ps`.
  */
 
-export interface CliOptions {
-  cliPath: string;
-  backend: string;
+export interface AgentOptions {
   model: string;
+  strategy: string;
   temperature?: number;
   query: string;
 }
 
-export function buildCliArgs(options: CliOptions): string[] {
-  const args = [options.cliPath, '--backend', options.backend, '--model', options.model, '--json', '--context-stdin'];
+/** Arguments for the Python interpreter that runs the agent. */
+export function buildAgentArgs(options: AgentOptions): string[] {
+  const args = ['-m', 'lca', 'run', '--json', '--context-stdin', '--model', options.model, '--strategy', options.strategy];
   if (typeof options.temperature === 'number') {
     args.push('--temperature', options.temperature.toString());
   }

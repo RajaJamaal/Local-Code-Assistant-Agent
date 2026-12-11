@@ -8,7 +8,7 @@
  */
 
 import { randomBytes } from 'crypto';
-import { BACKENDS, FormState, MODES, QueryResult } from './types';
+import { FormState, QueryResult, STRATEGIES } from './types';
 
 export interface WebviewHtmlInput {
   /** `webview.cspSource`. */
@@ -18,7 +18,7 @@ export interface WebviewHtmlInput {
   styleUri: string;
   history: readonly QueryResult[];
   form: FormState;
-  defaultBackend: string;
+  defaultStrategy: string;
   defaultModel: string;
 }
 
@@ -64,12 +64,16 @@ function renderEntry(entry: QueryResult, originalIndex: number, number: number):
   const contexts = entry.contexts ? entry.contexts : legacyContext ? [legacyContext] : [];
   const contextBlock = contexts.length ? `<div><em>Contexts:</em> ${escapeHtml(contexts.join(', '))}</div>` : '';
   const temperature = typeof entry.temperature === 'number' ? entry.temperature : 'n/a';
+  const steps =
+    typeof entry.steps === 'number'
+      ? ` | Steps: ${entry.steps}` + (typeof entry.elapsedSeconds === 'number' ? ` in ${entry.elapsedSeconds} s` : '')
+      : '';
   return `<section class="entry">
       <header>
         <strong>Response ${number}</strong>
         <span>${escapeHtml(timestamp)}</span>
       </header>
-      <div class="meta">Mode: ${escapeHtml(String(entry.mode))} | Backend: ${escapeHtml(String(entry.backend))} | Model: ${escapeHtml(String(entry.model))} | Temp: ${temperature}</div>
+      <div class="meta">Tool calling: ${escapeHtml(String(entry.strategy ?? 'n/a'))} | Model: ${escapeHtml(String(entry.model))} | Temp: ${temperature}${steps}</div>
       <div class="actions">
         <button data-index="${originalIndex}" class="copy">Copy</button>
         ${openFileButton}
@@ -86,7 +90,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
     .map((entry, index) => renderEntry(entry, index, index + 1))
     .reverse()
     .join('\n');
-  const backend = form.backend || input.defaultBackend || 'langgraph';
+  const strategy = form.strategy || input.defaultStrategy || 'constrained';
   const model = form.model || input.defaultModel || 'phi4-mini:3.8b';
   const temperature = typeof form.temperature === 'number' ? form.temperature : 0.1;
   const tipsVisible = form.tipsVisible !== false;
@@ -97,7 +101,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
         <ul>
           <li>Type a prompt and click Run.</li>
           <li>Use @file to add context.</li>
-          <li>Pick backend/model as needed.</li>
+          <li>Select code to send it with your prompt.</li>
         </ul>
       </div>
       <button type="button" id="dismiss-tips">Dismiss</button>
@@ -136,16 +140,11 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
       </div>
     </label>
     <div class="controls-row">
-      <label>Backend
-        <select id="backend">${options(BACKENDS, backend)}</select>
+      <label>Tool calling
+        <select id="strategy">${options(STRATEGIES, strategy)}</select>
       </label>
       <label>Model
         <input id="model" value="${escapeHtml(model)}" />
-      </label>
-    </div>
-    <div class="controls-row">
-      <label>Mode
-        <select id="mode">${options(MODES, form.mode || 'assistant')}</select>
       </label>
     </div>
     <div class="controls-row">

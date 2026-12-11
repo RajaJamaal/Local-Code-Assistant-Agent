@@ -65,28 +65,26 @@
         "localCodeAssistant.pythonPath": {
           "type": "string",
           "default": "${env:LOCAL_CODE_ASSISTANT_PYTHON|python3}",
-          "description": "Python executable used to run the agent CLI. Machine scope: a workspace cannot set it. Supports ${env:NAME|fallback}.",
+          "description": "Python with the lca package installed (the repository's .venv/bin/python after `uv sync`). Machine scope: a workspace cannot set it. Supports ${env:NAME|fallback}.",
           "scope": "machine"
         },
-        "localCodeAssistant.cliPath": {
-          "type": "string",
-          "default": "${env:LOCAL_CODE_ASSISTANT_CLI|scripts/cli/langgraph_agent.py}",
-          "description": "Relative or absolute path to the langgraph_agent.py CLI. Machine scope: a workspace cannot set it. Supports ${env:NAME|fallback}.",
-          "scope": "machine"
-        },
-        "localCodeAssistant.backend": {
+        "localCodeAssistant.toolCalling": {
           "type": "string",
           "enum": [
-            "langgraph",
-            "simple"
+            "constrained",
+            "native"
           ],
-          "default": "langgraph",
-          "description": "Backend passed to the CLI (--backend)."
+          "enumDescriptions": [
+            "The model replies with JSON constrained by a schema. Reliable with small models such as phi4-mini.",
+            "The model uses Ollama's own tool calls. For models that support them well."
+          ],
+          "default": "constrained",
+          "description": "How the model calls tools (lca run --strategy). See docs/adr/0002."
         },
         "localCodeAssistant.model": {
           "type": "string",
           "default": "phi4-mini:3.8b",
-          "description": "Ollama model name passed to the CLI."
+          "description": "Ollama model name passed to the agent (--model)."
         },
         "localCodeAssistant.workingDirectory": {
           "type": "string",

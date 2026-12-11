@@ -10,8 +10,7 @@
         "${workspaceFolder}/examples/sample-workspace"
       ],
       "env": {
-        "LOCAL_CODE_ASSISTANT_PYTHON": "${workspaceFolder}/.venv/bin/python",
-        "LOCAL_CODE_ASSISTANT_CLI": "${workspaceFolder}/scripts/cli/langgraph_agent.py"
+        "LOCAL_CODE_ASSISTANT_PYTHON": "${workspaceFolder}/.venv/bin/python"
       },
       "outFiles": ["${workspaceFolder}/vscode-extension/dist/**/*.js"],
       "preLaunchTask": "compile extension"
