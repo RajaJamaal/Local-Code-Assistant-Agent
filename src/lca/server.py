@@ -39,6 +39,7 @@ from lca.protocol import (
     ChatTextParams,
     Empty,
     ErrorCode,
+    FileChange,
     InitializeParams,
     InitializeResult,
     Message,
@@ -67,6 +68,9 @@ def chat_result(result: AgentResult) -> ChatResult:
         steps=result.steps,
         tool_errors=result.tool_errors,
         files_written=result.files_written,
+        changes=[
+            FileChange(path=c.path, original=c.original, content=c.content) for c in result.changes
+        ],
         usage=Usage(
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
@@ -235,6 +239,7 @@ class Server:
             strategy=params.strategy or init.strategy,
             temperature=init.temperature if params.temperature is None else params.temperature,
             base_url=init.ollama_url,
+            review_changes=init.review_changes,
         )
         model = self._model_factory(config) if self._model_factory else None
         approver = self._approver(chat_id) if init.allow_commands else None

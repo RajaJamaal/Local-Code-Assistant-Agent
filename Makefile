@@ -2,7 +2,7 @@
 
 PY_REQS := .venv/audit-requirements.txt
 
-.PHONY: setup check lint format typecheck test audit build-extension package-extension clean
+.PHONY: setup check lint format typecheck test test-integration audit build-extension package-extension clean
 
 setup:            ## Install Python and extension dependencies from the lockfiles
 	uv sync --locked
@@ -21,11 +21,14 @@ format:           ## Apply ruff's fixes and formatting
 
 typecheck:        ## mypy and the TypeScript compiler
 	uv run --locked mypy
-	cd vscode-extension && npx tsc -p ./ --noEmit
+	cd vscode-extension && npx tsc -p ./ --noEmit && npx tsc -p tsconfig.integration.json --noEmit
 
 test:             ## pytest with branch coverage, and the extension's unit tests
 	uv run --locked pytest --cov
 	cd vscode-extension && npm test --silent
+
+test-integration: ## The extension inside VS Code (downloads it once; opens a window, or use xvfb-run)
+	cd vscode-extension && npm run test:integration
 
 audit:            ## Known vulnerabilities in the locked dependencies
 	uv export --frozen --no-dev --no-emit-project --format requirements-txt --quiet > $(PY_REQS)

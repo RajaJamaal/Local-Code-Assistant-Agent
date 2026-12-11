@@ -6,10 +6,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Breaking
 
+- `lca serve` proposes file changes instead of writing them: the `chat` result lists them in `changes`, and `filesWritten` is empty. An editor that wants direct writes sends `reviewChanges: false` in `initialize` ([ADR-0006](docs/adr/0006-review-changes-before-applying.md)). `lca run` and `lca chat` still write directly.
 - `scripts/cli/` and its `--backend` option are gone: run `lca run` (or `python -m lca run`). The extension's `cliPath` and `backend` settings are removed, and `LANGGRAPH_AGENT_MOCK` becomes `LCA_MOCK_MODEL`.
 
 ### Fixed
 
+- `@` suggestions search the whole workspace with fuzzy matching, instead of the first 60 files found (BUG-7).
+- The sidebar shows each answer's token usage, and the Mode selector that did nothing is gone. Open works on each applied change, not on text found in the reply (BUG-5).
+- Picking an `@` suggestion replaces the half-typed reference instead of keeping it as an extra entry.
 - The agent uses its tools. The model is told about them and replies under a JSON schema with one branch per tool, which works with phi4-mini where native tool calls do not (CORE-1, CORE-2, [ADR-0002](docs/adr/0002-constrained-json-tool-calling.md)).
 - Failures are reported as failures: Ollama not running, a missing model, a step limit or too many failed actions give `success: false`, a message that says what to do, and exit code 1 (BUG-3).
 - The extension no longer sends every open editor, which made typical requests time out (PERF-1, [ADR-0004](docs/adr/0004-token-budget.md)).
@@ -29,6 +33,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Change review in VS Code. The agent's changes are listed under its answer, and each opens in a diff editor with **Apply** and **Reject**, also as Apply all and Reject all. Apply goes through `WorkspaceEdit`, so Ctrl+Z undoes it, and it asks before replacing a file that changed since the agent read it ([ADR-0006](docs/adr/0006-review-changes-before-applying.md)).
+- Answers render as Markdown, with a Copy button on each code block. Raw HTML and images are off, and links work only for http, https and mailto ([ADR-0009](docs/adr/0009-markdown-answers-in-the-sidebar.md)).
+- A status bar item shows whether Ollama answers and whether the model is installed, loaded or busy, with what to do when it is not. **Local Code Assistant: Choose Model**, the item, or **Choose…** in the sidebar picks from the installed models ([ADR-0010](docs/adr/0010-extension-reads-ollama-status.md)).
+- `localCodeAssistant.ollamaUrl` (machine scope): the Ollama server, for the status bar and the agent.
+- Extension tests inside VS Code with `@vscode/test-electron`, run in CI on VS Code 1.85.0 and stable under `xvfb-run` (`npm run test:integration`, `make test-integration`).
+- `LCA_MOCK_SCRIPT`: with `LCA_MOCK_MODEL=1`, a JSON file of replies for the mock model to play in order.
 - `lca serve --stdio`: one agent process per VS Code window, speaking JSON-RPC 2.0 over stdin and stdout, instead of a new process per request (PERF-2, [ADR-0005](docs/adr/0005-agent-server-json-rpc-stdio.md), [docs/protocol.md](docs/protocol.md)). `protocol/examples.json` holds an example of every message, and contract tests on both sides check it.
 - The answer streams into the sidebar as the model writes it, with a line for each step. Stop, or Cancel on the notification, ends a request within a second and stops Ollama generating; the fixed time limit is gone.
 - The agent starts when the sidebar opens and loads the model with the chats' settings, and Ollama keeps it loaded for 30 minutes (`keep_alive`), so the first request skips the load.
@@ -52,6 +62,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The sidebar takes its colours from the VS Code theme, so light, dark and high-contrast themes work (HYG-5). Model, strategy and temperature fold into a **Model and settings** section.
+- The sidebar updates one answer at a time instead of re-rendering the page and searching the workspace on every status change. The extension no longer activates when VS Code starts, only when its sidebar or a command is used (PERF-4).
+- **Clear history**, with a confirmation, replaces New Chat and the History toggle.
+- The `.vsix` includes the extension's runtime dependencies, and leaves out its tests.
 - CI builds the extension on Node 22 LTS instead of end-of-life Node 18. `.nvmrc` pins Node 22 for development and CI, and the extension's `devEngines` asks for 22.22.2 or later, which jsdom 31 needs.
 - The extension's tests use jsdom 31.
 - The extension lints with ESLint 10. TypeScript stays on 5.9, because typescript-eslint does not support TypeScript 7 yet.

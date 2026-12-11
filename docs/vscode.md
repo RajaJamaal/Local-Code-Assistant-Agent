@@ -21,8 +21,68 @@ Open the repository root in VS Code and press `F5`. That compiles the extension 
 - **Local Code Assistant: Run Query**: type a task.
 - **Local Code Assistant: Use Selection**: send the selected code with an instruction.
 - **Local Code Assistant: Open History Panel**: show the sidebar.
+- **Local Code Assistant: Choose Model**: pick one of the models Ollama has installed.
 
-The sidebar has a prompt, a Context field for `@` references and notes, the model, the tool-calling strategy and a temperature slider. While a request runs, the sidebar shows a line for each step, such as `Step 1: read_file README.md`, and the answer as the model writes it. **Stop** in the sidebar, or **Cancel** on the progress notification, ends the request within a second. There is no time limit. One request runs at a time.
+The extension starts when you open its sidebar or run one of its commands, not when VS Code starts.
+
+## The sidebar
+
+The sidebar has:
+
+- A prompt.
+- A Context field for `@` references and notes.
+- Under **Model and settings**: the model, the tool-calling strategy and a temperature slider.
+
+Its colours come from your VS Code theme, so light, dark and high-contrast themes all work.
+
+**`@` references.** Type `@` in the Context field to search every file and folder in the workspace. The search is fuzzy: `@extts` finds `src/extension.ts`, and matches in the file name rank first. The matched characters are highlighted. Use the arrow keys and Enter or Tab to pick, and Escape to close the list. The file list is built on the first search and follows files as they are created and deleted. It skips `.git`, `.vscode`, `.venv` and `node_modules`, and holds at most 50,000 files.
+
+**While a request runs**, the sidebar shows a line for each step, such as `Step 1: read_file README.md`, and the answer as the model writes it. **Stop** in the sidebar, or **Cancel** on the progress notification, ends the request within a second. There is no time limit. One request runs at a time.
+
+**Answers** are rendered as Markdown, and each code block has a **Copy** button. Under each answer is a line with:
+
+- the time
+- the model and the strategy
+- the temperature
+- the number of steps
+- the seconds taken
+- the tokens read and written
+
+**Clear history** removes all answers, after asking.
+
+## Reviewing changes
+
+The agent never writes files itself ([ADR-0006](adr/0006-review-changes-before-applying.md)). The changes it wants to make are listed under its answer, and a notification offers **Review**, **Apply** and **Reject**.
+
+- **Review**, or a file name in the list, opens VS Code's diff editor: the file as it is now on the left, the agent's proposal on the right.
+- **Apply** writes the change through the editor, so **Ctrl+Z** undoes it, then saves the file. The diff editor's title bar has Apply and Reject buttons too.
+- **Reject** drops the change. Nothing is written.
+- **Apply all** and **Reject all** appear when an answer proposes more than one file. The same actions are in the Command Palette while changes are pending.
+
+If the file changed since the agent read it, for example because you edited it meanwhile, Apply asks before replacing your version. Changes still pending when VS Code closes are marked expired. Ask again to get them back.
+
+## The status bar and the model
+
+The status bar item on the right shows Ollama and the model the next request will use:
+
+| Item | Meaning |
+| --- | --- |
+| `○ phi4-mini:3.8b` | Ollama runs and the model is installed. It loads on the next request. |
+| `● phi4-mini:3.8b` | The model is loaded in memory, so the next request starts at once. |
+| spinning icon | A request is running, or the first check has not finished. |
+| `⚠ name` | Ollama does not have this model. The tooltip gives the `ollama pull` command. The extension never downloads a model. |
+| `Ollama offline` | Ollama does not answer. The tooltip says why, such as `ECONNREFUSED`. |
+
+Click it, or **Choose…** next to the sidebar's model field, to choose from the installed models. The list shows each model's size, parameters and quantization, and which one is loaded. The model field also suggests installed models as you type. The choice applies to the next requests and is remembered. It does not change the `localCodeAssistant.model` setting.
+
+The extension checks Ollama in these cases:
+
+- when it starts
+- every 30 seconds while the window has focus
+- when the window regains focus
+- after each request
+
+Each check is three GET requests: `/api/version`, `/api/tags` and `/api/ps` ([ADR-0010](adr/0010-extension-reads-ollama-status.md)).
 
 Opening the sidebar starts the agent and loads the model, so a request sent a little later skips the load: on the development laptop the first step took 9 s instead of 38 s. The agent stays running for the next requests, and Ollama keeps the model loaded for 30 minutes after the last one. The **Local Code Assistant** output channel shows the agent's log, each step, and any restart.
 
@@ -48,17 +108,38 @@ The extension contributes these settings (`File → Preferences → Settings →
 | `localCodeAssistant.toolCalling` | `constrained` (default) or `native`: how the model calls tools ([ADR-0002](adr/0002-constrained-json-tool-calling.md)) |
 | `localCodeAssistant.workingDirectory` | The folder the agent works in and may change. Default: the first workspace folder |
 | `localCodeAssistant.allowCommands` | Let the agent ask to run programs such as `pytest`, `git` or `npm`. Each command needs your approval. Default: off |
+| `localCodeAssistant.ollamaUrl` | The Ollama server, such as `http://127.0.0.1:11434`. Empty, the default, uses `OLLAMA_HOST`, then `http://127.0.0.1:11434`, as the agent does |
 
-`pythonPath`, `workingDirectory` and `allowCommands` are machine-scoped: set them in your user settings, because a workspace's `.vscode/settings.json` cannot change them. A repository you open therefore cannot choose which program the extension runs, or turn commands on. Changing one of these settings, or the workspace folders, restarts the agent. The extension is also disabled in untrusted workspaces (Restricted Mode).
+`pythonPath`, `workingDirectory`, `allowCommands` and `ollamaUrl` are machine-scoped: set them in your user settings, because a workspace's `.vscode/settings.json` cannot change them. A repository you open therefore cannot choose which program the extension runs, or turn commands on. Changing one of these settings, or the workspace folders, restarts the agent. The extension is also disabled in untrusted workspaces (Restricted Mode).
 
 ## Security
 
 - **Files.** The agent reads and writes only inside the workspace. Paths are resolved to their real location, symlinks included, and `.git`, `.vscode`, `.venv` and `node_modules` are off limits ([ADR-0007](adr/0007-resolved-path-sandbox.md)). `@` references follow the same rule.
 - **Commands.** Off unless you turn on `allowCommands`. Then the agent may ask to run an allowlisted program (`python`, `python3`, `pytest`, `ruff`, `mypy`, `git`, `node`, `npm`) with a list of arguments and no shell. A dialog shows the exact command and folder, and it runs only if you choose **Run**. Arguments are shown quoted, with newlines and other control characters escaped, so nothing can hide in a long argument. An approved command runs with your permissions and can reach outside the workspace, so read it first ([ADR-0008](adr/0008-run-commands-allowlist-approval.md)).
-- **The sidebar.** It loads only the extension's own script, under a Content Security Policy with a nonce. File names and responses are always shown as text, and messages from the sidebar are validated.
+- **Changes.** Nothing is written until you choose Apply, and Apply asks before replacing a file that changed since the agent read it ([ADR-0006](adr/0006-review-changes-before-applying.md)).
+- **The sidebar.** It loads only the extension's own script, under a Content Security Policy with a nonce. Answers are rendered as Markdown with raw HTML and images turned off, and links work only for `http`, `https` and `mailto` ([ADR-0009](adr/0009-markdown-answers-in-the-sidebar.md)). File names and prompts are always shown as text, and messages from the sidebar are validated.
+- **Ollama.** The extension only reads Ollama's status. It never pulls, deletes or loads a model ([ADR-0010](adr/0010-extension-reads-ollama-status.md)).
 - **The agent process.** The extension talks to it over its stdin and stdout only, so no port is opened and the context never appears on a command line, where other users could see it in `ps`.
 
+## Tests
+
+```bash
+cd vscode-extension
+npm test                  # unit tests: node:test and jsdom, no VS Code needed
+npm run test:integration  # the extension inside a real VS Code
+```
+
+`npm run test:integration` (or `make test-integration` from the root) downloads VS Code into `vscode-extension/.vscode-test/` once. It then starts VS Code with the extension and a temporary workspace, and runs `integration/suite/*.test.ts`. The tests cover:
+
+- review, Apply with undo, Reject and conflicts
+- `@` search following file changes
+- the model picker
+
+The agent is the real `python -m lca serve --stdio` with `LCA_MOCK_MODEL=1`. `LCA_MOCK_SCRIPT` names a JSON file of replies for the mock to play in order, so a test can make it propose changes. The status bar and the picker talk to a stub Ollama API on a free port. Set `VSCODE_VERSION` to test another version: CI runs 1.85.0 and stable under `xvfb-run`. Locally the test window opens on your screen. The runner is a few lines in `integration/suite/harness.ts` rather than mocha: the current mocha releases fail `npm audit` or are ESM-only.
+
 ## Troubleshooting
+
+- **The status bar says `Ollama offline`**: start Ollama, then click the item to check again. If Ollama runs elsewhere, set `localCodeAssistant.ollamaUrl`.
 
 - **Check the setup first**: `lca doctor` (with the extension's Python: `.venv/bin/python -m lca doctor`) checks that Ollama answers, the model is installed and fits the token budget, and whether it is loaded.
 - **"Cannot reach Ollama"**: start Ollama (`sudo systemctl start ollama`, or `ollama serve`).

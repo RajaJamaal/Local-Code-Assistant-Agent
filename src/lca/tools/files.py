@@ -13,6 +13,11 @@ reading the file, which deleted the rest of it. So changes are made small:
   function, and what phi4-mini reaches for;
 - ``write_file`` creates a file, and replaces an existing one only after
   ``read_file`` has read it in the same task.
+
+In review mode (ADR-0006) nothing is written: each write becomes a
+:class:`Change` for the user to apply or reject in the editor. Later reads,
+listings and edits in the same task see the proposed content, so a task
+that writes a file and then edits it still works.
 """
 
 from __future__ import annotations
@@ -25,19 +30,47 @@ from langchain_core.tools import BaseTool, StructuredTool
 from lca.sandbox import SandboxError, Workspace
 
 
+@dataclass(frozen=True)
+class Change:
+    """A file change proposed in review mode, not yet written."""
+
+    #: The path relative to the workspace, with forward slashes.
+    path: str
+    #: The content the agent saw before its first change; None for a new file.
+    original: str | None
+    #: The proposed content.
+    content: str
+
+
 @dataclass
 class FileToolState:
-    """What the file tools remember during one task."""
+    """What the file tools remember during one task.
 
+    With ``review`` set, writes are kept in :attr:`changes` instead of being
+    written, and the tools read through them.
+    """
+
+    review: bool = False
     #: Files the model has read or written, so it may replace them.
     seen: set[Path] = field(default_factory=set)
     #: Files changed, relative to the workspace, in the order first changed.
     written: list[str] = field(default_factory=list)
+    #: Proposed changes in review mode, by resolved path, in the order first changed.
+    pending: dict[Path, Change] = field(default_factory=dict)
 
     def reset(self) -> None:
         """Forget everything, at the start of a new task."""
         self.seen.clear()
         self.written.clear()
+        self.pending.clear()
+
+    @property
+    def changes(self) -> list[Change]:
+        """The proposed changes, in the order the files were first changed.
+
+        A file written back to its original content is left out: nothing changed.
+        """
+        return [change for change in self.pending.values() if change.content != change.original]
 
     def record_write(self, workspace: Workspace, path: Path) -> None:
         """Note that ``path`` was written."""
@@ -45,6 +78,42 @@ class FileToolState:
         relative = workspace.relative(path)
         if relative not in self.written:
             self.written.append(relative)
+
+    def exists(self, target: Path) -> bool:
+        """Whether ``target`` exists, counting proposed new files."""
+        return target in self.pending or target.exists()
+
+    def read(self, workspace: Workspace, target: Path) -> str:
+        """The content of ``target``, proposed or on disk."""
+        if target in self.pending:
+            return self.pending[target].content
+        return workspace.read_text(target)
+
+    def write(self, workspace: Workspace, target: Path, content: str) -> None:
+        """Write ``content``, or in review mode propose it."""
+        if not self.review:
+            workspace.write_text(target, content)
+        else:
+            workspace.encode(content)  # the same size limit as a real write
+            if target in self.pending:
+                original = self.pending[target].original
+            else:
+                original = workspace.read_text(target) if target.exists() else None
+            relative = workspace.relative(target)
+            self.pending[target] = Change(relative, original, content)
+        self.record_write(workspace, target)
+
+    def list_dir(self, workspace: Workspace, directory: str) -> list[str]:
+        """Names in ``directory``, with the files and folders proposed in it."""
+        target = workspace.resolve(directory)
+        proposed = {
+            path.relative_to(target).parts[0]
+            for path in self.pending
+            if path.is_relative_to(target) and path != target
+        }
+        if not target.exists() and proposed:
+            return sorted(proposed)
+        return sorted(set(workspace.list_dir(target)) | proposed)
 
 
 def make_file_tools(workspace: Workspace, state: FileToolState | None = None) -> list[BaseTool]:
@@ -59,7 +128,7 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
     def list_directory(directory_path: str) -> str:
         """List the files and folders in a folder of the project. Use "." for the top."""
         try:
-            names = workspace.list_dir(directory_path)
+            names = state.list_dir(workspace, directory_path)
         except SandboxError as exc:
             return f"Error: {exc}"
         except FileNotFoundError:
@@ -73,7 +142,7 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
     def read_file(file_path: str) -> str:
         """Read a text file in the project and return its content."""
         try:
-            content = workspace.read_text(file_path)
+            content = state.read(workspace, workspace.resolve(file_path))
         except SandboxError as exc:
             return f"Error: {exc}"
         except FileNotFoundError:
@@ -89,17 +158,16 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         """Create a new text file, or replace a whole file you have read, with the content given."""
         try:
             target = workspace.resolve(file_path)
-            if target.exists() and target not in state.seen:
+            if state.exists(target) and target not in state.seen:
                 return (
                     f"Error: '{file_path}' already exists. Read it with read_file first, "
                     "then write its complete new content, keeping what should stay."
                 )
-            written = workspace.write_text(target, content)
+            state.write(workspace, target, content)
         except SandboxError as exc:
             return f"Error: {exc}"
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             return f"Error writing '{file_path}': {exc}"
-        state.record_write(workspace, written)
         return f"Successfully wrote to '{file_path}'"
 
     def edit_file(file_path: str, old_text: str, new_text: str) -> str:
@@ -109,11 +177,10 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         try:
             target = workspace.resolve(file_path)
             if not old_text:
-                existing = workspace.read_text(target) if target.exists() else ""
-                workspace.write_text(target, _append(existing, new_text, target.suffix))
-                state.record_write(workspace, target)
+                existing = state.read(workspace, target) if state.exists(target) else ""
+                state.write(workspace, target, _append(existing, new_text, target.suffix))
                 return f"Successfully added to the end of '{file_path}'"
-            existing = workspace.read_text(target)
+            existing = state.read(workspace, target)
             count = existing.count(old_text)
             if count == 0:
                 return (
@@ -125,8 +192,7 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
                     f"Error: old_text appears {count} times in '{file_path}'. "
                     "Include more of the surrounding lines so that it appears once."
                 )
-            workspace.write_text(target, existing.replace(old_text, new_text, 1))
-            state.record_write(workspace, target)
+            state.write(workspace, target, existing.replace(old_text, new_text, 1))
         except SandboxError as exc:
             return f"Error: {exc}"
         except FileNotFoundError:

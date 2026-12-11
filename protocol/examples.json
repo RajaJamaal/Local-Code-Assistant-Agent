@@ -14,7 +14,8 @@
           "strategy": "constrained",
           "temperature": 0.1,
           "allowCommands": false,
-          "warmUp": true
+          "warmUp": true,
+          "reviewChanges": true
         }
       }
     },
@@ -112,11 +113,19 @@
         "id": 2,
         "result": {
           "success": true,
-          "response": "Added add(a, b) to math_ops.py.",
+          "response": "Added add(a, b) to math_ops.py, with a test.",
           "cancelled": false,
           "steps": 2,
           "toolErrors": 0,
-          "filesWritten": ["math_ops.py"],
+          "filesWritten": [],
+          "changes": [
+            {
+              "path": "math_ops.py",
+              "original": "def subtract(a, b):\n    return a - b\n",
+              "content": "def subtract(a, b):\n    return a - b\n\n\ndef add(a, b):\n    return a + b\n"
+            },
+            { "path": "tests/test_math_ops.py", "content": "from math_ops import add\n\n\ndef test_add():\n    assert add(2, 3) == 5\n" }
+          ],
           "usage": { "inputTokens": 708, "outputTokens": 93, "totalTokens": 801 },
           "elapsedSeconds": 21.7
         }
@@ -136,6 +145,7 @@
           "steps": 0,
           "toolErrors": 0,
           "filesWritten": [],
+          "changes": [],
           "usage": { "inputTokens": 0, "outputTokens": 0, "totalTokens": 0 },
           "elapsedSeconds": 0.01
         }
@@ -166,6 +176,7 @@
           "steps": 1,
           "toolErrors": 0,
           "filesWritten": [],
+          "changes": [],
           "usage": { "inputTokens": 314, "outputTokens": 12, "totalTokens": 326 },
           "elapsedSeconds": 6.2
         }

@@ -5,17 +5,18 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { renderWebviewHtml } from '../src/lib/html';
+import { QueryResult } from '../src/lib/types';
 import { formState, XSS_NAME } from './helpers';
 
 const SCRIPT = readFileSync(join(__dirname, '..', '..', 'media', 'webview.js'), 'utf8');
 
-function loadSidebar() {
+function loadSidebar(history: QueryResult[] = []) {
   const html = renderWebviewHtml({
     cspSource: 'test',
     nonce: 'n',
     scriptUri: 'about:blank',
     styleUri: 'about:blank',
-    history: [],
+    history,
     form: formState(),
     defaultStrategy: 'constrained',
     defaultModel: 'phi4-mini:3.8b',
@@ -29,37 +30,88 @@ function loadSidebar() {
   return { dom, doc: dom.window.document, posted };
 }
 
-test('a file name containing HTML appears as plain text in the @ suggestions', () => {
-  const { dom, doc } = loadSidebar();
-  const suggestion = `@${XSS_NAME}`;
-  dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: { command: 'hydrate', suggestions: [suggestion] } }));
+type Sidebar = ReturnType<typeof loadSidebar>;
+type Search = { command: string; query: string; requestId: number };
 
+/** Types into the context field and returns the search the sidebar posts after its short delay. */
+async function typeContext({ dom, doc, posted }: Sidebar, value: string): Promise<Search | undefined> {
   const input = doc.getElementById('context') as HTMLInputElement;
-  input.value = '@';
+  input.value = value;
   input.dispatchEvent(new dom.window.Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return (posted as Search[]).filter((m) => m.command === 'searchFiles').pop();
+}
+
+function answer({ dom }: Sidebar, requestId: number, items: unknown[]) {
+  dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: { command: 'fileMatches', requestId, items } }));
+}
+
+function suggestions(doc: Document): string[] {
+  return [...doc.querySelectorAll('#context-dropdown .dropdown-item')].map((el) => el.textContent ?? '');
+}
+
+test('typing @ asks the extension to search the workspace', async () => {
+  const sidebar = loadSidebar();
+  const search = await typeContext(sidebar, 'a note, @ext');
+  assert.ok(search);
+  assert.equal(search.query, 'ext');
+  assert.ok(Number.isInteger(search.requestId));
+  sidebar.posted.length = 0;
+  assert.equal(await typeContext(sidebar, 'just a note'), undefined, 'no search without @');
+});
+
+test('a file name containing HTML appears as plain text in the @ suggestions', async () => {
+  const sidebar = loadSidebar();
+  const { doc } = sidebar;
+  const search = await typeContext(sidebar, '@x');
+  assert.ok(search);
+  answer(sidebar, search.requestId, [{ path: XSS_NAME, positions: [0, 1] }]);
 
   const dropdown = doc.getElementById('context-dropdown');
   assert.ok(dropdown);
   assert.equal(dropdown.querySelectorAll('img').length, 0, 'no element was created from the name');
-  const items = dropdown.querySelectorAll('.dropdown-item');
-  assert.equal(items.length, 1);
-  assert.equal(items[0].textContent, suggestion);
+  assert.deepEqual(suggestions(doc), [`@${XSS_NAME}`]);
+  assert.equal(dropdown.querySelectorAll('mark').length, 1, 'matched characters are highlighted');
 
-  items[0].dispatchEvent(new dom.window.MouseEvent('mousedown', { cancelable: true }));
-  // The typed `@` stays as its own entry: existing behaviour, a Phase 5 UX fix.
-  assert.ok(input.value.endsWith(`${suggestion}, `), input.value);
+  dropdown.querySelector('.dropdown-item')?.dispatchEvent(new sidebar.dom.window.MouseEvent('mousedown', { cancelable: true }));
+  const input = doc.getElementById('context') as HTMLInputElement;
+  assert.equal(input.value, `@${XSS_NAME}, `, 'the typed @x is replaced by the choice');
 });
 
-test('non-string suggestions are ignored', () => {
-  const { dom, doc } = loadSidebar();
-  dom.window.dispatchEvent(
-    new dom.window.MessageEvent('message', { data: { command: 'hydrate', suggestions: [{ evil: true }, '@ok.py'] } })
-  );
+test('malformed matches are ignored, and only the latest search is shown', async () => {
+  const sidebar = loadSidebar();
+  const first = await typeContext(sidebar, '@o');
+  const second = await typeContext(sidebar, '@ok');
+  assert.ok(first && second && second.requestId > first.requestId);
+  answer(sidebar, first.requestId, [{ path: 'stale.py' }]);
+  assert.deepEqual(suggestions(sidebar.doc), []);
+  answer(sidebar, second.requestId, [{ evil: true }, { path: 'ok.py', positions: ['0', 1.5] }]);
+  assert.deepEqual(suggestions(sidebar.doc), ['@ok.py']);
+});
+
+test('arrow keys and Enter pick a suggestion without submitting', async () => {
+  const sidebar = loadSidebar();
+  const { dom, doc, posted } = sidebar;
+  const search = await typeContext(sidebar, 'keep me, @src');
+  assert.ok(search);
+  answer(sidebar, search.requestId, [{ path: 'src/' }, { path: 'src/app.py' }]);
   const input = doc.getElementById('context') as HTMLInputElement;
-  input.value = '@';
-  input.dispatchEvent(new dom.window.Event('input'));
-  const items = [...doc.querySelectorAll('.dropdown-item')].map((el) => el.textContent);
-  assert.deepEqual(items, ['@ok.py']);
+  const key = (k: string) => input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, cancelable: true }));
+
+  assert.equal(input.getAttribute('aria-expanded'), 'true');
+  key('ArrowDown');
+  assert.equal(input.getAttribute('aria-activedescendant'), 'suggestion-1');
+  posted.length = 0;
+  assert.equal(key('Enter'), false, 'Enter is taken by the dropdown');
+  assert.equal(input.value, 'keep me, @src/app.py, ');
+  assert.equal(posted.filter((m) => (m as Search).command === 'runQuery').length, 0);
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+
+  const again = await typeContext(sidebar, '@s');
+  assert.ok(again);
+  answer(sidebar, again.requestId, [{ path: 'src/' }]);
+  key('Escape');
+  assert.deepEqual(suggestions(doc), []);
 });
 
 test('submitting posts a runQuery message', () => {
@@ -112,4 +164,77 @@ test('Stop posts a stop message once', () => {
   stop.click();
   assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'stop' }]));
   assert.equal(stop.disabled, true);
+});
+
+test('the change list posts each action with its id', () => {
+  const entry: QueryResult = {
+    response: 'Done.',
+    cwd: '/w',
+    timestamp: 0,
+    prompt: 'p',
+    model: 'm',
+    changeSetId: 'xs1',
+    changes: [
+      { id: 'xs1-1', path: 'a.py', isNew: false, status: 'pending' },
+      { id: 'xs1-2', path: 'b.py', isNew: true, status: 'pending' },
+    ],
+  };
+  const { doc, posted } = loadSidebar([entry]);
+  (doc.querySelector('[data-id="xs1-2"][data-action="applyChange"]') as HTMLButtonElement).click();
+  (doc.querySelector('[data-action="rejectAll"]') as HTMLButtonElement).click();
+  assert.equal(
+    JSON.stringify(posted),
+    JSON.stringify([
+      { command: 'applyChange', id: 'xs1-2' },
+      { command: 'rejectAll', setId: 'xs1' },
+    ])
+  );
+});
+
+// PERF-4: answers are added and updated in place, not by rebuilding the page.
+function send(dom: JSDOM, data: Record<string, unknown>) {
+  dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data }));
+}
+
+test('new answers are added at the top, and replaced in place', () => {
+  const { dom, doc } = loadSidebar();
+  assert.ok(doc.getElementById('empty'));
+  send(dom, { command: 'addEntry', html: '<section class="entry" data-index="0">first</section>' });
+  send(dom, { command: 'addEntry', html: '<section class="entry" data-index="1">second</section>' });
+  assert.equal(doc.getElementById('empty'), null);
+  const texts = () => [...doc.querySelectorAll('.entry')].map((e) => e.textContent);
+  assert.deepEqual(texts(), ['second', 'first']);
+  send(dom, { command: 'replaceEntry', index: 0, html: '<section class="entry" data-index="0">first, applied</section>' });
+  assert.deepEqual(texts(), ['second', 'first, applied']);
+  send(dom, { command: 'status', text: 'Ready' });
+  assert.equal(doc.getElementById('status-line')?.textContent, 'Ready');
+});
+
+test('Clear history and the Copy buttons post their messages', () => {
+  const entry: QueryResult = { response: 'r', cwd: '/w', timestamp: 0, prompt: 'p', model: 'm' };
+  const { doc, posted } = loadSidebar([entry]);
+  (doc.getElementById('clear-history') as HTMLButtonElement).click();
+  (doc.querySelector('.entry .copy') as HTMLButtonElement).click();
+  assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'clearHistory' }, { command: 'copy', index: 0 }]));
+});
+
+test('the model field offers installed models and keeps the extension in step', () => {
+  const { dom, doc, posted } = loadSidebar();
+  const send = (data: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data }));
+  send({ command: 'models', names: ['phi4-mini:3.8b', XSS_NAME, 42] });
+  const options = [...doc.querySelectorAll('#model-options option')].map((o) => (o as HTMLOptionElement).value);
+  assert.deepEqual(options, ['phi4-mini:3.8b', XSS_NAME], 'names become option values, never HTML');
+  assert.equal(doc.querySelectorAll('#model-options img').length, 0);
+
+  const model = doc.getElementById('model') as HTMLInputElement;
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
+  prompt.value = 'half-typed question';
+  send({ command: 'model', model: 'qwen2.5-coder:3b' });
+  assert.equal(model.value, 'qwen2.5-coder:3b');
+  assert.equal(prompt.value, 'half-typed question', 'a model chosen in the picker leaves the prompt alone');
+
+  model.value = 'llama3.2';
+  model.dispatchEvent(new dom.window.Event('change'));
+  doc.getElementById('choose-model')?.dispatchEvent(new dom.window.MouseEvent('click'));
+  assert.deepEqual(JSON.parse(JSON.stringify(posted.slice(-2))), [{ command: 'setModel', model: 'llama3.2' }, { command: 'selectModel' }]);
 });

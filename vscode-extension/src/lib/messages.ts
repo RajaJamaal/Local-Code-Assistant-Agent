@@ -6,19 +6,26 @@
  * extension acts on it, and anything else is dropped.
  */
 
+import { CHANGE_ID, SET_ID } from './changes';
 import { FormMessage, STRATEGIES } from './types';
 
 export type WebviewMessage =
   | { command: 'runQuery'; data: FormMessage }
-  | { command: 'newChat' }
+  | { command: 'clearHistory' }
   | { command: 'stop' }
+  | { command: 'reviewChange' | 'applyChange' | 'rejectChange' | 'openChange'; id: string }
+  | { command: 'applyAll' | 'rejectAll'; setId: string }
   | { command: 'copy'; index: number }
-  | { command: 'openFile'; index: number };
+  | { command: 'openFile'; index: number }
+  | { command: 'searchFiles'; query: string; requestId: number }
+  | { command: 'selectModel' }
+  | { command: 'setModel'; model: string };
 
 export const LIMITS = {
   promptChars: 32_000,
   contexts: 50,
   contextChars: 1_000,
+  searchChars: 200,
 } as const;
 
 /** Ollama model names such as `phi4-mini:3.8b` or `library/qwen2.5-coder:3b`. */
@@ -64,19 +71,18 @@ function isContexts(value: unknown): value is string[] {
 
 function parseForm(data: unknown): FormMessage | undefined {
   if (!isObject(data)) return undefined;
-  const { prompt, contexts, strategy, model, temperature, showHistory, tipsVisible } = data;
+  const { prompt, contexts, strategy, model, temperature, tipsVisible } = data;
   if (typeof prompt !== 'string' || prompt.length > LIMITS.promptChars) return undefined;
   if (
     !optional(contexts, isContexts) ||
     !optional(strategy, isOneOf(STRATEGIES)) ||
     !optional(model, isModel) ||
     !optional(temperature, isTemperature) ||
-    !optional(showHistory, isBoolean) ||
     !optional(tipsVisible, isBoolean)
   ) {
     return undefined;
   }
-  return { prompt, contexts, strategy, model, temperature, showHistory, tipsVisible };
+  return { prompt, contexts, strategy, model, temperature, tipsVisible };
 }
 
 /** Returns the message if it is well formed, otherwise undefined. */
@@ -87,13 +93,31 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       const data = parseForm(raw.data);
       return data ? { command: 'runQuery', data } : undefined;
     }
-    case 'newChat':
-      return { command: 'newChat' };
+    case 'clearHistory':
+      return { command: 'clearHistory' };
     case 'stop':
       return { command: 'stop' };
+    case 'selectModel':
+      return { command: 'selectModel' };
+    case 'setModel':
+      return isModel(raw.model) ? { command: 'setModel', model: raw.model } : undefined;
+    case 'reviewChange':
+    case 'applyChange':
+    case 'rejectChange':
+    case 'openChange':
+      return typeof raw.id === 'string' && CHANGE_ID.test(raw.id) ? { command: raw.command, id: raw.id } : undefined;
+    case 'applyAll':
+    case 'rejectAll':
+      return typeof raw.setId === 'string' && SET_ID.test(raw.setId)
+        ? { command: raw.command, setId: raw.setId }
+        : undefined;
     case 'copy':
     case 'openFile':
       return isIndex(raw.index) ? { command: raw.command, index: raw.index } : undefined;
+    case 'searchFiles':
+      return typeof raw.query === 'string' && raw.query.length <= LIMITS.searchChars && isIndex(raw.requestId)
+        ? { command: 'searchFiles', query: raw.query, requestId: raw.requestId }
+        : undefined;
     default:
       return undefined;
   }

@@ -1,15 +1,21 @@
 import * as cp from 'child_process';
 import * as vscode from 'vscode';
 import { AgentClient, AgentError } from './lib/agentClient';
+import { ChangeStore, ProposedChange, summarize } from './lib/changes';
 import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
 import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
-import { createNonce, renderWebviewHtml } from './lib/html';
+import { createNonce, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
+import { modelPicks, resolveOllamaUrl } from './lib/ollama';
+import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, Strategy } from './lib/protocol';
 import { formatCommand } from './lib/quote';
 import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
+import { OllamaStatusBar } from './ollamaStatus';
+import { ChangeReview } from './review';
+import { WorkspaceFiles } from './workspaceFiles';
 
 interface QueryOverrides {
   strategy?: string;
@@ -31,7 +37,6 @@ let formState: FormState = {
   strategy: 'constrained',
   model: 'phi4-mini:3.8b',
   temperature: 0.1,
-  showHistory: false,
   tipsVisible: true
 };
 const MAX_HISTORY = 20;
@@ -39,10 +44,16 @@ const STORAGE_KEY = 'localCodeAssistant.state';
 let extContext: vscode.ExtensionContext;
 const statusMessage = 'Ready';
 
+/** Changes proposed by the agent, waiting for Apply or Reject (ADR-0006). */
+const changeStore = new ChangeStore();
+let changeReview: ChangeReview | undefined;
+
 /** The agent for this window (ADR-0005); created by the first request. */
 let agent: AgentClient | undefined;
 /** Stops the request in progress, from the notification's Cancel or the sidebar's Stop. */
 let activeRequest: AbortController | undefined;
+/** Ollama and the model, in the status bar. */
+let ollamaStatus: OllamaStatusBar | undefined;
 
 function getConfig() {
   const config = vscode.workspace.getConfiguration('localCodeAssistant');
@@ -52,8 +63,53 @@ function getConfig() {
     strategy: config.get<string>('toolCalling', 'constrained'),
     model: config.get<string>('model', 'phi4-mini:3.8b'),
     workingDirectory: config.get<string>('workingDirectory', ''),
-    allowCommands: config.get<boolean>('allowCommands', false)
+    allowCommands: config.get<boolean>('allowCommands', false),
+    /** The setting as written; empty means OLLAMA_HOST or the default, as for the agent. */
+    ollamaUrlSetting: config.get<string>('ollamaUrl', '').trim()
   };
+}
+
+/** The Ollama server, or undefined if the setting is not an http or https URL. */
+function ollamaUrl(): string | undefined {
+  return resolveOllamaUrl(getConfig().ollamaUrlSetting, process.env.OLLAMA_HOST);
+}
+
+/** The model the next request uses: the sidebar's choice, else the setting. */
+function currentModel(): string {
+  return formState.model || getConfig().model;
+}
+
+/** Shows the installed models and lets the user choose the one to use. */
+async function selectModel(): Promise<void> {
+  if (!ollamaStatus) return;
+  const status = await ollamaStatus.refresh();
+  if (status.state === 'offline') {
+    const choice = await vscode.window.showErrorMessage(
+      `Cannot reach Ollama at ${status.url} (${status.error}). Start it, then try again.`,
+      'Try Again'
+    );
+    if (choice === 'Try Again') await selectModel();
+    return;
+  }
+  if (!status.models.length) {
+    vscode.window.showInformationMessage('Ollama has no models installed. Install one with `ollama pull <model>`, then try again.');
+    return;
+  }
+  const current = currentModel();
+  const pick = await vscode.window.showQuickPick(modelPicks(status.models, status.loaded, current), {
+    title: 'Model for the Local Code Assistant',
+    placeHolder: `In use: ${current}`,
+    matchOnDescription: true
+  });
+  if (pick) setModel(pick.name, true);
+}
+
+/** Uses `model` for the next requests; `fromPicker` also updates the sidebar's field. */
+function setModel(model: string, fromPicker: boolean): void {
+  formState.model = model;
+  persistState();
+  ollamaStatus?.render();
+  if (fromPicker) chatViewProvider?.showModel(model);
 }
 
 function persistState() {
@@ -68,6 +124,12 @@ function loadState() {
   if (data) {
     formState = { ...formState, ...data.form, prompt: '', contexts: [] };
     responseHistory.splice(0, responseHistory.length, ...data.history.slice(-MAX_HISTORY));
+    // Proposed content lives in memory only: after a reload it is gone.
+    for (const entry of responseHistory) {
+      for (const change of entry.changes ?? []) {
+        if (change.status === 'pending') change.status = 'expired';
+      }
+    }
   }
 }
 
@@ -105,7 +167,7 @@ async function resolveReferences(refs: string[], root: string): Promise<Resolved
       } else if (stat.type === vscode.FileType.Directory) {
         const files = await vscode.workspace.findFiles(
           new vscode.RelativePattern(target, '**/*'),
-          '**/{.git,.hg,.svn,.vscode,.idea,.venv,node_modules}/**',
+          EXCLUDE_GLOB,
           20
         );
         resolved.push({ ref, kind: 'folder', entries: files.map((u) => vscode.workspace.asRelativePath(u, false)) });
@@ -155,7 +217,9 @@ function getAgent(output: vscode.OutputChannel, cwd: string): AgentClient {
         workspace: cwd,
         model: config.model,
         strategy: asStrategy(config.strategy),
-        allowCommands: config.allowCommands
+        allowCommands: config.allowCommands,
+        reviewChanges: true,
+        ollamaUrl: config.ollamaUrlSetting ? ollamaUrl() : undefined
       },
       spawn: (command, args, options) => cp.spawn(command, args, { cwd: options.cwd, stdio: 'pipe' }),
       approve: approveCommand,
@@ -223,6 +287,7 @@ async function runQuery(
   if (!result.success) throw new AgentError(result.error ?? 'The agent failed without saying why.');
   const response = result.response ?? '';
   output.appendLine(response);
+  const proposed = changeStore.add(cwd, result.changes);
   return {
     response,
     cwd,
@@ -235,12 +300,41 @@ async function runQuery(
     temperature,
     steps: result.steps,
     elapsedSeconds: result.elapsedSeconds,
+    changes: proposed.length ? proposed.map(summarize) : undefined,
+    changeSetId: proposed[0]?.setId,
     usage: {
       promptTokens: result.usage.inputTokens,
       completionTokens: result.usage.outputTokens,
       totalTokens: result.usage.totalTokens
     }
   };
+}
+
+/** Tells the user about proposed changes, with the first steps one click away. */
+async function offerReview(changes: ProposedChange[]): Promise<void> {
+  const files = changes.length === 1 ? changes[0].path : `${changes.length} files`;
+  const choice = await vscode.window.showInformationMessage(
+    `The assistant proposes changes to ${files}. Nothing is written until you apply them.`,
+    'Review',
+    changes.length === 1 ? 'Apply' : 'Apply All',
+    'Reject'
+  );
+  const setId = changes[0].setId;
+  if (choice === 'Review') await changeReview?.review(changes[0].id);
+  else if (choice === 'Apply' || choice === 'Apply All') await changeReview?.applyAll(setId);
+  else if (choice === 'Reject') changeReview?.rejectAll(setId);
+}
+
+/** Keeps history and the sidebar in step with Apply and Reject. */
+function recordSettled(change: ProposedChange): void {
+  responseHistory.forEach((entry, index) => {
+    const summary = entry.changes?.find((c) => c.id === change.id);
+    if (!summary) return;
+    summary.status = change.status;
+    chatViewProvider?.updateEntry(index);
+  });
+  persistState();
+  void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', changeStore.pending().length > 0);
 }
 
 /**
@@ -253,13 +347,14 @@ async function runWithProgress(
   output: vscode.OutputChannel,
   overrides?: QueryOverrides,
   includeSelection = true
-): Promise<void> {
+): Promise<QueryResult | undefined> {
   if (activeRequest) {
     vscode.window.showWarningMessage('The assistant is still working on a request. Stop it first.');
-    return;
+    return undefined;
   }
   const controller = new AbortController();
   activeRequest = controller;
+  ollamaStatus?.setBusy(true);
   chatViewProvider?.startLive(query);
   chatViewProvider?.setStatus('Running...');
   try {
@@ -287,15 +382,22 @@ async function runWithProgress(
     if (result) {
       chatViewProvider?.addResponse(result);
       chatViewProvider?.setStatus('Ready');
+      if (result.changeSetId) {
+        void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', true);
+        void offerReview(changeStore.inSet(result.changeSetId));
+      }
     } else {
       chatViewProvider?.setStatus(controller.signal.aborted ? 'Stopped' : 'Ready');
     }
+    return result;
   } catch (error) {
     chatViewProvider?.endLive();
     chatViewProvider?.setStatus(`Error: ${errorMessage(error)}`);
     vscode.window.showErrorMessage(errorMessage(error));
+    return undefined;
   } finally {
     activeRequest = undefined;
+    ollamaStatus?.setBusy(false);
   }
 }
 
@@ -303,6 +405,9 @@ export function activate(context: vscode.ExtensionContext) {
   extContext = context;
   loadState();
   const outputChannel = vscode.window.createOutputChannel('Local Code Assistant');
+  changeReview = new ChangeReview(changeStore, (line) => outputChannel.appendLine(line));
+  changeReview.register(context);
+  changeStore.onDidSettle(recordSettled);
   outputChannel.appendLine('[local-code-assistant] Extension activated');
 
   const baseConfig = getConfig();
@@ -322,10 +427,10 @@ export function activate(context: vscode.ExtensionContext) {
       strategy: data.strategy ?? baseConfig.strategy,
       model: data.model ?? baseConfig.model,
       temperature: typeof data.temperature === 'number' ? data.temperature : formState.temperature ?? 0.1,
-      showHistory: data.showHistory ?? formState.showHistory,
       tipsVisible: data.tipsVisible ?? formState.tipsVisible
     };
     persistState();
+    ollamaStatus?.render();
     await runWithProgress('Local Code Assistant', prompt, outputChannel, {
       strategy: data.strategy,
       model: data.model,
@@ -342,18 +447,30 @@ export function activate(context: vscode.ExtensionContext) {
     void getAgent(outputChannel, config.workingDirectory || folder.uri.fsPath).prepare();
   };
 
-  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, prepareAgent);
+  const workspaceFiles = new WorkspaceFiles();
+  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, prepareAgent, workspaceFiles);
+  ollamaStatus = new OllamaStatusBar(currentModel, ollamaUrl);
+  ollamaStatus.onDidChange((status) => {
+    chatViewProvider?.setModels(status.state === 'online' ? status.models.map((m) => m.name) : []);
+  });
   context.subscriptions.push(
+    ollamaStatus,
+    vscode.commands.registerCommand('localCodeAssistant.selectModel', selectModel),
+    workspaceFiles,
     vscode.window.registerWebviewViewProvider('localCodeAssistant.history', chatViewProvider)
   );
 
-  const runQueryCommand = vscode.commands.registerCommand('localCodeAssistant.runQuery', async () => {
-    const query = await vscode.window.showInputBox({
-      prompt: 'Ask the local coding assistant',
-      placeHolder: "e.g. Create a file called hello.py that prints 'Hello'",
-      ignoreFocusOut: true
-    });
-    if (query) await runWithProgress('Local Code Assistant', query, outputChannel);
+  // A prompt passed as the argument (from a keybinding or a test) skips the input box.
+  const runQueryCommand = vscode.commands.registerCommand('localCodeAssistant.runQuery', async (prompt?: unknown) => {
+    const query =
+      typeof prompt === 'string' && prompt.trim()
+        ? prompt
+        : await vscode.window.showInputBox({
+            prompt: 'Ask the local coding assistant',
+            placeHolder: "e.g. Create a file called hello.py that prints 'Hello'",
+            ignoreFocusOut: true
+          });
+    return query ? runWithProgress('Local Code Assistant', query, outputChannel) : undefined;
   });
 
   const runSelectionCommand = vscode.commands.registerCommand('localCodeAssistant.runSelection', async () => {
@@ -376,10 +493,15 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   // The agent process holds the folder and these settings: start a new one when they change.
-  const restartingSettings = ['pythonPath', 'workingDirectory', 'allowCommands'].map((key) => `localCodeAssistant.${key}`);
+  const restartingSettings = ['pythonPath', 'workingDirectory', 'allowCommands', 'ollamaUrl'].map(
+    (key) => `localCodeAssistant.${key}`
+  );
   const configWatcher = vscode.workspace.onDidChangeConfiguration((event) => {
     if (restartingSettings.some((key) => event.affectsConfiguration(key))) {
       void resetAgent(outputChannel, 'the settings changed');
+    }
+    if (event.affectsConfiguration('localCodeAssistant.ollamaUrl') || event.affectsConfiguration('localCodeAssistant.model')) {
+      void ollamaStatus?.refresh();
     }
   });
   const folderWatcher = vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -414,10 +536,12 @@ export async function deactivate(): Promise<void> {
 class ChatViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private currentStatus = statusMessage;
+  private models: string[] = [];
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly submitHandler: (data: FormMessage) => void,
-    private readonly onOpen: () => void
+    private readonly onOpen: () => void,
+    private readonly files: WorkspaceFiles
   ) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
@@ -444,12 +568,52 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'stop':
           activeRequest?.abort();
           return;
-        case 'newChat':
-          formState.prompt = '';
-          formState.contexts = [];
-          persistState();
-          this.postState();
+        case 'selectModel':
+          await selectModel();
           return;
+        case 'setModel':
+          setModel(message.model, false);
+          return;
+        case 'searchFiles': {
+          const matches = await this.files.search(message.query);
+          this.post({
+            command: 'fileMatches',
+            requestId: message.requestId,
+            items: matches.map(({ path, positions }) => ({ path, positions }))
+          });
+          return;
+        }
+        case 'reviewChange':
+          await changeReview?.review(message.id);
+          return;
+        case 'applyChange':
+          await changeReview?.apply(message.id);
+          return;
+        case 'rejectChange':
+          changeReview?.reject(message.id);
+          return;
+        case 'openChange':
+          await changeReview?.open(message.id);
+          return;
+        case 'applyAll':
+          await changeReview?.applyAll(message.setId);
+          return;
+        case 'rejectAll':
+          changeReview?.rejectAll(message.setId);
+          return;
+        case 'clearHistory': {
+          if (!responseHistory.length) return;
+          const choice = await vscode.window.showWarningMessage(
+            `Clear all ${responseHistory.length} answers from the history?`,
+            { modal: true },
+            'Clear'
+          );
+          if (choice !== 'Clear') return;
+          responseHistory.splice(0, responseHistory.length);
+          persistState();
+          this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
+          return;
+        }
         case 'copy': {
           const entry = responseHistory[message.index];
           if (!entry) return;
@@ -511,37 +675,28 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     if (this.live.text) webview.postMessage({ command: 'live', state: 'text', delta: this.live.text });
   }
 
-  private async postState() {
-    if (!this.view) return;
-    const files = await this.getWorkspaceFiles();
-    this.view.webview.postMessage({
-      command: 'hydrate',
-      formState,
-      suggestions: files,
-      status: this.currentStatus
-    });
+  private postState() {
+    this.post({ command: 'hydrate', formState, status: this.currentStatus });
+    this.post({ command: 'models', names: this.models });
+  }
+
+  /** Fills the sidebar's list of installed models. */
+  setModels(names: string[]) {
+    this.models = names;
+    this.post({ command: 'models', names });
+  }
+
+  /** Puts a model chosen elsewhere into the sidebar's field, leaving the rest of the form alone. */
+  showModel(model: string) {
+    this.post({ command: 'model', model });
   }
   setStatus(status: string) {
     this.currentStatus = status;
-    this.postState();
+    this.post({ command: 'status', text: status });
   }
 
-  private async getWorkspaceFiles(): Promise<string[]> {
-    const folders = vscode.workspace.workspaceFolders;
-    if (!folders) return [];
-    try {
-      const uris = await vscode.workspace.findFiles(
-        '**/*',
-        '**/{.git,node_modules,.venv}/**',
-        60
-      );
-      const rel = uris.map((u) => vscode.workspace.asRelativePath(u, false));
-      const prefixed = rel.map((p) => `@${p}`);
-      // Limit total suggestions to keep the dropdown compact
-      return Array.from(new Set(prefixed)).slice(0, 30);
-    } catch {
-      return [];
-    }
+  private post(message: object) {
+    void this.view?.webview.postMessage(message);
   }
 
   private getHtml(webview: vscode.Webview): string {
@@ -559,20 +714,24 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     });
   }
 
+  /** Adds an answer at the top; rebuilds the list only when old answers drop off. */
   addResponse(result: QueryResult) {
     responseHistory.push(result);
-    if (responseHistory.length > MAX_HISTORY) {
-      responseHistory.splice(0, responseHistory.length - MAX_HISTORY);
-    }
+    const trimmed = responseHistory.length > MAX_HISTORY;
+    if (trimmed) responseHistory.splice(0, responseHistory.length - MAX_HISTORY);
     persistState();
-    this.refresh();
+    if (trimmed) {
+      this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
+    } else {
+      const index = responseHistory.length - 1;
+      this.post({ command: 'addEntry', html: renderEntry(result, index) });
+    }
   }
 
-  refresh() {
-    if (this.view) {
-      this.view.webview.html = this.getHtml(this.view.webview);
-      this.postState();
-    }
+  /** Redraws one answer, for example when one of its changes was applied. */
+  updateEntry(index: number) {
+    const entry = responseHistory[index];
+    if (entry) this.post({ command: 'replaceEntry', index, html: renderEntry(entry, index) });
   }
 
   reveal() {

@@ -1,5 +1,7 @@
 /** Shapes shared by the extension and its webview. */
 
+import { ChangeSummary } from './changes';
+
 export interface QueryResult {
   response: string;
   cwd: string;
@@ -13,6 +15,9 @@ export interface QueryResult {
   temperature?: number;
   steps?: number;
   elapsedSeconds?: number;
+  /** Changes proposed for review (ADR-0006), and the request they belong to. */
+  changes?: ChangeSummary[];
+  changeSetId?: string;
   usage?: {
     promptTokens?: number;
     completionTokens?: number;
@@ -27,7 +32,6 @@ export interface FormMessage {
   strategy?: Strategy;
   model?: string;
   temperature?: number;
-  showHistory?: boolean;
   tipsVisible?: boolean;
 }
 
@@ -37,7 +41,6 @@ export interface FormState {
   strategy: string;
   model: string;
   temperature: number;
-  showHistory: boolean;
   tipsVisible: boolean;
 }
 

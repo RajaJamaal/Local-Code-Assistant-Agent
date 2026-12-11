@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { resolveInsideRoot } from '../src/lib/paths';
+import { resolveInsideRoot, resolveTargetInsideRoot } from '../src/lib/paths';
 
 function setup() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'lca-')));
@@ -46,3 +46,19 @@ for (const [name, ref] of outside) {
     assert.equal(resolveInsideRoot(root, ref), undefined);
   });
 }
+
+// ADR-0006: a proposed file is applied only inside the workspace, even if it does not exist yet.
+test('a proposed file may be new, in new folders', () => {
+  const { root } = setup();
+  assert.equal(resolveTargetInsideRoot(root, 'src/a.py'), join(root, 'src', 'a.py'));
+  assert.equal(resolveTargetInsideRoot(root, 'src/new.py'), join(root, 'src', 'new.py'));
+  assert.equal(resolveTargetInsideRoot(root, 'pkg/sub/new.py'), join(root, 'pkg', 'sub', 'new.py'));
+  assert.equal(resolveTargetInsideRoot(root, 'alias/new.py'), join(root, 'src', 'new.py'));
+});
+
+test('a proposed file outside the workspace or in an off-limits folder is refused', () => {
+  const { root } = setup();
+  for (const ref of ['../secret.txt', '../proj-evil/x.py', 'src/../../x.py', '/etc/passwd', '.git/hooks/pre-commit', 'innocent.txt', '', '.', 'a\0b']) {
+    assert.equal(resolveTargetInsideRoot(root, ref), undefined, ref);
+  }
+});

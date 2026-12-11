@@ -78,13 +78,18 @@ class Workspace:
             )
         return target.read_text(encoding="utf-8")
 
-    def write_text(self, path: str | os.PathLike[str], content: str) -> Path:
-        """Write a UTF-8 text file inside the workspace, creating folders as needed."""
+    def encode(self, content: str) -> bytes:
+        """``content`` as UTF-8, or SandboxError if it is over the write limit."""
         data = content.encode("utf-8")
         if len(data) > self.max_write_bytes:
             raise SandboxError(
                 f"Content is {len(data)} bytes; the limit is {self.max_write_bytes}."
             )
+        return data
+
+    def write_text(self, path: str | os.PathLike[str], content: str) -> Path:
+        """Write a UTF-8 text file inside the workspace, creating folders as needed."""
+        data = self.encode(content)
         target = self.resolve(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

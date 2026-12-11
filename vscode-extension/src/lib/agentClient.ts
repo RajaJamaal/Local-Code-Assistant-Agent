@@ -123,6 +123,7 @@ function stoppedResult(): ChatResult {
     steps: 0,
     toolErrors: 0,
     filesWritten: [],
+    changes: [],
     usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
     elapsedSeconds: 0,
   };

@@ -33,6 +33,8 @@ export interface InitializeParams {
   allowCommands?: boolean;
   ollamaUrl?: string;
   warmUp?: boolean;
+  /** Return changes for review instead of writing them (ADR-0006). The server's default is true. */
+  reviewChanges?: boolean;
 }
 
 export interface InitializeResult {
@@ -56,6 +58,15 @@ export interface Usage {
   totalTokens: number;
 }
 
+/** A change the agent proposes; nothing is written until the editor applies it (ADR-0006). */
+export interface FileChange {
+  /** Relative to the workspace, with forward slashes. */
+  path: string;
+  /** The content the agent read before changing it; absent for a new file. */
+  original?: string;
+  content: string;
+}
+
 export interface ChatResult {
   success: boolean;
   response?: string;
@@ -64,6 +75,7 @@ export interface ChatResult {
   steps: number;
   toolErrors: number;
   filesWritten: string[];
+  changes: FileChange[];
   usage: Usage;
   elapsedSeconds: number;
 }
@@ -151,6 +163,7 @@ export const SHAPES = {
     allowCommands: optional(isBoolean),
     ollamaUrl: optional(isString),
     warmUp: optional(isBoolean),
+    reviewChanges: optional(isBoolean),
   },
   initializeResult: {
     protocolVersion: required(isInteger),
@@ -173,6 +186,13 @@ export const SHAPES = {
     steps: required(isInteger),
     toolErrors: required(isInteger),
     filesWritten: required(isStrings),
+    changes: required(
+      (v) =>
+        Array.isArray(v) &&
+        v.every((change) =>
+          matches({ path: required(isString), original: optional(isString), content: required(isString) }, change)
+        )
+    ),
     usage: required(
       nested({
         inputTokens: required(isInteger),

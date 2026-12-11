@@ -10,10 +10,23 @@ const valid = {
 
 test('well-formed messages pass', () => {
   assert.deepEqual(parseWebviewMessage(valid)?.command, 'runQuery');
-  assert.deepEqual(parseWebviewMessage({ command: 'newChat' }), { command: 'newChat' });
+  assert.deepEqual(parseWebviewMessage({ command: 'clearHistory' }), { command: 'clearHistory' });
+  assert.equal(parseWebviewMessage({ command: 'newChat' }), undefined, 'removed in Phase 5');
   assert.deepEqual(parseWebviewMessage({ command: 'stop', extra: 1 }), { command: 'stop' });
+  assert.deepEqual(parseWebviewMessage({ command: 'applyChange', id: 'abcs1-2' }), { command: 'applyChange', id: 'abcs1-2' });
+  assert.deepEqual(parseWebviewMessage({ command: 'rejectAll', setId: 'abcs1' }), { command: 'rejectAll', setId: 'abcs1' });
   assert.deepEqual(parseWebviewMessage({ command: 'copy', index: 2 }), { command: 'copy', index: 2 });
   assert.deepEqual(parseWebviewMessage({ command: 'runQuery', data: { prompt: 'only a prompt' } })?.command, 'runQuery');
+  assert.deepEqual(parseWebviewMessage({ command: 'selectModel' }), { command: 'selectModel' });
+  assert.deepEqual(parseWebviewMessage({ command: 'setModel', model: 'qwen2.5-coder:3b' }), {
+    command: 'setModel',
+    model: 'qwen2.5-coder:3b',
+  });
+  assert.deepEqual(parseWebviewMessage({ command: 'searchFiles', query: 'ext', requestId: 3 }), {
+    command: 'searchFiles',
+    query: 'ext',
+    requestId: 3,
+  });
 });
 
 test('unknown fields are dropped', () => {
@@ -38,6 +51,14 @@ const invalid: Array<[string, unknown]> = [
   ['negative index', { command: 'copy', index: -1 }],
   ['fractional index', { command: 'openFile', index: 1.5 }],
   ['string index', { command: 'openFile', index: '0' }],
+  ['change id with a path', { command: 'applyChange', id: '../../etc/passwd' }],
+  ['change id that is not a string', { command: 'reviewChange', id: 1 }],
+  ['set id with spaces', { command: 'applyAll', setId: 'a b' }],
+  ['search query too long', { command: 'searchFiles', query: 'x'.repeat(LIMITS.searchChars + 1), requestId: 1 }],
+  ['search without a request id', { command: 'searchFiles', query: 'x' }],
+  ['model to set that looks like an option', { command: 'setModel', model: '--help' }],
+  ['model to set missing', { command: 'setModel' }],
+  ['search query not a string', { command: 'searchFiles', query: 1, requestId: 1 }],
 ];
 
 for (const [name, message] of invalid) {

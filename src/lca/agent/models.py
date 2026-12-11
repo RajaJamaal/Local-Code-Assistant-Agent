@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 from collections.abc import AsyncIterator, Sequence
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -22,6 +23,8 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 #: Set to 1 to answer every task at once without a model, for example to
 #: work on the VS Code extension without Ollama.
 MOCK_ENV = "LCA_MOCK_MODEL"
+#: With ``LCA_MOCK_MODEL=1``, a JSON file of replies for the mock to play in order.
+SCRIPT_ENV = "LCA_MOCK_SCRIPT"
 
 
 def ollama_url(base_url: str | None = None) -> str:
@@ -40,7 +43,8 @@ def create_chat_model(
 ) -> BaseChatModel:
     """The chat model for ``model``, or the mock when ``LCA_MOCK_MODEL=1``."""
     if os.environ.get(MOCK_ENV) == "1":
-        return EchoChatModel()
+        script = os.environ.get(SCRIPT_ENV)
+        return ScriptedChatModel.from_file(Path(script)) if script else EchoChatModel()
     return ChatOllama(
         model=model,
         temperature=temperature,
@@ -128,8 +132,7 @@ class EchoChatModel(BaseChatModel):
             await asyncio.sleep(0.005)
             yield ChatGenerationChunk(message=AIMessageChunk(content=content[start : start + 24]))
 
-    @staticmethod
-    def _reply(messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
+    def _reply(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
         task = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
         answer = f"[mock] {task}"
         if "format" in kwargs:
@@ -138,3 +141,30 @@ class EchoChatModel(BaseChatModel):
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> EchoChatModel:
         return self
+
+
+class ScriptedChatModel(EchoChatModel):
+    """Plays a fixed list of replies, then echoes like :class:`EchoChatModel`.
+
+    For end-to-end tests of the server and the extension without Ollama: a
+    reply can be an action, such as a ``write_file``, so a test sees the
+    whole flow. Each agent builds its own model, so every chat starts the
+    script from the beginning.
+    """
+
+    replies: list[str]
+    position: int = 0
+
+    @classmethod
+    def from_file(cls, path: Path) -> ScriptedChatModel:
+        """Replies from a JSON list: a string is sent as it is, anything else as JSON."""
+        items = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(items, list):
+            raise ValueError(f"{path}: expected a JSON list of replies")
+        return cls(replies=[i if isinstance(i, str) else json.dumps(i) for i in items])
+
+    def _reply(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
+        if self.position < len(self.replies):
+            self.position += 1
+            return self.replies[self.position - 1]
+        return super()._reply(messages, kwargs)

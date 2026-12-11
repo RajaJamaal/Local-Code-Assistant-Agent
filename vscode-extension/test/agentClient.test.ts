@@ -26,6 +26,7 @@ function chatResult(overrides: Partial<ChatResult> = {}): ChatResult {
     steps: 1,
     toolErrors: 0,
     filesWritten: [],
+    changes: [],
     usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 },
     elapsedSeconds: 1.5,
     ...overrides,

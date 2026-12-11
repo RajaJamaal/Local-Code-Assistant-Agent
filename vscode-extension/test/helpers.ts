@@ -9,7 +9,6 @@ export function formState(overrides: Partial<FormState> = {}): FormState {
     strategy: 'constrained',
     model: 'phi4-mini:3.8b',
     temperature: 0.1,
-    showHistory: true,
     tipsVisible: true,
     ...overrides,
   };

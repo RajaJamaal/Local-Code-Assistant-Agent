@@ -2,7 +2,7 @@
 
 A coding agent that runs on your laptop: a small Ollama model (`phi4-mini:3.8b` by default) drives a LangGraph loop that reads and changes files in one project folder, from the command line or a VS Code sidebar. Nothing leaves your machine.
 
-> **Status:** early and under active rework. The agent creates and edits files with phi4-mini on a laptop CPU, typically in 20 to 40 seconds per task. In VS Code the answer streams into the sidebar, and Stop ends a request at once. File writes are not reviewed yet: Phase 5 adds a diff and an Apply button. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
+> **Status:** early and under active rework. The agent creates and edits files with phi4-mini on a laptop CPU, typically in 20 to 40 seconds per task. In VS Code the answer streams into the sidebar, Stop ends a request at once, and nothing is written until you review the change in a diff and choose Apply. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
 
 ## Project Layout
 
@@ -67,9 +67,22 @@ npm run compile
 npm run package:vsix   # optional: build a .vsix for a local install
 ```
 
-Open the repository root in VS Code and press `F5`. That compiles the extension and opens `examples/sample-workspace` in an Extension Development Host, using this repository's `.venv` Python (see [its README](examples/sample-workspace/README.md)). Run `make setup` first. Then run **Local Code Assistant: Run Query** from the command palette, or use the sidebar. The extension sends your prompt with any `@` files and the current selection, not your open editors. The sidebar shows each step and the answer as it is written, with a Stop button. Its settings cover the Python path, the model, the tool-calling strategy, the working directory and whether the agent may ask to run commands.
+Open the repository root in VS Code and press `F5`. That compiles the extension and opens `examples/sample-workspace` in an Extension Development Host, using this repository's `.venv` Python (see [its README](examples/sample-workspace/README.md)). Run `make setup` first. Then run **Local Code Assistant: Run Query** from the command palette, or use the sidebar. The extension sends your prompt with any `@` files and the current selection, not your open editors. The sidebar shows:
 
-See [docs/vscode.md](docs/vscode.md) for the commands, what is sent to the agent, the settings and troubleshooting.
+- each step, and the answer as it is written, with a Stop button
+- answers rendered as Markdown, with Copy buttons on code
+- fuzzy `@` search across the workspace
+
+The agent's file changes open in a diff with Apply and Reject, and Ctrl+Z undoes an applied change. A status bar item shows whether Ollama runs and the model is installed. Click it to choose among the installed models. The settings cover:
+
+- the Python path
+- the model
+- the Ollama URL
+- the tool-calling strategy
+- the working directory
+- whether the agent may ask to run commands
+
+See [docs/vscode.md](docs/vscode.md) for the commands, change review, the status bar, what is sent to the agent, the settings, the tests and troubleshooting.
 
 ## Frontend (VS Code Extension) – Contributor Notes
 
@@ -80,15 +93,20 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 - Install deps: `npm ci` (or `make setup` for everything)
 - Lint: `npm run lint`
 - Type-check/build: `npm run compile`
+- Unit tests: `npm test`; in a real VS Code: `npm run test:integration`
 - Package: `npm run package:vsix`
 - Run in dev: open the repository root in VS Code → press `F5` → the Extension Development Host opens `examples/sample-workspace` → command palette: “Local Code Assistant: Run Query”.
 
 ### Key Files
 - `src/extension.ts`
   - Registers the webview view (`localCodeAssistant.history`), manages form state, persists history to `globalState`, runs requests through the agent client with a cancellable notification, and asks for approval before a command runs.
-  - Suggestions (`@file`) are gathered via `vscode.workspace.findFiles` (limited to 30) and sent to the webview on `hydrate`.
+- `src/review.ts`: proposed changes in the diff editor, Apply through `WorkspaceEdit`, Reject, conflict checks.
+- `src/workspaceFiles.ts`: the `@` file index, kept current by a file system watcher.
+- `src/ollamaStatus.ts`: the status bar item.
 - `src/lib/`
-  - Logic without VS Code, covered by `npm test`: the agent client (`agentClient.ts`: one process, request ids, cancel, restart with backoff), the protocol's types (`protocol.ts`, checked against `protocol/examples.json`), the context sent (`context.ts`), step lines (`events.ts`), command quoting for the approval dialog (`quote.ts`), message validation, path confinement and the sidebar's HTML.
+  - Logic without VS Code, covered by `npm test`: the agent client (`agentClient.ts`: one process, request ids, cancel, restart with backoff), the protocol's types (`protocol.ts`, checked against `protocol/examples.json`), the context sent (`context.ts`), step lines (`events.ts`), command quoting for the approval dialog (`quote.ts`), message validation, path confinement, proposed changes (`changes.ts`), fuzzy matching (`fuzzy.ts`, `pathIndex.ts`), Ollama's status (`ollama.ts`), Markdown (`markdown.ts`) and the sidebar's HTML.
+- `integration/`
+  - Tests that run inside VS Code with `@vscode/test-electron`.
 - `media/webview.js`, `media/webview.css`
   - The sidebar's script and styles.
 - `media/icon.svg`
@@ -96,22 +114,17 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 - `dist/extension.js`
   - Built output (do not edit directly; edit `src/extension.ts` and recompile).
 
-### Webview Behaviour (current)
-- Form state is persisted via `vscode.setState` and hydrated from the extension on load.
-- “New Chat” clears inputs but keeps past responses visible (for now). History is always shown.
-- @-context suggestions appear when typing `@...` in the context box (ensure hydrate/suggestions log shows a non-zero count).
+### Webview Behaviour
+- Form state is kept by `vscode.setState` while the sidebar is hidden, and hydrated from the extension when it opens.
+- The extension sends rendered entries (`addEntry`, `replaceEntry`, `setEntries`) and status lines; the webview never re-renders the whole page.
+- Typing `@` in the Context field posts `searchFiles`; the extension answers with `fileMatches`, and only the latest answer is shown.
 - While a request runs, a live section shows the prompt, a line per step and the streamed answer, with a Stop button; Run is disabled until it ends.
 - Failures (Ollama not running, a missing model, the agent exiting) appear as an error with what to do about it, not as a response.
 
 ### Common Debug Tips
-- Output channel: “Local Code Assistant” shows the agent's log (stderr), each step, approvals, and when the agent process exits or restarts.
-- Developer Tools console: look for `[local-code-assistant/webview]` logs; if suggestions don’t show, check the hydrate log and the `findFiles` limit.
-- If the UI “resets” when switching tabs, confirm `hydrate` is firing and `vscode.setState` is being applied in the webview.
-
-### UX Ideas to Consider
-- Optional “Show history” toggle (hide history by default on first load).
-- Validate context entries (drop stray `@` tokens, surface missing files).
-- Make context suggestions scrollable and compact when many files are present.
+- Output channel: “Local Code Assistant” shows the agent's log (stderr), each step, approvals, applied changes, and when the agent process exits or restarts.
+- Developer Tools (Help → Toggle Developer Tools) shows the webview's console.
+- To work without Ollama, set `LCA_MOCK_MODEL=1`; add `LCA_MOCK_SCRIPT=<file.json>` to make the mock play a list of replies, such as proposed changes.
 
 ## Tests and Checks
 
@@ -120,7 +133,7 @@ make check   # ruff, ESLint, mypy, tsc and pytest with coverage: what CI runs
 make test    # pytest only
 ```
 
-No test needs Ollama: a fake chat model stands in for it, and every test runs in a temporary folder. Each audit finding with a test is listed in [tests/README.md](tests/README.md); known bugs not fixed yet would be strict `xfail` tests.
+No test needs Ollama: a fake chat model stands in for it, and every test runs in a temporary folder. `make test-integration` runs the extension's tests inside a real VS Code, which it downloads once. Each audit finding with a test is listed in [tests/README.md](tests/README.md); known bugs not fixed yet would be strict `xfail` tests.
 
 To run the checks before every commit, install the hooks once with `uv run pre-commit install`.
 
@@ -135,8 +148,14 @@ make format            # apply ruff fixes and formatting
 make audit             # known vulnerabilities in locked dependencies
 make build-extension   # build the VS Code extension
 make package-extension # build and package the extension into a .vsix
+make test-integration  # the extension's tests inside VS Code
 ```
 
 ## Continuous Integration
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `main`, in three jobs: Python (ruff, mypy, pytest with a coverage summary), the extension (ESLint and the build on Node 22), and a dependency audit (pip-audit and npm audit). CI has no Ollama, so it never calls a model. Dependabot proposes weekly dependency updates.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `main`. The jobs are:
+
+- Python: ruff, mypy, and pytest with a coverage summary.
+- The extension: ESLint, the build and the unit tests on Node 22.
+- The extension inside VS Code 1.85.0 and the current stable release, under `xvfb-run`.
+- A dependency audit: pip-audit and npm audit. CI has no Ollama, so it never calls a model. Dependabot proposes weekly dependency updates.
