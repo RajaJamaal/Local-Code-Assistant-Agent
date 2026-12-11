@@ -26,6 +26,7 @@ from langchain_core.tools import BaseTool
 from langgraph.graph import END, StateGraph
 from pydantic import ValidationError
 
+from lca.agent.budget import TokenBudget, estimate_tokens
 from lca.agent.models import DEFAULT_MODEL, create_chat_model, describe_model_error
 from lca.agent.prompt import system_message, task_message
 from lca.agent.strategies import (
@@ -40,7 +41,9 @@ from lca.tools.files import make_file_tools
 
 log = logging.getLogger(__name__)
 
-EventKind = Literal["model_step", "tool_call", "tool_result", "invalid_reply", "answer", "failure"]
+EventKind = Literal[
+    "context_cut", "model_step", "tool_call", "tool_result", "invalid_reply", "answer", "failure"
+]
 
 
 @dataclass(frozen=True)
@@ -55,10 +58,8 @@ class AgentConfig:
     max_steps: int = 8
     #: Failed actions tolerated per task; one more ends the task.
     max_tool_errors: int = 3
-    #: The model's context window in tokens, prompt and reply together.
-    context_window: int = 4096
-    #: The longest reply, in tokens; a file the model writes must fit in it.
-    max_output_tokens: int = 1024
+    #: Token limits for the prompt, the context, tool results and the reply.
+    budget: TokenBudget = TokenBudget()
     #: The Ollama server; by default ``OLLAMA_HOST`` or http://127.0.0.1:11434.
     base_url: str | None = None
 
@@ -162,8 +163,8 @@ class Agent:
         self.model = model or create_chat_model(
             self.config.model,
             temperature=self.config.temperature,
-            context_window=self.config.context_window,
-            max_output_tokens=self.config.max_output_tokens,
+            context_window=self.config.budget.context_window,
+            max_output_tokens=self.config.budget.max_output_tokens,
             base_url=self.config.base_url,
         )
         self.system = system_message(self.tools, self.strategy)
@@ -177,8 +178,17 @@ class Agent:
         """Carry out ``task`` and report the outcome; never raises for model errors."""
         run = _Run(on_event)
         started = time.monotonic()
+        budget = self.config.budget
+        fitted = budget.fit_context(context)
+        if context and fitted != context:
+            run.emit(
+                "context_cut",
+                0,
+                tokens=estimate_tokens(context),
+                limit=budget.max_context_tokens,
+            )
         initial: State = {
-            "messages": [self.system, task_message(task, context)],
+            "messages": [self.system, task_message(task, fitted)],
             "steps": 0,
             "tool_errors": 0,
             "outcome": None,
@@ -230,7 +240,7 @@ class Agent:
                 return {"outcome": "step_limit"}
             step = state["steps"] + 1
             started = time.monotonic()
-            reply = bound.invoke(strategy.render(state["messages"]))
+            reply = bound.invoke(strategy.render(config.budget.trim(state["messages"])))
             if not isinstance(reply, AIMessage):
                 reply = AIMessage(content=reply.content)
             usage = reply.usage_metadata
@@ -290,7 +300,13 @@ class Agent:
                     errors += 1
                     run.last_error = output
                 run.emit("tool_result", step, name=req.name, ok=ok, output=output[:500])
-                results.append(ToolMessage(content=output, name=req.name, tool_call_id=req.id))
+                results.append(
+                    ToolMessage(
+                        content=config.budget.fit_observation(output),
+                        name=req.name,
+                        tool_call_id=req.id,
+                    )
+                )
             return {"messages": results, "tool_errors": errors, "outcome": over_budget(errors)}
 
         def after_model(state: State) -> str:

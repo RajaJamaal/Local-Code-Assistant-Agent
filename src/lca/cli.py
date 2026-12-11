@@ -12,6 +12,7 @@ import json
 import logging
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
@@ -43,6 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=defaults.max_steps,
         help="Model steps per task before it stops (%(default)s)",
+    )
+    common.add_argument(
+        "--context-tokens",
+        type=int,
+        default=defaults.budget.max_context_tokens,
+        help="Most tokens of context sent with a task; the rest is cut (%(default)s)",
     )
     common.add_argument(
         "--workspace",
@@ -83,7 +90,13 @@ def _progress(stream: TextIO) -> Callable[[AgentEvent], None]:
 
     def show(event: AgentEvent) -> None:
         data = event.data
-        if event.kind == "model_step":
+        if event.kind == "context_cut":
+            print(
+                f"[context] about {data['tokens']} tokens, cut to {data['limit']}"
+                " (--context-tokens)",
+                file=stream,
+            )
+        elif event.kind == "model_step":
             tokens = data.get("input_tokens")
             detail = f", {tokens} prompt tokens" if tokens is not None else ""
             print(f"[step {event.step}] model replied in {data['seconds']} s{detail}", file=stream)
@@ -118,6 +131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``lca`` command and return its exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    defaults = AgentConfig()
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
@@ -132,6 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         strategy=args.strategy,
         temperature=args.temperature,
         max_steps=args.max_steps,
+        budget=replace(defaults.budget, max_context_tokens=args.context_tokens),
         base_url=args.ollama_url,
     )
     agent = Agent(workspace, config)
