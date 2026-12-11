@@ -4,11 +4,14 @@
  * `@vscode/test-electron` downloads VS Code into `.vscode-test/` once, then
  * starts it with this extension and a fresh temporary workspace. The agent
  * is the real `python -m lca serve --stdio`, with `LCA_MOCK_MODEL=1` and a
- * script of replies, so no Ollama is needed. On Linux without a display,
- * run it under `xvfb-run -a`.
+ * script of replies, so no Ollama is needed: the status bar and the model
+ * picker talk to a stub Ollama API on a free local port. On Linux without a
+ * display, run it under `xvfb-run -a`.
  */
 
 import * as fs from 'fs';
+import * as http from 'http';
+import { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { runTests } from '@vscode/test-electron';
@@ -21,6 +24,27 @@ const SCRIPT = [
   { action: 'final_answer', answer: 'Changed a.py and created pkg/new.py.' },
 ];
 
+/** What the stub Ollama answers, by path. */
+const OLLAMA_REPLIES: Record<string, unknown> = {
+  '/api/version': { version: '0.0.0-stub' },
+  '/api/tags': {
+    models: [
+      { name: 'phi4-mini:3.8b', size: 2_491_876_774, details: { parameter_size: '3.8B', quantization_level: 'Q4_K_M' } },
+      { name: 'qwen2.5-coder:3b', size: 1_929_912_432, details: { parameter_size: '3.1B', quantization_level: 'Q4_K_M' } },
+    ],
+  },
+  '/api/ps': { models: [{ name: 'phi4-mini:3.8b' }] },
+};
+
+function startStubOllama(): Promise<http.Server> {
+  const server = http.createServer((request, response) => {
+    const reply = OLLAMA_REPLIES[request.url ?? ''];
+    response.writeHead(reply ? 200 : 404, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify(reply ?? { error: 'not found' }));
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
 async function main(): Promise<void> {
   const extensionDevelopmentPath = path.resolve(__dirname, '..', '..');
   const repository = path.resolve(extensionDevelopmentPath, '..');
@@ -32,6 +56,9 @@ async function main(): Promise<void> {
   const python =
     process.env.LOCAL_CODE_ASSISTANT_PYTHON ??
     path.join(repository, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+
+  const ollama = await startStubOllama();
+  const { port } = ollama.address() as AddressInfo;
 
   try {
     await runTests({
@@ -50,9 +77,11 @@ async function main(): Promise<void> {
         LCA_MOCK_MODEL: '1',
         LCA_MOCK_SCRIPT: script,
         LOCAL_CODE_ASSISTANT_PYTHON: python,
+        OLLAMA_HOST: `127.0.0.1:${port}`,
       },
     });
   } finally {
+    ollama.close();
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 }

@@ -93,6 +93,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* @ suggestions */
 
 .dropdown { position: relative; }
+.model-field { display: flex; gap: 0.3rem; }
+.model-field input { flex: 1; min-width: 0; }
 .dropdown-list {
   position: absolute;
   top: 100%;

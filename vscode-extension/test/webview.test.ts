@@ -217,3 +217,24 @@ test('Clear history and the Copy buttons post their messages', () => {
   (doc.querySelector('.entry .copy') as HTMLButtonElement).click();
   assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'clearHistory' }, { command: 'copy', index: 0 }]));
 });
+
+test('the model field offers installed models and keeps the extension in step', () => {
+  const { dom, doc, posted } = loadSidebar();
+  const send = (data: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data }));
+  send({ command: 'models', names: ['phi4-mini:3.8b', XSS_NAME, 42] });
+  const options = [...doc.querySelectorAll('#model-options option')].map((o) => (o as HTMLOptionElement).value);
+  assert.deepEqual(options, ['phi4-mini:3.8b', XSS_NAME], 'names become option values, never HTML');
+  assert.equal(doc.querySelectorAll('#model-options img').length, 0);
+
+  const model = doc.getElementById('model') as HTMLInputElement;
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
+  prompt.value = 'half-typed question';
+  send({ command: 'model', model: 'qwen2.5-coder:3b' });
+  assert.equal(model.value, 'qwen2.5-coder:3b');
+  assert.equal(prompt.value, 'half-typed question', 'a model chosen in the picker leaves the prompt alone');
+
+  model.value = 'llama3.2';
+  model.dispatchEvent(new dom.window.Event('change'));
+  doc.getElementById('choose-model')?.dispatchEvent(new dom.window.MouseEvent('click'));
+  assert.deepEqual(JSON.parse(JSON.stringify(posted.slice(-2))), [{ command: 'setModel', model: 'llama3.2' }, { command: 'selectModel' }]);
+});

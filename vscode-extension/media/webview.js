@@ -27,6 +27,8 @@
   const liveTextEl = byId('live-text');
   const stopBtn = byId('stop');
   const runBtn = byId('run');
+  const chooseModelBtn = byId('choose-model');
+  const modelOptions = byId('model-options');
 
   // Form state, kept by VS Code while the sidebar is hidden.
 
@@ -72,6 +74,31 @@
     if (el) el.addEventListener('input', saveStateFromForm);
   });
   if (strategyEl) strategyEl.addEventListener('change', saveStateFromForm);
+
+  // The model: typed, picked from the installed ones, or chosen in VS Code's
+  // picker. The extension keeps the status bar in step.
+  if (modelEl) {
+    modelEl.addEventListener('change', function () {
+      const model = modelEl.value.trim();
+      if (model) vscode.postMessage({ command: 'setModel', model: model });
+    });
+  }
+  if (chooseModelBtn) {
+    chooseModelBtn.addEventListener('click', function () {
+      vscode.postMessage({ command: 'selectModel' });
+    });
+  }
+
+  function showModels(names) {
+    if (!modelOptions) return;
+    modelOptions.replaceChildren();
+    names.forEach(function (name) {
+      if (typeof name !== 'string') return;
+      const option = document.createElement('option');
+      option.value = name;
+      modelOptions.appendChild(option);
+    });
+  }
 
   if (tipsDismiss) {
     tipsDismiss.addEventListener('click', function () {
@@ -373,6 +400,15 @@
           state = { ...state, ...message.formState };
           vscode.setState(state);
           applyStateToForm();
+        }
+        return;
+      case 'models':
+        if (Array.isArray(message.names)) showModels(message.names);
+        return;
+      case 'model':
+        if (typeof message.model === 'string' && modelEl) {
+          modelEl.value = message.model;
+          saveStateFromForm();
         }
         return;
       case 'fileMatches':

@@ -48,6 +48,11 @@
         "category": "Local Code Assistant"
       },
       {
+        "command": "localCodeAssistant.selectModel",
+        "title": "Choose Model",
+        "category": "Local Code Assistant"
+      },
+      {
         "command": "localCodeAssistant.applyChange",
         "title": "Apply Proposed Change",
         "category": "Local Code Assistant",
@@ -119,6 +124,12 @@
           "type": "string",
           "default": "phi4-mini:3.8b",
           "description": "The Ollama model the agent uses, unless the sidebar chooses another."
+        },
+        "localCodeAssistant.ollamaUrl": {
+          "type": "string",
+          "default": "",
+          "description": "The Ollama server, such as http://127.0.0.1:11434. Empty uses OLLAMA_HOST, then http://127.0.0.1:11434. Machine scope: a workspace cannot set it.",
+          "scope": "machine"
         },
         "localCodeAssistant.allowCommands": {
           "type": "boolean",

@@ -7,11 +7,13 @@ import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
 import { createNonce, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
+import { modelPicks, resolveOllamaUrl } from './lib/ollama';
 import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, Strategy } from './lib/protocol';
 import { formatCommand } from './lib/quote';
 import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
+import { OllamaStatusBar } from './ollamaStatus';
 import { ChangeReview } from './review';
 import { WorkspaceFiles } from './workspaceFiles';
 
@@ -50,6 +52,8 @@ let changeReview: ChangeReview | undefined;
 let agent: AgentClient | undefined;
 /** Stops the request in progress, from the notification's Cancel or the sidebar's Stop. */
 let activeRequest: AbortController | undefined;
+/** Ollama and the model, in the status bar. */
+let ollamaStatus: OllamaStatusBar | undefined;
 
 function getConfig() {
   const config = vscode.workspace.getConfiguration('localCodeAssistant');
@@ -59,8 +63,53 @@ function getConfig() {
     strategy: config.get<string>('toolCalling', 'constrained'),
     model: config.get<string>('model', 'phi4-mini:3.8b'),
     workingDirectory: config.get<string>('workingDirectory', ''),
-    allowCommands: config.get<boolean>('allowCommands', false)
+    allowCommands: config.get<boolean>('allowCommands', false),
+    /** The setting as written; empty means OLLAMA_HOST or the default, as for the agent. */
+    ollamaUrlSetting: config.get<string>('ollamaUrl', '').trim()
   };
+}
+
+/** The Ollama server, or undefined if the setting is not an http or https URL. */
+function ollamaUrl(): string | undefined {
+  return resolveOllamaUrl(getConfig().ollamaUrlSetting, process.env.OLLAMA_HOST);
+}
+
+/** The model the next request uses: the sidebar's choice, else the setting. */
+function currentModel(): string {
+  return formState.model || getConfig().model;
+}
+
+/** Shows the installed models and lets the user choose the one to use. */
+async function selectModel(): Promise<void> {
+  if (!ollamaStatus) return;
+  const status = await ollamaStatus.refresh();
+  if (status.state === 'offline') {
+    const choice = await vscode.window.showErrorMessage(
+      `Cannot reach Ollama at ${status.url} (${status.error}). Start it, then try again.`,
+      'Try Again'
+    );
+    if (choice === 'Try Again') await selectModel();
+    return;
+  }
+  if (!status.models.length) {
+    vscode.window.showInformationMessage('Ollama has no models installed. Install one with `ollama pull <model>`, then try again.');
+    return;
+  }
+  const current = currentModel();
+  const pick = await vscode.window.showQuickPick(modelPicks(status.models, status.loaded, current), {
+    title: 'Model for the Local Code Assistant',
+    placeHolder: `In use: ${current}`,
+    matchOnDescription: true
+  });
+  if (pick) setModel(pick.name, true);
+}
+
+/** Uses `model` for the next requests; `fromPicker` also updates the sidebar's field. */
+function setModel(model: string, fromPicker: boolean): void {
+  formState.model = model;
+  persistState();
+  ollamaStatus?.render();
+  if (fromPicker) chatViewProvider?.showModel(model);
 }
 
 function persistState() {
@@ -169,7 +218,8 @@ function getAgent(output: vscode.OutputChannel, cwd: string): AgentClient {
         model: config.model,
         strategy: asStrategy(config.strategy),
         allowCommands: config.allowCommands,
-        reviewChanges: true
+        reviewChanges: true,
+        ollamaUrl: config.ollamaUrlSetting ? ollamaUrl() : undefined
       },
       spawn: (command, args, options) => cp.spawn(command, args, { cwd: options.cwd, stdio: 'pipe' }),
       approve: approveCommand,
@@ -304,6 +354,7 @@ async function runWithProgress(
   }
   const controller = new AbortController();
   activeRequest = controller;
+  ollamaStatus?.setBusy(true);
   chatViewProvider?.startLive(query);
   chatViewProvider?.setStatus('Running...');
   try {
@@ -346,6 +397,7 @@ async function runWithProgress(
     return undefined;
   } finally {
     activeRequest = undefined;
+    ollamaStatus?.setBusy(false);
   }
 }
 
@@ -378,6 +430,7 @@ export function activate(context: vscode.ExtensionContext) {
       tipsVisible: data.tipsVisible ?? formState.tipsVisible
     };
     persistState();
+    ollamaStatus?.render();
     await runWithProgress('Local Code Assistant', prompt, outputChannel, {
       strategy: data.strategy,
       model: data.model,
@@ -396,7 +449,13 @@ export function activate(context: vscode.ExtensionContext) {
 
   const workspaceFiles = new WorkspaceFiles();
   chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, prepareAgent, workspaceFiles);
+  ollamaStatus = new OllamaStatusBar(currentModel, ollamaUrl);
+  ollamaStatus.onDidChange((status) => {
+    chatViewProvider?.setModels(status.state === 'online' ? status.models.map((m) => m.name) : []);
+  });
   context.subscriptions.push(
+    ollamaStatus,
+    vscode.commands.registerCommand('localCodeAssistant.selectModel', selectModel),
     workspaceFiles,
     vscode.window.registerWebviewViewProvider('localCodeAssistant.history', chatViewProvider)
   );
@@ -434,10 +493,15 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   // The agent process holds the folder and these settings: start a new one when they change.
-  const restartingSettings = ['pythonPath', 'workingDirectory', 'allowCommands'].map((key) => `localCodeAssistant.${key}`);
+  const restartingSettings = ['pythonPath', 'workingDirectory', 'allowCommands', 'ollamaUrl'].map(
+    (key) => `localCodeAssistant.${key}`
+  );
   const configWatcher = vscode.workspace.onDidChangeConfiguration((event) => {
     if (restartingSettings.some((key) => event.affectsConfiguration(key))) {
       void resetAgent(outputChannel, 'the settings changed');
+    }
+    if (event.affectsConfiguration('localCodeAssistant.ollamaUrl') || event.affectsConfiguration('localCodeAssistant.model')) {
+      void ollamaStatus?.refresh();
     }
   });
   const folderWatcher = vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -472,6 +536,7 @@ export async function deactivate(): Promise<void> {
 class ChatViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private currentStatus = statusMessage;
+  private models: string[] = [];
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly submitHandler: (data: FormMessage) => void,
@@ -502,6 +567,12 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           return;
         case 'stop':
           activeRequest?.abort();
+          return;
+        case 'selectModel':
+          await selectModel();
+          return;
+        case 'setModel':
+          setModel(message.model, false);
           return;
         case 'searchFiles': {
           const matches = await this.files.search(message.query);
@@ -606,6 +677,18 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
 
   private postState() {
     this.post({ command: 'hydrate', formState, status: this.currentStatus });
+    this.post({ command: 'models', names: this.models });
+  }
+
+  /** Fills the sidebar's list of installed models. */
+  setModels(names: string[]) {
+    this.models = names;
+    this.post({ command: 'models', names });
+  }
+
+  /** Puts a model chosen elsewhere into the sidebar's field, leaving the rest of the form alone. */
+  showModel(model: string) {
+    this.post({ command: 'model', model });
   }
   setStatus(status: string) {
     this.currentStatus = status;

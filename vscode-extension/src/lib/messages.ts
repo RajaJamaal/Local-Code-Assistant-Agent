@@ -17,7 +17,9 @@ export type WebviewMessage =
   | { command: 'applyAll' | 'rejectAll'; setId: string }
   | { command: 'copy'; index: number }
   | { command: 'openFile'; index: number }
-  | { command: 'searchFiles'; query: string; requestId: number };
+  | { command: 'searchFiles'; query: string; requestId: number }
+  | { command: 'selectModel' }
+  | { command: 'setModel'; model: string };
 
 export const LIMITS = {
   promptChars: 32_000,
@@ -95,6 +97,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return { command: 'clearHistory' };
     case 'stop':
       return { command: 'stop' };
+    case 'selectModel':
+      return { command: 'selectModel' };
+    case 'setModel':
+      return isModel(raw.model) ? { command: 'setModel', model: raw.model } : undefined;
     case 'reviewChange':
     case 'applyChange':
     case 'rejectChange':

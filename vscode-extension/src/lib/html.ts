@@ -191,7 +191,11 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
       <summary>Model and settings</summary>
       <div class="controls-row">
         <label>Model
-          <input id="model" value="${escapeHtml(model)}" />
+          <span class="model-field">
+            <input id="model" list="model-options" autocomplete="off" value="${escapeHtml(model)}" />
+            <button type="button" id="choose-model" class="secondary" title="Choose an installed model">Choose…</button>
+          </span>
+          <datalist id="model-options"></datalist>
         </label>
         <label>Tool calling
           <select id="strategy">${options(STRATEGIES, strategy)}</select>
