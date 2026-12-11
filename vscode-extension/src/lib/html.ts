@@ -153,8 +153,17 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
       </label>
       <span class="temperature-display" id="temperature-label">${temperature.toFixed(2)}</span>
     </div>
-    <button type="submit">Run</button>
+    <button type="submit" id="run">Run</button>
   </form>
+  <section id="live" class="live hidden" aria-live="polite">
+    <div class="live-header">
+      <strong>Working...</strong>
+      <button type="button" id="stop">Stop</button>
+    </div>
+    <div class="bubble user" id="live-prompt"></div>
+    <ul id="live-steps"></ul>
+    <div class="bubble assistant" id="live-text"></div>
+  </section>
   <section id="responses">
     ${entries || '<p>No responses yet. Submit a prompt to begin.</p>'}
   </section>

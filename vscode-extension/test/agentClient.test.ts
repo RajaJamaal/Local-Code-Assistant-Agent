@@ -160,6 +160,24 @@ test('one process serves every chat, started by the first one', async () => {
   assert.equal(new Set(ids).size, ids.length, 'request ids are unique');
 });
 
+test('prepare starts the process early, and the chat uses it', async () => {
+  const { client, spawned } = setup();
+  await client.prepare();
+  assert.equal(client.running, true);
+  assert.deepEqual(spawned[0].process.methods(), ['initialize']);
+  await client.chat({ prompt: 'x' });
+  assert.equal(spawned.length, 1);
+});
+
+test('prepare logs a failure instead of throwing it', async () => {
+  const broken = new FakeProcess(() => undefined);
+  const { client, logs } = setup({ processes: [broken] });
+  const preparing = client.prepare();
+  setImmediate(() => broken.emit('error', new Error('spawn python3 ENOENT')));
+  await preparing;
+  assert.ok(logs.some((l) => l.includes('Could not start') && l.includes('ENOENT')));
+});
+
 test('text and events reach the handlers of their own chat', async () => {
   const process = new FakeProcess((message, p) => {
     if (message.method !== 'chat') return defaultServer(message, p);

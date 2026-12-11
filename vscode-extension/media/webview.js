@@ -203,9 +203,50 @@
     });
   }
 
+  // The request in progress: its prompt, a line per step and the answer as it
+  // streams. Everything is set with textContent: the model's text is data (SEC-3).
+  const liveEl = document.getElementById('live');
+  const livePromptEl = document.getElementById('live-prompt');
+  const liveStepsEl = document.getElementById('live-steps');
+  const liveTextEl = document.getElementById('live-text');
+  const stopBtn = document.getElementById('stop');
+  const runBtn = document.getElementById('run');
+
+  function showLive(message) {
+    if (!liveEl) return;
+    if (message.state === 'start') {
+      if (livePromptEl) livePromptEl.textContent = typeof message.prompt === 'string' ? message.prompt : '';
+      if (liveStepsEl) liveStepsEl.replaceChildren();
+      if (liveTextEl) liveTextEl.textContent = '';
+      if (stopBtn) stopBtn.disabled = false;
+      if (runBtn) runBtn.disabled = true;
+      liveEl.classList.remove('hidden');
+    } else if (message.state === 'text' && typeof message.delta === 'string') {
+      if (liveTextEl) liveTextEl.textContent += message.delta;
+    } else if (message.state === 'step' && typeof message.text === 'string') {
+      const item = document.createElement('li');
+      item.textContent = message.text;
+      if (liveStepsEl) liveStepsEl.appendChild(item);
+    } else if (message.state === 'end') {
+      liveEl.classList.add('hidden');
+      if (runBtn) runBtn.disabled = false;
+    }
+  }
+
+  if (stopBtn) {
+    stopBtn.addEventListener('click', function () {
+      stopBtn.disabled = true;
+      vscode.postMessage({ command: 'stop' });
+    });
+  }
+
   window.addEventListener('message', function (event) {
     const message = event.data;
     if (!message) return;
+    if (message.command === 'live') {
+      showLive(message);
+      return;
+    }
     if (message.command === 'hydrate' || message.command === 'suggestions') {
       if (message.status && statusLine) statusLine.textContent = message.status;
       if (message.formState) {

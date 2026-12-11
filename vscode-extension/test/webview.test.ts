@@ -72,3 +72,44 @@ test('submitting posts a runQuery message', () => {
   assert.equal(message.data.strategy, 'constrained');
   assert.equal('backend' in message.data || 'mode' in message.data, false);
 });
+
+// Phase 4: the request in progress streams into the sidebar, and Stop asks the extension to stop it.
+function live(dom: JSDOM, data: Record<string, unknown>) {
+  dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: { command: 'live', ...data } }));
+}
+
+test('the live view shows the prompt, each step and the streamed answer', () => {
+  const { dom, doc } = loadSidebar();
+  const section = doc.getElementById('live');
+  assert.ok(section?.classList.contains('hidden'), 'hidden until a request starts');
+  live(dom, { state: 'start', prompt: 'Summarise README.md' });
+  live(dom, { state: 'step', text: 'Step 1: read_file README.md' });
+  live(dom, { state: 'text', delta: 'The project ' });
+  live(dom, { state: 'text', delta: 'is a local agent.' });
+  assert.equal(section?.classList.contains('hidden'), false);
+  assert.equal(doc.getElementById('live-prompt')?.textContent, 'Summarise README.md');
+  assert.deepEqual([...doc.querySelectorAll('#live-steps li')].map((li) => li.textContent), ['Step 1: read_file README.md']);
+  assert.equal(doc.getElementById('live-text')?.textContent, 'The project is a local agent.');
+  assert.equal((doc.getElementById('run') as HTMLButtonElement).disabled, true, 'one request at a time');
+  live(dom, { state: 'end' });
+  assert.ok(section?.classList.contains('hidden'));
+  assert.equal((doc.getElementById('run') as HTMLButtonElement).disabled, false);
+});
+
+test('streamed text containing HTML stays text', () => {
+  const { dom, doc } = loadSidebar();
+  live(dom, { state: 'start', prompt: XSS_NAME });
+  live(dom, { state: 'step', text: XSS_NAME });
+  live(dom, { state: 'text', delta: XSS_NAME });
+  assert.equal(doc.querySelectorAll('#live img').length, 0);
+  assert.equal(doc.getElementById('live-text')?.textContent, XSS_NAME);
+});
+
+test('Stop posts a stop message once', () => {
+  const { dom, doc, posted } = loadSidebar();
+  live(dom, { state: 'start', prompt: 'x' });
+  const stop = doc.getElementById('stop') as HTMLButtonElement;
+  stop.click();
+  assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'stop' }]));
+  assert.equal(stop.disabled, true);
+});

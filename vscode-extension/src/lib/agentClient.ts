@@ -2,7 +2,8 @@
  * The extension's side of the agent protocol (ADR-0005, docs/protocol.md).
  *
  * One `AgentClient` per window owns at most one `lca serve --stdio` process.
- * The process starts with the first chat and stays for the next ones. If it
+ * The process starts with `prepare()` or the first chat, and stays for the
+ * next ones. If it
  * dies, the requests waiting on it fail with a reason, and the next chat
  * starts a new process after a delay that grows with each failure in a row:
  * 1 s, 2 s, 4 s and so on up to 30 s. A process that ran for a minute
@@ -280,6 +281,19 @@ export class AgentClient {
   /** Whether a server process is running now. */
   get running(): boolean {
     return this.current?.alive ?? false;
+  }
+
+  /**
+   * Starts the process now, so the model loads (the `warmUp` of `initialize`)
+   * while the user is still typing. Failures are logged, not thrown: the
+   * first chat reports them.
+   */
+  async prepare(): Promise<void> {
+    try {
+      await this.connect();
+    } catch (error) {
+      this.log(`[agent] Could not start: ${(error as Error).message}`);
+    }
   }
 
   /**
