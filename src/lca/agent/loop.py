@@ -9,10 +9,16 @@ than ``max_tool_errors`` actions have failed.
 Every outcome is reported as it is: a run that hits a limit, or whose model
 call fails, returns ``success=False`` with an error message (audit BUG-3).
 Progress is reported as ``AgentEvent`` objects while the run goes on.
+
+The loop is async. The model's reply is streamed, and the text of a final
+answer is passed to ``on_text`` as it arrives. Cancelling the task that
+awaits ``arun`` closes the connection to Ollama, which stops generating, and
+the run returns ``cancelled=True`` (audit PERF-2).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import operator
 import time
@@ -21,7 +27,14 @@ from dataclasses import asdict, dataclass, field
 from typing import Annotated, Any, Literal, TypedDict
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    HumanMessage,
+    ToolMessage,
+    message_chunk_to_message,
+)
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, StateGraph
 from pydantic import ValidationError
@@ -37,9 +50,13 @@ from lca.agent.strategies import (
     create_strategy,
 )
 from lca.sandbox import Workspace
+from lca.tools.commands import Approver, CommandRunner
 from lca.tools.files import FileToolState, make_file_tools
 
 log = logging.getLogger(__name__)
+
+#: The error of a run the user stopped.
+STOPPED = "Stopped by the user."
 
 EventKind = Literal[
     "context_cut", "model_step", "tool_call", "tool_result", "invalid_reply", "answer", "failure"
@@ -62,6 +79,9 @@ class AgentConfig:
     budget: TokenBudget = TokenBudget()
     #: The Ollama server; by default ``OLLAMA_HOST`` or http://127.0.0.1:11434.
     base_url: str | None = None
+    #: How long Ollama keeps the model loaded after a request. Loading it
+    #: takes seconds to minutes on a laptop; Ollama's own default is 5 minutes.
+    keep_alive: str = "30m"
 
 
 @dataclass(frozen=True)
@@ -80,6 +100,8 @@ class AgentResult:
     success: bool
     answer: str | None = None
     error: str | None = None
+    #: True when the run was stopped by the user; ``success`` is then False.
+    cancelled: bool = False
     steps: int = 0
     tool_errors: int = 0
     files_written: list[str] = field(default_factory=list)
@@ -95,6 +117,8 @@ class AgentResult:
             payload["response"] = self.answer
         else:
             payload["error"] = self.error
+        if self.cancelled:
+            payload["cancelled"] = True
         payload.update(
             steps=self.steps,
             tool_errors=self.tool_errors,
@@ -127,6 +151,7 @@ class _Run:
     """What one run records besides the graph's state."""
 
     on_event: Callable[[AgentEvent], None] | None
+    on_text: Callable[[str], None] | None = None
     events: list[AgentEvent] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
@@ -144,7 +169,9 @@ class Agent:
     """A coding agent confined to one workspace.
 
     ``model`` and ``tools`` default to Ollama and the file tools; tests pass
-    a fake model. One agent can run many tasks, one at a time.
+    a fake model. Given an ``approver``, the agent can also run commands with
+    ``run_command``, each one only if the approver allows it (ADR-0008). One
+    agent can run many tasks, one at a time.
     """
 
     def __init__(
@@ -154,11 +181,14 @@ class Agent:
         *,
         model: BaseChatModel | None = None,
         tools: Sequence[BaseTool] | None = None,
+        approver: Approver | None = None,
     ) -> None:
         self.workspace = workspace
         self.config = config or AgentConfig()
         self._files = FileToolState()
         self.tools = list(tools) if tools is not None else make_file_tools(workspace, self._files)
+        if approver is not None:
+            self.tools.append(CommandRunner(workspace, approve=approver).as_tool())
         self.strategy = create_strategy(self.config.strategy, self.tools)
         self.model = model or create_chat_model(
             self.config.model,
@@ -166,6 +196,7 @@ class Agent:
             context_window=self.config.budget.context_window,
             max_output_tokens=self.config.budget.max_output_tokens,
             base_url=self.config.base_url,
+            keep_alive=self.config.keep_alive,
         )
         self.system = system_message(self.tools, self.strategy)
 
@@ -174,9 +205,25 @@ class Agent:
         task: str,
         context: str | None = None,
         on_event: Callable[[AgentEvent], None] | None = None,
+        on_text: Callable[[str], None] | None = None,
     ) -> AgentResult:
-        """Carry out ``task`` and report the outcome; never raises for model errors."""
-        run = _Run(on_event)
+        """Carry out ``task``: ``arun`` for callers without an event loop."""
+        return asyncio.run(self.arun(task, context, on_event=on_event, on_text=on_text))
+
+    async def arun(
+        self,
+        task: str,
+        context: str | None = None,
+        *,
+        on_event: Callable[[AgentEvent], None] | None = None,
+        on_text: Callable[[str], None] | None = None,
+    ) -> AgentResult:
+        """Carry out ``task`` and report the outcome; never raises for model errors.
+
+        ``on_event`` receives progress events, ``on_text`` the final answer's
+        text as the model writes it. Cancel the awaiting task to stop the run.
+        """
+        run = _Run(on_event, on_text)
         started = time.monotonic()
         self._files.reset()
         budget = self.config.budget
@@ -197,7 +244,10 @@ class Agent:
         }
         graph = self._graph(run)
         try:
-            final = graph.invoke(initial, {"recursion_limit": 2 * self.config.max_steps + 4})
+            final = await graph.ainvoke(initial, {"recursion_limit": 2 * self.config.max_steps + 4})
+        except asyncio.CancelledError:
+            run.emit("failure", 0, error=STOPPED, cancelled=True)
+            return self._result(run, started, success=False, cancelled=True, error=STOPPED)
         except Exception as exc:
             log.debug("run failed", exc_info=True)
             error = describe_model_error(exc, self.config.model, self.config.base_url)
@@ -236,14 +286,14 @@ class Agent:
         def over_budget(errors: int) -> Outcome | None:
             return "error_budget" if errors > config.max_tool_errors else None
 
-        def model_step(state: State) -> dict[str, Any]:
+        async def model_step(state: State) -> dict[str, Any]:
             if state["steps"] >= config.max_steps:
                 return {"outcome": "step_limit"}
             step = state["steps"] + 1
             started = time.monotonic()
-            reply = bound.invoke(strategy.render(config.budget.trim(state["messages"])))
-            if not isinstance(reply, AIMessage):
-                reply = AIMessage(content=reply.content)
+            reply = await _stream_reply(
+                bound, strategy.render(config.budget.trim(state["messages"])), strategy, run
+            )
             usage = reply.usage_metadata
             input_tokens = usage["input_tokens"] if usage else None
             output_tokens = usage["output_tokens"] if usage else None
@@ -284,7 +334,7 @@ class Agent:
                 "messages": [AIMessage(content=reply.content, tool_calls=calls)],
             }
 
-        def tool_step(state: State) -> dict[str, Any]:
+        async def tool_step(state: State) -> dict[str, Any]:
             request = state["messages"][-1]
             assert isinstance(request, AIMessage)  # noqa: S101 - the graph routes only tool calls here
             step = state["steps"]
@@ -293,7 +343,8 @@ class Agent:
             for call in request.tool_calls:
                 req = ToolRequest(call["name"], call["args"], call["id"] or f"call_{step}")
                 run.emit("tool_call", step, name=req.name, args=req.args)
-                output = _execute(tools, req)
+                # In a thread: run_command can wait for the user's approval.
+                output = await asyncio.to_thread(_execute, tools, req)
                 ok = not output.startswith("Error")
                 if not ok:
                     errors += 1
@@ -326,6 +377,26 @@ class Agent:
         )
         graph.add_conditional_edges("tools", after_tools, {"model": "model", END: END})
         return graph.compile()
+
+
+async def _stream_reply(
+    model: Any, messages: list[BaseMessage], strategy: Any, run: _Run
+) -> AIMessage:
+    """The model's reply, streamed; a final answer's text goes to ``run.on_text`` as it comes."""
+    reply: AIMessageChunk | None = None
+    sent = 0
+    async for chunk in model.astream(messages):
+        reply = chunk if reply is None else reply + chunk
+        if run.on_text is None:
+            continue
+        text = strategy.answer_text(reply.text)
+        if text is not None and len(text) > sent:
+            run.on_text(text[sent:])
+            sent = len(text)
+    if reply is None:
+        return AIMessage(content="")
+    message = message_chunk_to_message(reply)
+    return message if isinstance(message, AIMessage) else AIMessage(content=message.content)
 
 
 def _execute(tools: dict[str, BaseTool], request: ToolRequest) -> str:

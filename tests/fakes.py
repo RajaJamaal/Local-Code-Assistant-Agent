@@ -1,13 +1,14 @@
 """Test doubles shared by the test suite."""
 
+import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
-from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from pydantic import Field
 
 
@@ -26,6 +27,8 @@ class FakeChatModel(BaseChatModel):
 
     # Any, not AIMessage | Exception: pydantic would try to coerce an exception into a message.
     responses: list[Any]
+    #: Seconds between streamed chunks, to test cancellation.
+    chunk_delay: float = 0.0
     calls: list[list[BaseMessage]] = Field(default_factory=list)
     bound_tools: list[Any] = Field(default_factory=list)
     init_kwargs: dict[str, Any] = Field(default_factory=dict)
@@ -42,6 +45,37 @@ class FakeChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=self._next(messages, kwargs))])
+
+    async def _astream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        """The scripted reply in chunks of 5 characters; a tool call comes whole."""
+        response = self._next(messages, kwargs)
+        if response.tool_calls:
+            chunk = AIMessageChunk(
+                content=response.text,
+                tool_call_chunks=[
+                    {"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": i}
+                    for i, c in enumerate(response.tool_calls)
+                ],
+                usage_metadata=response.usage_metadata,
+            )
+            yield ChatGenerationChunk(message=chunk)
+            return
+        text = response.text
+        pieces = [text[i : i + 5] for i in range(0, len(text), 5)] or [""]
+        for n, piece in enumerate(pieces):
+            await asyncio.sleep(self.chunk_delay)
+            last = n == len(pieces) - 1
+            usage = response.usage_metadata if last else None
+            yield ChatGenerationChunk(message=AIMessageChunk(content=piece, usage_metadata=usage))
+
+    def _next(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> AIMessage:
         self.calls.append(list(messages))
         self.call_kwargs.append(dict(kwargs))
         if not self.responses:
@@ -49,7 +83,7 @@ class FakeChatModel(BaseChatModel):
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
-        return ChatResult(generations=[ChatGeneration(message=response)])
+        return response
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "FakeChatModel":
         self.bound_tools.extend(tools)

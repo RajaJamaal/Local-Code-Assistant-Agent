@@ -17,12 +17,13 @@ from pathlib import Path
 from typing import TextIO
 
 from lca import __version__
-from lca.agent import STRATEGIES, Agent, AgentConfig, AgentEvent, AgentResult
+from lca.agent import STRATEGIES, Agent, AgentConfig, AgentEvent
 from lca.agent.models import DEFAULT_MODEL
 from lca.sandbox import SandboxError, Workspace
 
 EXIT_OK = 0
 EXIT_FAILED = 1
+EXIT_INTERRUPTED = 130
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -117,12 +118,29 @@ def _short(value: object, limit: int = 60) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _report(result: AgentResult, as_json: bool) -> int:
+def _run(agent: Agent, task: str, context: str | None, as_json: bool) -> int:
+    """Run one task; print the answer as it streams, or one JSON object at the end."""
+    streamed: list[str] = []
+
+    def show(delta: str) -> None:
+        streamed.append(delta)
+        print(delta, end="", flush=True)
+
+    try:
+        result = agent.run(
+            task, context, on_event=_progress(sys.stderr), on_text=None if as_json else show
+        )
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return EXIT_INTERRUPTED
     if as_json:
         print(json.dumps(result.to_json()))
     elif result.success:
-        print(result.answer)
+        # The answer was printed as it streamed; print it whole only if it was not.
+        print("" if "".join(streamed) == result.answer else result.answer)
     else:
+        if streamed:
+            print()
         print(f"Error: {result.error}", file=sys.stderr)
     return EXIT_OK if result.success else EXIT_FAILED
 
@@ -150,11 +168,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         base_url=args.ollama_url,
     )
     agent = Agent(workspace, config)
-    progress = _progress(sys.stderr)
 
     if args.command == "run":
         context = sys.stdin.read() if args.context_stdin else args.context
-        return _report(agent.run(args.task, context, on_event=progress), args.json)
+        return _run(agent, args.task, context, args.json)
 
     print(f"lca {__version__} in {workspace.root}. Each line is a new task; 'exit' quits.")
     status = EXIT_OK
@@ -167,4 +184,4 @@ def main(argv: Sequence[str] | None = None) -> int:
         if task.lower() in {"exit", "quit"}:
             return status
         if task:
-            status = _report(agent.run(task, on_event=progress), as_json=False)
+            status = _run(agent, task, None, as_json=False)

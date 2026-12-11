@@ -17,6 +17,7 @@ A strategy does three things:
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -82,6 +83,13 @@ class ToolCallingStrategy(Protocol):
 
     def parse(self, reply: AIMessage, step: int) -> Decision:
         """What the model asked for in ``reply``."""
+        ...
+
+    def answer_text(self, partial: str) -> str | None:
+        """The final answer's text so far, from a reply still being written.
+
+        None while the reply is not, or not yet known to be, a final answer.
+        """
         ...
 
 
@@ -192,6 +200,15 @@ class ConstrainedJson:
             return InvalidReply(f"Unknown action {action!r}. Choose one of: {choices}.")
         return [ToolRequest(name=action, args=data, id=f"call_{step}")]
 
+    def answer_text(self, partial: str) -> str | None:
+        """Decodes the ``answer`` string of a ``final_answer`` reply as it is written.
+
+        The schema puts ``action`` first, so a reply that is a final answer is
+        known as soon as ``"answer": "`` appears.
+        """
+        match = _FINAL_ANSWER_START.match(partial)
+        return _partial_json_string(partial[match.end() :]) if match else None
+
 
 @dataclass
 class NativeToolCalls:
@@ -224,6 +241,47 @@ class NativeToolCalls:
             error = reply.invalid_tool_calls[0].get("error") or "it could not be parsed"
             return InvalidReply(f"Your tool call was invalid: {error}.")
         return FinalAnswer(_text(reply))
+
+    def answer_text(self, partial: str) -> str | None:
+        """Plain text is the answer; a tool call carries none."""
+        return partial
+
+
+_FINAL_ANSWER_START = re.compile(
+    r'\s*\{\s*"action"\s*:\s*"' + FINAL_ANSWER + r'"\s*,\s*"answer"\s*:\s*"'
+)
+_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+
+def _partial_json_string(body: str) -> str:
+    """The text of a JSON string from just after its opening quote, complete or not.
+
+    Stops at the closing quote, or before an escape sequence that is not
+    complete yet.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(body):
+        char = body[i]
+        if char == '"':
+            break
+        if char != "\\":
+            out.append(char)
+            i += 1
+            continue
+        if i + 1 >= len(body):
+            break
+        code = body[i + 1]
+        if code == "u":
+            digits = body[i + 2 : i + 6]
+            if len(digits) < 4:
+                break
+            out.append(chr(int(digits, 16)))
+            i += 6
+            continue
+        out.append(_ESCAPES.get(code, code))
+        i += 2
+    return "".join(out)
 
 
 def create_strategy(name: StrategyName, tools: Sequence[BaseTool]) -> ToolCallingStrategy:

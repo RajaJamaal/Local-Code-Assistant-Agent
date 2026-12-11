@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 import httpx
 import ollama
-from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_ollama import ChatOllama
 
 DEFAULT_MODEL = "phi4-mini:3.8b"
@@ -35,6 +36,7 @@ def create_chat_model(
     context_window: int,
     max_output_tokens: int,
     base_url: str | None = None,
+    keep_alive: str | None = None,
 ) -> BaseChatModel:
     """The chat model for ``model``, or the mock when ``LCA_MOCK_MODEL=1``."""
     if os.environ.get(MOCK_ENV) == "1":
@@ -45,6 +47,7 @@ def create_chat_model(
         base_url=ollama_url(base_url),
         num_ctx=context_window,
         num_predict=max_output_tokens,
+        keep_alive=keep_alive,
     )
 
 
@@ -72,7 +75,8 @@ class EchoChatModel(BaseChatModel):
     """Answers every task at once by echoing it, without calling a model.
 
     It replies in the format the strategy asks for: JSON when a schema is
-    bound, plain text otherwise.
+    bound, plain text otherwise. Streamed, the reply comes in small chunks a
+    few milliseconds apart, so streaming can be seen without a model.
     """
 
     @property
@@ -86,14 +90,28 @@ class EchoChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        content = self._reply(messages, kwargs)
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
+
+    async def _astream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        content = self._reply(messages, kwargs)
+        for start in range(0, len(content), 24):
+            await asyncio.sleep(0.005)
+            yield ChatGenerationChunk(message=AIMessageChunk(content=content[start : start + 24]))
+
+    @staticmethod
+    def _reply(messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
         task = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
         answer = f"[mock] {task}"
-        content = (
-            json.dumps({"action": "final_answer", "answer": answer})
-            if "format" in kwargs
-            else answer
-        )
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
+        if "format" in kwargs:
+            return json.dumps({"action": "final_answer", "answer": answer})
+        return answer
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> EchoChatModel:
         return self
