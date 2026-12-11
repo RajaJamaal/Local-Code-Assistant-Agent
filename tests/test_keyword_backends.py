@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.agent.simple_agent_improved import run_improved_agent
+from lca.agent.simple_agent_improved import run_improved_agent
 
 
 @pytest.fixture

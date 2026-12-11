@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
 import os
-import sys
-from pathlib import Path
 
-# Ensure the project root (and src package) is importable
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-
-from src.agent.simple_agent_improved import run_improved_agent  # noqa: E402 (needs sys.path above)
+from lca.agent.simple_agent_improved import run_improved_agent
 
 print("🤖 AI Code Assistant - Interactive Mode")
 print("=" * 50)

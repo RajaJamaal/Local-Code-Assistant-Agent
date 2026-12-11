@@ -5,12 +5,6 @@ Main entry point for Local AI Code Assistant
 
 import argparse
 import sys
-from pathlib import Path
-
-# Add project root to path
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 
 def main():
@@ -22,7 +16,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        from src.agent.simple_agent_improved import run_improved_agent
+        from lca.agent.simple_agent_improved import run_improved_agent
 
         if args.interactive or not args.command:
             run_interactive_mode()
@@ -41,7 +35,7 @@ def main():
 
 def run_interactive_mode():
     """Run the assistant in interactive mode."""
-    from src.agent.simple_agent_improved import run_improved_agent
+    from lca.agent.simple_agent_improved import run_improved_agent
 
     print("🤖 Local AI Code Assistant - Interactive Mode")
     print("=" * 60)

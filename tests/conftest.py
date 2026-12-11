@@ -60,7 +60,7 @@ def fake_llm(monkeypatch: pytest.MonkeyPatch) -> Callable[..., FakeChatModel]:
             model.init_kwargs.update(kwargs)
             return model
 
-        monkeypatch.setattr("src.agent.graph.ChatOllama", factory)
+        monkeypatch.setattr("lca.agent.graph.ChatOllama", factory)
         return model
 
     return install

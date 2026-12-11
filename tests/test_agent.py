@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from langchain_core.messages import AIMessage, SystemMessage
 
-from src.agent.graph import CodeAssistantAgent
+from lca.agent.graph import CodeAssistantAgent
 from tests.fakes import tool_call
 
 
@@ -62,7 +62,7 @@ def test_the_model_is_told_about_its_tools(fake_llm, workspace):
 
 def test_manager_imports_and_reuses_its_agent(fake_llm, workspace):
     """BUG-2 regression: the LangGraph path imports psutil, which must be declared."""
-    from src.agent.manager import AgentManager
+    from lca.agent.manager import AgentManager
 
     fake_llm(AIMessage(content="one"), AIMessage(content="two"))
     manager = AgentManager()
@@ -75,7 +75,7 @@ def test_manager_imports_and_reuses_its_agent(fake_llm, workspace):
 @pytest.mark.finding("BUG-6")
 @pytest.mark.xfail(reason="BUG-6: agent.log is written into the workspace; fixed in Phase 3")
 def test_manager_does_not_write_a_log_file_into_the_workspace(workspace: Path):
-    from src.agent.manager import AgentManager
+    from lca.agent.manager import AgentManager
 
     logging.getLogger().handlers.clear()  # basicConfig only acts on a bare root logger
     AgentManager()

@@ -3,7 +3,7 @@ import logging
 
 import psutil
 
-from src.agent.graph import CodeAssistantAgent
+from lca.agent.graph import CodeAssistantAgent
 
 
 class AgentManager:

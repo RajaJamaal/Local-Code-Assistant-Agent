@@ -2,8 +2,8 @@ from langchain_ollama import ChatOllama
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from src.agent.state import AgentState, ToolExecutor
-from src.tools.file_tools import tools
+from lca.agent.state import AgentState, ToolExecutor
+from lca.tools.file_tools import tools
 
 
 class CodeAssistantAgent:

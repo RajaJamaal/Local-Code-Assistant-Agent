@@ -1,11 +1,11 @@
-"""File tools (src/tools/file_tools.py) and the sandbox behind them (src/sandbox.py)."""
+"""File tools (lca/tools/file_tools.py) and the sandbox behind them (lca/sandbox.py)."""
 
 from pathlib import Path
 
 import pytest
 
-from src.sandbox import Workspace
-from src.tools.file_tools import list_directory, read_file, tools, write_file
+from lca.sandbox import Workspace
+from lca.tools.file_tools import list_directory, read_file, tools, write_file
 
 
 def test_write_then_read_inside_the_workspace(workspace: Path):

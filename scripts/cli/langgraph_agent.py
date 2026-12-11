@@ -12,11 +12,6 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from pathlib import Path
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 QueryRunner = Callable[[str, str | None], str]
 USE_LANGGRAPH_MOCK = os.getenv("LANGGRAPH_AGENT_MOCK", "0") == "1"
@@ -76,7 +71,7 @@ def create_runner(backend: str, model_name: str, temperature: float) -> QueryRun
 
         return mock_runner
 
-    from src.agent.manager import AgentManager  # Local import to avoid heavy deps during --help
+    from lca.agent.manager import AgentManager  # Local import to avoid heavy deps during --help
 
     manager = AgentManager()
     manager.initialize_agent(model_name=model_name, temperature=temperature)
@@ -151,7 +146,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def create_simple_runner() -> QueryRunner:
     """Create a lightweight runner that does not require LangChain."""
-    from src.sandbox import SandboxError, Workspace
+    from lca.sandbox import SandboxError, Workspace
 
     def sanitize_path(path: str) -> str:
         return re.sub(r"[^\w\\-_.\\/]", "_", path)

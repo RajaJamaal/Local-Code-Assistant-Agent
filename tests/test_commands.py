@@ -1,4 +1,4 @@
-"""run_command (src/tools/commands.py): no shell, an allowlist, approval, limits."""
+"""run_command (lca/tools/commands.py): no shell, an allowlist, approval, limits."""
 
 import shutil
 import sys
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from src.sandbox import Workspace
-from src.tools.commands import CommandRunner
+from lca.sandbox import Workspace
+from lca.tools.commands import CommandRunner
 
 PYTHON = Path(sys.executable).name
 

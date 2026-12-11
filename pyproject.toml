@@ -12,10 +12,12 @@ dependencies = [
     "psutil>=5.9",
 ]
 
-[tool.uv]
-# Not installable yet: the scripts import `src` from the repository root.
-# Phase 4 turns this into the installable `lca` package.
-package = false
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lca"]
 
 [dependency-groups]
 dev = [
@@ -39,7 +41,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src", "scripts"]
+source = ["src/lca", "scripts"]
 branch = true
 
 [tool.coverage.report]

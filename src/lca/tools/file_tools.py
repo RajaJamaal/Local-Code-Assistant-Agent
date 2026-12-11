@@ -1,13 +1,13 @@
-"""File tools for the agent, confined to the workspace by src/sandbox.py.
+"""File tools for the agent, confined to the workspace by lca/sandbox.py.
 
 Each tool returns text for the model: the result, or a message starting
-with ``Error:``. Commands are not here: see src/tools/commands.py, which
+with ``Error:``. Commands are not here: see lca/tools/commands.py, which
 is off by default.
 """
 
 from langchain_core.tools import tool
 
-from src.sandbox import SandboxError, Workspace
+from lca.sandbox import SandboxError, Workspace
 
 
 @tool
