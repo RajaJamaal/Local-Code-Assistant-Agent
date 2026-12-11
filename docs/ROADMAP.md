@@ -283,7 +283,7 @@ Decided:
 | 1 | `test/ci-foundation` | [#8](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/8) | Merged |
 | 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | Merged |
 | 3 | `feat/agent-core` | [#13](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/13) | Merged |
-| 4 | `feat/agent-server` | — | In progress |
+| 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | In review |
 | 5 | `feat/extension-ux` | — | Proposed |
 | 6 | `feat/evals` | — | Proposed |
 | 7 | `docs/release-v0.2.0` | — | Proposed |
