@@ -287,3 +287,28 @@ def test_commands_need_an_approver(make_agent, workspace: Path):
     agent.run("Show git status")
     assert seen == [["git", "status"]]
     assert "did not approve" in model.calls[1][-1].text
+
+
+def test_warm_up_caches_the_system_prompt_with_the_chats_settings(workspace, monkeypatch):
+    """The warm-up must use the chats' num_ctx, or Ollama would reload the model."""
+    calls: list[dict] = []
+
+    class FakeClient:
+        def __init__(self, host: str) -> None:
+            calls.append({"host": host})
+
+        async def chat(self, **kwargs: object) -> None:
+            calls.append(kwargs)
+
+    monkeypatch.setattr("lca.agent.models.ollama.AsyncClient", FakeClient)
+    monkeypatch.delenv("LCA_MOCK_MODEL", raising=False)
+    agent = Agent(Workspace(workspace), AgentConfig(base_url="http://h:1"))
+    asyncio.run(agent.warm_up())
+    assert calls[0] == {"host": "http://h:1"}
+    assert calls[1]["messages"] == [{"role": "system", "content": agent.system.text}]
+    assert calls[1]["options"] == {"num_ctx": 4096, "num_predict": 1}
+    assert calls[1]["keep_alive"] == "30m"
+
+
+def test_warm_up_does_nothing_for_other_models(make_agent):
+    asyncio.run(make_agent(script()).warm_up())

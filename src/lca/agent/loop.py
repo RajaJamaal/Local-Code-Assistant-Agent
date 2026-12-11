@@ -36,11 +36,12 @@ from langchain_core.messages import (
     message_chunk_to_message,
 )
 from langchain_core.tools import BaseTool
+from langchain_ollama import ChatOllama
 from langgraph.graph import END, StateGraph
 from pydantic import ValidationError
 
 from lca.agent.budget import TokenBudget, estimate_tokens
-from lca.agent.models import DEFAULT_MODEL, create_chat_model, describe_model_error
+from lca.agent.models import DEFAULT_MODEL, create_chat_model, describe_model_error, warm_up
 from lca.agent.prompt import system_message, task_message
 from lca.agent.strategies import (
     FinalAnswer,
@@ -199,6 +200,18 @@ class Agent:
             keep_alive=self.config.keep_alive,
         )
         self.system = system_message(self.tools, self.strategy)
+
+    async def warm_up(self) -> None:
+        """Load the model and cache the system prompt in Ollama; nothing for other models."""
+        if not isinstance(self.model, ChatOllama):
+            return
+        await warm_up(
+            self.config.model,
+            self.system.text,
+            context_window=self.config.budget.context_window,
+            keep_alive=self.config.keep_alive,
+            base_url=self.config.base_url,
+        )
 
     def run(
         self,

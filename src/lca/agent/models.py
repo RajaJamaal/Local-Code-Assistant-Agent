@@ -51,6 +51,29 @@ def create_chat_model(
     )
 
 
+async def warm_up(
+    model: str,
+    system_prompt: str,
+    *,
+    context_window: int,
+    keep_alive: str | None,
+    base_url: str | None = None,
+) -> None:
+    """Load ``model`` and have Ollama process ``system_prompt``, without an answer.
+
+    Ollama keeps the last prompt in its cache, so the next chat, which starts
+    with the same system prompt, skips that part. ``num_ctx`` must match the
+    chats' or Ollama reloads the model.
+    """
+    client = ollama.AsyncClient(host=ollama_url(base_url))
+    await client.chat(
+        model=model,
+        messages=[{"role": "system", "content": system_prompt}],
+        options={"num_ctx": context_window, "num_predict": 1},
+        keep_alive=keep_alive,
+    )
+
+
 def describe_model_error(exc: BaseException, model: str, base_url: str | None = None) -> str:
     """A message for the user that says what failed and what to do about it."""
     url = ollama_url(base_url)
