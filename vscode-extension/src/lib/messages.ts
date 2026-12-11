@@ -6,7 +6,7 @@
  * extension acts on it, and anything else is dropped.
  */
 
-import { BACKENDS, FormMessage, MODES } from './types';
+import { FormMessage, STRATEGIES } from './types';
 
 export type WebviewMessage =
   | { command: 'runQuery'; data: FormMessage }
@@ -63,20 +63,19 @@ function isContexts(value: unknown): value is string[] {
 
 function parseForm(data: unknown): FormMessage | undefined {
   if (!isObject(data)) return undefined;
-  const { prompt, contexts, backend, model, temperature, mode, showHistory, tipsVisible } = data;
+  const { prompt, contexts, strategy, model, temperature, showHistory, tipsVisible } = data;
   if (typeof prompt !== 'string' || prompt.length > LIMITS.promptChars) return undefined;
   if (
     !optional(contexts, isContexts) ||
-    !optional(backend, isOneOf(BACKENDS)) ||
+    !optional(strategy, isOneOf(STRATEGIES)) ||
     !optional(model, isModel) ||
     !optional(temperature, isTemperature) ||
-    !optional(mode, isOneOf(MODES)) ||
     !optional(showHistory, isBoolean) ||
     !optional(tipsVisible, isBoolean)
   ) {
     return undefined;
   }
-  return { prompt, contexts, backend, model, temperature, mode, showHistory, tipsVisible };
+  return { prompt, contexts, strategy, model, temperature, showHistory, tipsVisible };
 }
 
 /** Returns the message if it is well formed, otherwise undefined. */

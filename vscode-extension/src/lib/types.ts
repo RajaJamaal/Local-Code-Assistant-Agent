@@ -7,10 +7,12 @@ export interface QueryResult {
   timestamp: number;
   prompt: string;
   contexts?: string[];
-  backend: string;
+  /** The tool-calling strategy; missing in history saved before 0.2. */
+  strategy?: string;
   model: string;
   temperature?: number;
-  mode: string;
+  steps?: number;
+  elapsedSeconds?: number;
   usage?: {
     promptTokens?: number;
     completionTokens?: number;
@@ -22,10 +24,9 @@ export interface QueryResult {
 export interface FormMessage {
   prompt: string;
   contexts?: string[];
-  backend?: Backend;
+  strategy?: Strategy;
   model?: string;
   temperature?: number;
-  mode?: Mode;
   showHistory?: boolean;
   tipsVisible?: boolean;
 }
@@ -33,16 +34,13 @@ export interface FormMessage {
 export interface FormState {
   prompt: string;
   contexts: string[];
-  backend: string;
+  strategy: string;
   model: string;
   temperature: number;
-  mode: string;
   showHistory: boolean;
   tipsVisible: boolean;
 }
 
-export const BACKENDS = ['langgraph', 'simple'] as const;
-export type Backend = (typeof BACKENDS)[number];
-
-export const MODES = ['assistant', 'agent'] as const;
-export type Mode = (typeof MODES)[number];
+/** How the model calls tools: `lca run --strategy` (see docs/adr/0002). */
+export const STRATEGIES = ['constrained', 'native'] as const;
+export type Strategy = (typeof STRATEGIES)[number];

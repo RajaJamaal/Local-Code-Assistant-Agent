@@ -17,7 +17,7 @@ function loadSidebar() {
     styleUri: 'about:blank',
     history: [],
     form: formState(),
-    defaultBackend: 'langgraph',
+    defaultStrategy: 'constrained',
     defaultModel: 'phi4-mini:3.8b',
   });
   const dom = new JSDOM(html, { runScripts: 'outside-only' });
@@ -67,5 +67,8 @@ test('submitting posts a runQuery message', () => {
   (doc.getElementById('prompt') as HTMLTextAreaElement).value = 'Hello';
   doc.getElementById('assistant-form')?.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
   assert.equal(posted.length, 1);
-  assert.deepEqual((posted[0] as { command: string }).command, 'runQuery');
+  const message = posted[0] as { command: string; data: Record<string, unknown> };
+  assert.equal(message.command, 'runQuery');
+  assert.equal(message.data.strategy, 'constrained');
+  assert.equal('backend' in message.data || 'mode' in message.data, false);
 });

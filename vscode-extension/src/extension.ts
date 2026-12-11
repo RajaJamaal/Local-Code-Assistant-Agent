@@ -1,22 +1,19 @@
-
 import * as vscode from 'vscode';
-import { buildCliArgs } from './lib/cliArgs';
+import { describeFailure, parseAgentOutput } from './lib/agentOutput';
+import { buildAgentArgs } from './lib/cliArgs';
+import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
 import { expandEnv } from './lib/env';
 import { createNonce, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
 import { resolveInsideRoot } from './lib/paths';
 import { FormMessage, FormState, QueryResult } from './lib/types';
 import * as cp from 'child_process';
-import * as path from 'path';
-import * as fs from 'fs';
 
 interface QueryOverrides {
-  backend?: string;
+  strategy?: string;
   model?: string;
   contexts?: string[];
   temperature?: number;
-  mode?: string;
-  includeHistory?: boolean;
 }
 
 interface PersistedState {
@@ -29,10 +26,9 @@ let chatViewProvider: ChatViewProvider | undefined;
 let formState: FormState = {
   prompt: '',
   contexts: [],
-  backend: 'langgraph',
+  strategy: 'constrained',
   model: 'phi4-mini:3.8b',
   temperature: 0.1,
-  mode: 'assistant',
   showHistory: false,
   tipsVisible: true
 };
@@ -41,15 +37,19 @@ const STORAGE_KEY = 'localCodeAssistant.state';
 let extContext: vscode.ExtensionContext;
 let statusMessage = 'Ready';
 
-const DEFAULT_CLI_PATH = 'scripts/cli/langgraph_agent.py';
+/**
+ * How long a request may run before the extension stops it. A task of three
+ * model steps takes about a minute on a laptop CPU. Phase 4 replaces this
+ * limit with streaming and a Stop button.
+ */
+const REQUEST_TIMEOUT_MS = 300_000;
 
 function getConfig() {
   const config = vscode.workspace.getConfiguration('localCodeAssistant');
   const pythonDefault = process.platform === 'win32' ? 'python' : 'python3';
   return {
     pythonPath: expandEnv(config.get<string>('pythonPath', pythonDefault) ?? '', pythonDefault),
-    cliPath: expandEnv(config.get<string>('cliPath', '') ?? '', DEFAULT_CLI_PATH),
-    backend: config.get<string>('backend', 'langgraph'),
+    strategy: config.get<string>('toolCalling', 'constrained'),
     model: config.get<string>('model', 'phi4-mini:3.8b'),
     workingDirectory: config.get<string>('workingDirectory', '')
   };
@@ -70,41 +70,29 @@ function loadState() {
   }
 }
 
-function extractFilePath(response: string): string | undefined {
-  const match = response.match(/Successfully wrote to '([^']+)'/);
-  return match ? match[1] : undefined;
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-async function buildAugmentedContext(
-  baseContexts: string[] | null,
-  prompt: string,
-  workspaceUri: vscode.Uri
-): Promise<string> {
-  const pieces: string[] = [];
-  if (baseContexts && baseContexts.length) {
-    const cleaned = baseContexts.filter((c) => c && c.trim()).map((c) => c.trim());
-    if (cleaned.length) {
-      pieces.push(`User context:\n${cleaned.join('\n')}`);
-    }
-  }
+/** The selection in the active editor, if any, with its workspace-relative path. */
+function currentSelection(): Selection | undefined {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.selection.isEmpty || editor.document.isUntitled) return undefined;
+  return {
+    path: vscode.workspace.asRelativePath(editor.document.uri, false),
+    startLine: editor.selection.start.line + 1,
+    endLine: editor.selection.end.line + 1,
+    text: editor.document.getText(editor.selection)
+  };
+}
 
-  // Include open editors (small cap)
-  const openEditors = vscode.window.visibleTextEditors;
-  for (const editor of openEditors) {
-    const doc = editor.document;
-    if (doc.isUntitled) continue;
-    const rel = vscode.workspace.asRelativePath(doc.uri, false);
-    const text = doc.getText().slice(0, 8000);
-    pieces.push(`Open file: ${rel}\n${text}`);
-  }
-
-  // Resolve @ references in baseContext + prompt
-  const combined = `${(baseContexts || []).join(' ')}\n${prompt}`;
-  const tokens = Array.from(new Set((combined.match(/@[^\s]+/g) || []).map((t) => t.slice(1))));
-  for (const token of tokens) {
-    const real = resolveInsideRoot(workspaceUri.fsPath, token);
+/** Reads each `@` reference inside the workspace root; see lib/context.ts. */
+async function resolveReferences(refs: string[], root: string): Promise<ResolvedReference[]> {
+  const resolved: ResolvedReference[] = [];
+  for (const ref of refs) {
+    const real = resolveInsideRoot(root, ref);
     if (!real) {
-      pieces.push(`@${token}: not found in the workspace, or not allowed.`);
+      resolved.push({ ref, kind: 'missing' });
       continue;
     }
     const target = vscode.Uri.file(real);
@@ -112,88 +100,80 @@ async function buildAugmentedContext(
       const stat = await vscode.workspace.fs.stat(target);
       if (stat.type === vscode.FileType.File) {
         const data = await vscode.workspace.fs.readFile(target);
-        const text = Buffer.from(data).toString('utf8').slice(0, 8000);
-        pieces.push(`@${token}:\n${text}`);
+        resolved.push({ ref, kind: 'file', text: Buffer.from(data).toString('utf8') });
       } else if (stat.type === vscode.FileType.Directory) {
         const files = await vscode.workspace.findFiles(
           new vscode.RelativePattern(target, '**/*'),
           '**/{.git,.hg,.svn,.vscode,.idea,.venv,node_modules}/**',
-          5
+          20
         );
-        const rels = files.map((u) => vscode.workspace.asRelativePath(u, false));
-        pieces.push(`@${token} (folder listing):\n${rels.join('\n')}`);
+        resolved.push({ ref, kind: 'folder', entries: files.map((u) => vscode.workspace.asRelativePath(u, false)) });
       }
     } catch {
-      // ignore missing
+      resolved.push({ ref, kind: 'missing' });
     }
   }
+  return resolved;
+}
 
-  return pieces.join('\n\n');
+async function buildContext(contexts: string[], prompt: string, root: string, includeSelection: boolean): Promise<string> {
+  return formatContext({
+    notes: notesIn(contexts),
+    references: await resolveReferences(referencesIn(contexts, prompt), root),
+    selection: includeSelection ? currentSelection() : undefined
+  });
 }
 
 async function runQuery(
   query: string,
   output: vscode.OutputChannel,
-  overrides?: QueryOverrides
+  overrides?: QueryOverrides,
+  includeSelection = true
 ): Promise<QueryResult | null> {
   const config = getConfig();
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
 
   if (!workspaceFolder) {
-    vscode.window.showErrorMessage('Open a folder containing the Local Code Assistant project before running the command.');
+    vscode.window.showErrorMessage('Open a folder before running the assistant: it works on the files in that folder.');
     return null;
   }
 
   const cwd = config.workingDirectory ? config.workingDirectory : workspaceFolder.uri.fsPath;
-  const resolvedCliPath = path.isAbsolute(config.cliPath) ? config.cliPath : path.join(cwd, config.cliPath);
-
-  if (!fs.existsSync(resolvedCliPath)) {
-    vscode.window.showErrorMessage(`LangGraph CLI not found at ${resolvedCliPath}`);
-    return null;
-  }
-
-  const mode = overrides?.mode ?? formState.mode ?? 'assistant';
-  const backend = mode === 'agent' ? 'langgraph' : overrides?.backend ?? formState.backend ?? config.backend;
+  const strategy = overrides?.strategy ?? formState.strategy ?? config.strategy;
   const model = overrides?.model ?? formState.model ?? config.model;
   const temperature = overrides?.temperature ?? formState.temperature;
-  const baseContexts = overrides?.contexts ?? formState.contexts;
+  const baseContexts = overrides?.contexts ?? formState.contexts ?? [];
 
-  const augmentedContext = await buildAugmentedContext(baseContexts, query, workspaceFolder.uri);
-
-  const args = buildCliArgs({ cliPath: resolvedCliPath, backend, model, temperature, query });
-  output.appendLine(`Running local agent (${backend}) with model '${model}'...`);
+  const context = await buildContext(baseContexts, query, workspaceFolder.uri.fsPath, includeSelection);
+  const args = buildAgentArgs({ model, strategy, temperature, query });
+  output.appendLine(`Running the agent with ${model} (${strategy} tool calling)...`);
   output.appendLine(`Python: ${config.pythonPath}`);
-  output.appendLine(`Resolved CLI: ${resolvedCliPath}`);
-  output.appendLine(`CWD: ${cwd}`);
+  output.appendLine(`Workspace: ${cwd}`);
   output.appendLine(`Args: ${JSON.stringify(args)}`);
-  output.appendLine(`Context bytes: ${Buffer.byteLength(augmentedContext || '', 'utf8')}, prompt len: ${query.length}`);
+  output.appendLine(`Context: ${Buffer.byteLength(context, 'utf8')} bytes`);
 
   return new Promise<QueryResult>((resolve, reject) => {
     const start = Date.now();
-    const timeoutMs = 60000;
     const child = cp.spawn(config.pythonPath, args, { cwd });
     child.stdin.on('error', (err) => output.appendLine(`[stdin-error] ${String(err)}`));
-    child.stdin.end(augmentedContext);
+    child.stdin.end(context);
     let stdout = '';
     let stderr = '';
+    let timedOut = false;
     const timer = setTimeout(() => {
-      output.appendLine(`[timeout] No response after ${timeoutMs / 1000}s, killing process.`);
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-    }, timeoutMs);
+      timedOut = true;
+      output.appendLine(`[timeout] No result after ${REQUEST_TIMEOUT_MS / 1000} s; stopping the agent.`);
+      child.kill('SIGKILL');
+    }, REQUEST_TIMEOUT_MS);
 
     child.on('error', (err) => {
       clearTimeout(timer);
       output.appendLine(`[spawn-error] ${String(err)}`);
-      reject(err);
+      reject(new Error(`Could not start ${config.pythonPath}: ${err.message}. Check localCodeAssistant.pythonPath.`));
     });
 
     child.stdout.on('data', (data) => {
       stdout += data.toString();
-      output.appendLine(`[stdout] ${data.toString().slice(0, 4000)}`);
     });
 
     child.stderr.on('data', (data) => {
@@ -202,41 +182,44 @@ async function runQuery(
       output.append(chunk);
     });
 
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer);
-      output.appendLine(`[exit] code=${code} elapsed=${Date.now() - start}ms`);
-      if (code !== 0) {
-        const error = new Error(`Local agent exited with code ${code}`);
-        if (stderr) {
-          output.appendLine(stderr);
-        }
-        return reject(error);
+      output.appendLine(`[exit] code=${code} signal=${signal} elapsed=${Date.now() - start}ms`);
+      const result = timedOut ? undefined : parseAgentOutput(stdout);
+      if (!result) {
+        if (stdout.trim()) output.appendLine(`Raw output:\n${stdout}`);
+        return reject(
+          new Error(
+            describeFailure({
+              code,
+              signal,
+              stderr,
+              pythonPath: config.pythonPath,
+              timedOutAfterMs: timedOut ? REQUEST_TIMEOUT_MS : undefined
+            })
+          )
+        );
       }
-
-      const jsonLine = stdout.trim().split('\n').filter(Boolean).pop() ?? '';
-      try {
-        const payload = JSON.parse(jsonLine);
-        const response = payload.response ?? payload.error ?? stdout.trim();
-        const usage = payload.usage;
-        output.appendLine(response);
-        vscode.window.showInformationMessage('Local agent response received.');
-       resolve({
-         response,
-         cwd,
-         timestamp: Date.now(),
-         prompt: query,
-          contexts: baseContexts && baseContexts.length ? baseContexts : undefined,
-          backend,
-          model,
-          temperature,
-          mode,
-          usage
-        });
-      } catch {
-        output.appendLine('Raw output:');
-        output.appendLine(stdout);
-        reject(new Error('Failed to parse agent output. Check the output channel for details.'));
+      if (!result.success) {
+        output.appendLine(`[failed] ${result.error}`);
+        return reject(new Error(result.error ?? 'The agent failed without saying why.'));
       }
+      const response = result.response ?? '';
+      output.appendLine(response);
+      resolve({
+        response,
+        cwd,
+        filePath: result.filesWritten[0],
+        timestamp: Date.now(),
+        prompt: query,
+        contexts: baseContexts.length ? baseContexts : undefined,
+        strategy,
+        model,
+        temperature,
+        steps: result.steps,
+        elapsedSeconds: result.elapsedSeconds,
+        usage: result.usage
+      });
     });
   });
 }
@@ -248,7 +231,7 @@ export function activate(context: vscode.ExtensionContext) {
   outputChannel.appendLine('[local-code-assistant] Extension activated');
 
   const baseConfig = getConfig();
-  formState.backend = formState.backend || baseConfig.backend;
+  formState.strategy = formState.strategy || baseConfig.strategy;
   formState.model = formState.model || baseConfig.model;
 
   const handleSubmit = async (data: FormMessage) => {
@@ -261,10 +244,9 @@ export function activate(context: vscode.ExtensionContext) {
     formState = {
       prompt,
       contexts: data.contexts ?? formState.contexts ?? [],
-      backend: data.backend ?? baseConfig.backend,
+      strategy: data.strategy ?? baseConfig.strategy,
       model: data.model ?? baseConfig.model,
       temperature: typeof data.temperature === 'number' ? data.temperature : formState.temperature ?? 0.1,
-      mode: data.mode ?? formState.mode,
       showHistory: data.showHistory ?? formState.showHistory,
       tipsVisible: data.tipsVisible ?? formState.tipsVisible
     };
@@ -281,11 +263,10 @@ export function activate(context: vscode.ExtensionContext) {
         },
         async () =>
           runQuery(prompt, outputChannel, {
-            backend: data.backend,
+            strategy: data.strategy,
             model: data.model,
             temperature: data.temperature,
-            contexts: data.contexts,
-            mode: data.mode
+            contexts: data.contexts
           })
       );
 
@@ -296,9 +277,9 @@ export function activate(context: vscode.ExtensionContext) {
       statusMessage = 'Ready';
       chatViewProvider?.setStatus(statusMessage);
     } catch (error) {
-      statusMessage = `Error: ${String(error)}`;
+      statusMessage = `Error: ${errorMessage(error)}`;
       chatViewProvider?.setStatus(statusMessage);
-      vscode.window.showErrorMessage(String(error));
+      vscode.window.showErrorMessage(errorMessage(error));
     }
   };
 
@@ -329,7 +310,7 @@ export function activate(context: vscode.ExtensionContext) {
       chatViewProvider?.addResponse(result);
       outputChannel.show(true);
     } catch (error) {
-      vscode.window.showErrorMessage(String(error));
+      vscode.window.showErrorMessage(errorMessage(error));
     }
   });
 
@@ -357,13 +338,13 @@ export function activate(context: vscode.ExtensionContext) {
           title: 'Local Code Assistant (Selection)',
           cancellable: false
         },
-        async () => runQuery(query, outputChannel)
+        async () => runQuery(query, outputChannel, undefined, false)
       );
       if (!result) return;
       chatViewProvider?.addResponse(result);
       outputChannel.show(true);
     } catch (error) {
-      vscode.window.showErrorMessage(String(error));
+      vscode.window.showErrorMessage(errorMessage(error));
     }
   });
 
@@ -483,13 +464,12 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       styleUri: media('webview.css'),
       history: responseHistory,
       form: formState,
-      defaultBackend: config.backend,
+      defaultStrategy: config.strategy,
       defaultModel: config.model
     });
   }
 
   addResponse(result: QueryResult) {
-    result.filePath = extractFilePath(result.response);
     responseHistory.push(result);
     if (responseHistory.length > MAX_HISTORY) {
       responseHistory.splice(0, responseHistory.length - MAX_HISTORY);

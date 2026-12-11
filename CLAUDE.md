@@ -39,6 +39,7 @@ Pushing a feature branch and opening its pull request do not need approval.
 ## Local environment
 
 - Ollama runs as a system service on `127.0.0.1:11434` with `phi4-mini:3.8b`. Never start a second Ollama server.
-- The target machine is a laptop CPU at about 12 prompt tokens per second, so a large prompt takes minutes. Keep prompts small, and use `LANGGRAPH_AGENT_MOCK=1` or a fake model when the model's answer does not matter.
+- The target machine is a laptop CPU at about 12 to 14 prompt tokens per second, so a large prompt takes minutes. Keep prompts small, and use `LCA_MOCK_MODEL=1` or a fake model when the model's answer does not matter.
+- The agent is the `lca` package in `src/lca/`, installed into `.venv` by `uv sync`. Try it with `uv run lca run "…"` in a temporary folder, never in the repository root.
 - With phi4-mini, Ollama's native tool calls fail. JSON output constrained by an `anyOf` schema, one branch per tool, works (audit CORE-2).
 - CI has no Ollama, so tests must not need a real model.

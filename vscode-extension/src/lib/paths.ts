@@ -1,7 +1,7 @@
 /**
  * Confine `@` references and opened files to the workspace (audit SEC-4).
  *
- * Mirrors the agent's sandbox (src/sandbox.py): the real path, symlinks
+ * Mirrors the agent's sandbox (src/lca/sandbox.py): the real path, symlinks
  * included, must be inside the workspace's real path, and version control,
  * editor and dependency folders are off limits.
  */

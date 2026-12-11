@@ -1,82 +1,234 @@
-"""The LangGraph agent loop (src/agent/graph.py) and AgentManager, with a fake model."""
+"""The agent loop (lca/agent/loop.py), driven by a scripted fake model."""
 
-import logging
 from pathlib import Path
 
+import httpx
+import ollama
 import pytest
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from src.agent.graph import CodeAssistantAgent
-from tests.fakes import tool_call
-
-
-def test_final_answer_ends_the_loop(fake_llm, workspace):
-    model = fake_llm(AIMessage(content="Done"))
-    assert CodeAssistantAgent().invoke("Hello") == "Done"
-    assert len(model.calls) == 1
+from lca.agent import Agent, AgentConfig, AgentEvent
+from lca.sandbox import Workspace
+from tests.fakes import FakeChatModel, action, final, tool_call
 
 
-def test_tool_calls_from_the_model_are_executed(fake_llm, workspace: Path):
-    model = fake_llm(
-        tool_call("write_file", file_path="hello.py", content="print('hi')\n"),
-        AIMessage(content="Created hello.py"),
+def script(*replies: AIMessage | Exception) -> FakeChatModel:
+    return FakeChatModel(responses=list(replies))
+
+
+def test_tool_call_observation_and_final_answer(make_agent, workspace: Path):
+    """The roadmap's core case: the model acts, sees the result, then answers."""
+    model = script(
+        action("write_file", file_path="hello.py", content="print('hi')\n"),
+        final("Created hello.py."),
     )
-    assert CodeAssistantAgent().invoke("Create hello.py") == "Created hello.py"
+    result = make_agent(model).run("Create hello.py that prints hi")
+
+    assert result.success, result.error
+    assert result.answer == "Created hello.py."
     assert (workspace / "hello.py").read_text() == "print('hi')\n"
-    # The tool result goes back to the model on the second step.
-    assert "Successfully wrote" in model.calls[1][-1].content
+    assert result.steps == 2
+    assert result.files_written == ["hello.py"]
+    # The tool's result reaches the model on the second step, as a plain user turn.
+    observation = model.calls[1][-1]
+    assert isinstance(observation, HumanMessage)
+    assert observation.content == "Result of write_file:\nSuccessfully wrote to 'hello.py'"
 
 
-def test_context_is_sent_as_a_system_message(fake_llm, workspace):
-    model = fake_llm(AIMessage(content="ok"))
-    CodeAssistantAgent().invoke("Hello", context="You are in src/app")
-    first = model.calls[0][0]
-    assert isinstance(first, SystemMessage)
-    assert first.content == "You are in src/app"
+def test_read_then_edit(make_agent, workspace: Path):
+    (workspace / "math_ops.py").write_text("def sub(a, b):\n    return a - b\n")
+    new = "def sub(a, b):\n    return a - b\n\n\ndef add(a, b):\n    return a + b\n"
+    model = script(
+        action("read_file", file_path="math_ops.py"),
+        action("write_file", file_path="math_ops.py", content=new),
+        final("Added add(a, b)."),
+    )
+    result = make_agent(model).run("Add add(a, b) to math_ops.py")
+    assert result.success
+    assert (workspace / "math_ops.py").read_text() == new
+    assert "def sub(a, b)" in model.calls[1][-1].content
 
 
-def test_the_loop_stops_after_repeated_tool_errors(fake_llm, workspace):
-    """After four tool errors, the model's next tool request is not executed."""
-    failing = [tool_call("read_file", call_id=f"c{i}", file_path="missing.txt") for i in range(6)]
-    model = fake_llm(*failing)
-    CodeAssistantAgent().invoke("Read missing.txt")
-    assert len(model.calls) == 5
+def test_an_unread_file_is_not_replaced_and_the_model_recovers(make_agent, workspace: Path):
+    (workspace / "math_ops.py").write_text("def sub(a, b):\n    return a - b\n")
+    both = "def sub(a, b):\n    return a - b\n\n\ndef add(a, b):\n    return a + b\n"
+    model = script(
+        action("write_file", file_path="math_ops.py", content="def add(a, b):\n    return a + b\n"),
+        action("read_file", file_path="math_ops.py"),
+        action("write_file", file_path="math_ops.py", content=both),
+        final("Added add."),
+    )
+    result = make_agent(model).run("Add add(a, b) to math_ops.py")
+    assert result.success
+    assert result.tool_errors == 1
+    assert "Read it with read_file first" in model.calls[1][-1].text
+    assert (workspace / "math_ops.py").read_text() == both
+    assert result.files_written == ["math_ops.py"]
 
 
-def test_an_unknown_tool_is_reported_to_the_model(fake_llm, workspace):
-    model = fake_llm(tool_call("delete_everything"), AIMessage(content="ok"))
-    CodeAssistantAgent().invoke("Hi")
-    assert "not found" in model.calls[1][-1].content
+def test_each_task_starts_without_having_read_anything(make_agent, workspace: Path):
+    (workspace / "a.txt").write_text("a")
+    model = script(
+        action("read_file", file_path="a.txt"),
+        final("read"),
+        action("write_file", file_path="a.txt", content="b"),
+        final("tried"),
+    )
+    agent = make_agent(model)
+    agent.run("Read a.txt")
+    result = agent.run("Replace a.txt")
+    assert result.tool_errors == 1
+    assert (workspace / "a.txt").read_text() == "a"
 
 
 @pytest.mark.finding("CORE-1")
-@pytest.mark.xfail(reason="CORE-1: the model is never told about the tools; fixed in Phase 3")
-def test_the_model_is_told_about_its_tools(fake_llm, workspace):
-    """Whatever the strategy (bind_tools, a JSON schema, or a prompt), the tool
-    names must reach the model in something the agent sends it."""
-    model = fake_llm(AIMessage(content="ok"))
-    CodeAssistantAgent().invoke("Create hello.py that prints hi")
-    sent = repr(model.init_kwargs) + repr(model.bound_tools) + repr(model.calls)
-    assert "write_file" in sent
+def test_the_model_is_told_about_its_tools(make_agent):
+    """CORE-1: the tools reach the model, in the prompt and in the reply schema."""
+    model = script(final("ok"))
+    make_agent(model).run("Create hello.py that prints hi")
+    system = model.calls[0][0]
+    assert isinstance(system, SystemMessage)
+    for name in ("list_directory", "read_file", "write_file", "edit_file", "final_answer"):
+        assert f"- {name}(" in system.content
+    branches = model.call_kwargs[0]["format"]["anyOf"]
+    assert {b["properties"]["action"]["const"] for b in branches} >= {"write_file"}
 
 
-def test_manager_imports_and_reuses_its_agent(fake_llm, workspace):
-    """BUG-2 regression: the LangGraph path imports psutil, which must be declared."""
-    from src.agent.manager import AgentManager
+def test_the_system_prompt_is_the_same_for_every_task(make_agent):
+    """A stable prefix lets Ollama reuse its prompt cache across requests."""
+    model = script(final("a"), final("b"))
+    agent = make_agent(model)
+    agent.run("First task", context="some file")
+    agent.run("Another task")
+    assert model.calls[0][0] == model.calls[1][0]
 
-    fake_llm(AIMessage(content="one"), AIMessage(content="two"))
-    manager = AgentManager()
-    assert manager.process_query("a") == "one"
-    agent = manager.agent
-    assert manager.process_query("b") == "two"
-    assert manager.agent is agent
+
+def test_context_comes_before_the_task_in_the_user_turn(make_agent):
+    model = script(final("ok"))
+    make_agent(model).run("Explain it", context="@a.py:\nx = 1")
+    user = model.calls[0][1]
+    assert user.content == "Context from the editor:\n@a.py:\nx = 1\n\nTask: Explain it"
+
+
+def test_native_strategy(make_agent, workspace: Path):
+    model = script(
+        tool_call("write_file", file_path="a.txt", content="A"),
+        AIMessage(content="Wrote a.txt"),
+    )
+    result = make_agent(model, strategy="native").run("Write a.txt")
+    assert result.success
+    assert result.answer == "Wrote a.txt"
+    assert (workspace / "a.txt").read_text() == "A"
+    assert [t.name for t in model.bound_tools][-1] == "edit_file"
+
+
+def test_the_step_limit_ends_the_task_as_a_failure(make_agent):
+    model = script(*[action("list_directory", directory_path=".") for _ in range(3)])
+    result = make_agent(model, max_steps=3).run("Loop forever")
+    assert not result.success
+    assert result.error == "Stopped after 3 steps without a final answer."
+    assert len(model.calls) == 3
+
+
+def test_too_many_failed_actions_end_the_task_as_a_failure(make_agent):
+    model = script(*[action("read_file", file_path=f"missing{i}.txt") for i in range(5)])
+    result = make_agent(model, max_tool_errors=2).run("Read files")
+    assert not result.success
+    assert result.tool_errors == 3
+    assert "Stopped after 3 failed actions" in (result.error or "")
+    assert "missing2.txt" in (result.error or "")
+    assert len(model.calls) == 3
+
+
+def test_an_invalid_reply_is_reported_to_the_model_which_recovers(make_agent):
+    model = script(
+        AIMessage(content='{"action": "write_fi'),
+        action("unknown_tool"),
+        final("Sorry, done."),
+    )
+    result = make_agent(model).run("Do it")
+    assert result.success
+    assert result.tool_errors == 2
+    feedback = model.calls[1][-1].text
+    assert feedback.startswith("Error: Your reply was not a complete JSON object.")
+    assert "Unknown action 'unknown_tool'" in model.calls[2][-1].content
+
+
+def test_wrong_arguments_are_reported_to_the_model(make_agent):
+    model = script(action("write_file", file_path="a.txt"), final("ok"))
+    make_agent(model).run("Write")
+    assert "wrong arguments for write_file: content: Field required" in model.calls[1][-1].content
+
+
+def test_sandbox_refusals_are_failed_actions(make_agent, tmp_path: Path):
+    model = script(action("write_file", file_path="../escape.txt", content="x"), final("ok"))
+    result = make_agent(model).run("Escape")
+    assert result.tool_errors == 1
+    assert "outside the workspace" in model.calls[1][-1].content
+    assert not (tmp_path / "escape.txt").exists()
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (httpx.ConnectError("[Errno 111] Connection refused"), "Cannot reach Ollama at"),
+        (
+            ollama.ResponseError("model 'x' not found", status_code=404),
+            "Ollama has no model named 'phi4-mini:3.8b'. Install it with `ollama pull",
+        ),
+        (httpx.ReadTimeout("slow"), "did not answer in time"),
+        (RuntimeError("boom"), "The model call failed: RuntimeError: boom"),
+    ],
+)
+def test_model_errors_are_failures_with_a_clear_message(make_agent, error, message):
+    result = make_agent(script(error)).run("Hi")
+    assert not result.success
+    assert message in (result.error or "")
+    assert result.events[-1].kind == "failure"
+
+
+def test_events_report_progress(make_agent):
+    model = script(action("list_directory", directory_path="."), final("Empty."))
+    seen: list[AgentEvent] = []
+    result = make_agent(model).run("List", on_event=seen.append)
+    kinds = [e.kind for e in seen]
+    assert kinds == ["model_step", "tool_call", "tool_result", "model_step", "answer"]
+    assert seen == result.events
+    assert seen[1].data == {"name": "list_directory", "args": {"directory_path": "."}}
+
+
+def test_token_usage_is_summed_over_steps(make_agent):
+    usage = {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}
+    model = script(
+        AIMessage(
+            content='{"action": "list_directory", "directory_path": "."}', usage_metadata=usage
+        ),
+        AIMessage(content='{"action": "final_answer", "answer": "ok"}', usage_metadata=usage),
+    )
+    result = make_agent(model).run("List")
+    assert (result.input_tokens, result.output_tokens) == (200, 20)
+    assert result.to_json()["usage"] == {
+        "input_tokens": 200,
+        "output_tokens": 20,
+        "total_tokens": 220,
+    }
+
+
+def test_ollama_settings(fake_llm, workspace: Path):
+    model = fake_llm(final("ok"))
+    Agent(Workspace(workspace), AgentConfig(model="m:1b", temperature=0.3, base_url="http://h:1"))
+    assert model.init_kwargs == {
+        "model": "m:1b",
+        "temperature": 0.3,
+        "base_url": "http://h:1",
+        "num_ctx": 4096,
+        "num_predict": 1024,
+    }
 
 
 @pytest.mark.finding("BUG-6")
-@pytest.mark.xfail(reason="BUG-6: agent.log is written into the workspace; fixed in Phase 3")
-def test_manager_does_not_write_a_log_file_into_the_workspace(workspace: Path):
-    from src.agent.manager import AgentManager
-
-    logging.getLogger().handlers.clear()  # basicConfig only acts on a bare root logger
-    AgentManager()
-    assert not (workspace / "agent.log").exists()
+def test_running_writes_nothing_but_the_requested_files(make_agent, workspace: Path):
+    """BUG-6: the old manager left agent.log in the user's workspace."""
+    model = script(action("write_file", file_path="a.txt", content="A"), final("ok"))
+    make_agent(model).run("Write a.txt")
+    assert sorted(p.name for p in workspace.iterdir()) == ["a.txt"]

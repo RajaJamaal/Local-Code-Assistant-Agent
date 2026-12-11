@@ -7,11 +7,17 @@ import { test } from 'node:test';
 const manifest = JSON.parse(readFileSync(join(__dirname, '..', '..', 'package.json'), 'utf8'));
 const settings = manifest.contributes.configuration.properties;
 
-for (const key of ['pythonPath', 'cliPath', 'workingDirectory']) {
+for (const key of ['pythonPath', 'workingDirectory']) {
   test(`localCodeAssistant.${key} is machine-scoped`, () => {
     assert.equal(settings[`localCodeAssistant.${key}`].scope, 'machine');
   });
 }
+
+test('the agent is the lca package: there is no script path or backend to set', () => {
+  assert.equal(settings['localCodeAssistant.cliPath'], undefined);
+  assert.equal(settings['localCodeAssistant.backend'], undefined);
+  assert.deepEqual(settings['localCodeAssistant.toolCalling'].enum, ['constrained', 'native']);
+});
 
 test('the extension is disabled in untrusted workspaces', () => {
   assert.equal(manifest.capabilities?.untrustedWorkspaces?.supported, false);

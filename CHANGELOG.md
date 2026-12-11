@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Breaking
+
+- `scripts/cli/` and its `--backend` option are gone: run `lca run` (or `python -m lca run`). The extension's `cliPath` and `backend` settings are removed, and `LANGGRAPH_AGENT_MOCK` becomes `LCA_MOCK_MODEL`.
+
+### Fixed
+
+- The agent uses its tools. The model is told about them and replies under a JSON schema with one branch per tool, which works with phi4-mini where native tool calls do not (CORE-1, CORE-2, [ADR-0002](docs/adr/0002-constrained-json-tool-calling.md)).
+- Failures are reported as failures: Ollama not running, a missing model, a step limit or too many failed actions give `success: false`, a message that says what to do, and exit code 1 (BUG-3).
+- The extension no longer sends every open editor, which made typical requests time out, and reports a timeout as a timeout instead of "exited with code null" (PERF-1, [ADR-0004](docs/adr/0004-token-budget.md)).
+- `@` references in the Context field may contain spaces.
+- No `agent.log` is written into the workspace (BUG-6).
+
 ### Security
 
 - File access is confined to the workspace by resolved real path: prefix and symlink escapes are closed, `.git`, `.vscode`, `.venv` and `node_modules` are off limits, and reads and writes are capped at 256 KiB (SEC-2, [ADR-0007](docs/adr/0007-resolved-path-sandbox.md)).
@@ -11,12 +23,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - The sidebar loads its script and styles from files, under a nonce-based CSP without `'unsafe-inline'`, and renders file names as text (SEC-3).
 - Messages from the sidebar are validated (SEC-6).
 - `@` references and "Open file" stay inside the workspace (SEC-4).
-- `pythonPath`, `cliPath` and `workingDirectory` are machine-scoped, and the extension does not run in untrusted workspaces (SEC-6).
+- `pythonPath` and `workingDirectory` are machine-scoped, and the extension does not run in untrusted workspaces (SEC-6).
 - The context goes to the CLI over stdin (`--context-stdin`), not on the command line (PERF-3).
 
 ### Added
 
-- A pytest suite that needs no Ollama: a temporary-workspace fixture, a fake chat model, the three old CI scripts ported, and strict `xfail` tests for 12 known bugs. Branch coverage is reported, with a 65% floor.
+- The `lca` package and command: `lca run` for one task, `lca chat` for several, with `--model`, `--strategy`, `--context-stdin`, `--context-tokens`, `--max-steps`, `--workspace` and `--ollama-url`.
+- An agent loop with a fixed system prompt, a step limit, an error budget and progress events; tool-calling strategies `constrained` (default) and `native`.
+- A token budget: context, tool results and the conversation are cut to fit phi4-mini's 4,096-token window, keeping the prompt's prefix stable for Ollama's cache ([ADR-0004](docs/adr/0004-token-budget.md)).
+- `edit_file`, which replaces one exact piece of text or adds text at the end of a file. `write_file` replaces an existing file only after the agent has read it.
+- The extension sends `@` files, notes and the selection; its `toolCalling` setting chooses the strategy, and the sidebar shows each answer's steps and time.
+- ADR-0002, ADR-0003 and ADR-0004.
+- A pytest suite that needs no Ollama: a temporary-workspace fixture, a fake chat model, the three old CI scripts ported, and strict `xfail` tests for 12 known bugs. Branch coverage is reported, with a floor of 85% since Phase 3.
 - `make check` (ruff, ESLint, mypy, tsc, pytest), `make audit` (pip-audit, npm audit) and a pre-commit configuration.
 - ESLint for the extension, and extension unit tests with `node:test` and jsdom (`npm test`).
 - F5 launch and build tasks, opening a sample workspace in the Extension Development Host.
@@ -37,6 +55,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Removed
 
+- The keyword-matching "simple" backend and agent (BUG-1, BUG-4, [ADR-0003](docs/adr/0003-remove-keyword-backend.md)), `AgentManager` and the `psutil` dependency.
 - `tests/manual/`, replaced by the pytest suite, and the `test-cli`, `test-json`, `test-llm` and `test-all` make targets.
 - `requirements.txt`, along with the unused `requests`, `python-dotenv` and `langchain-community` dependencies.
 - `scripts/maintenance/`, `scripts/diagnostics/`, 14 `tests/manual` scripts that could not fail, `src/agent/simple_agent.py`, and the empty `src/api` and `src/tests` packages.

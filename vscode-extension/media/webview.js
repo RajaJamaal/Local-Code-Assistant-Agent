@@ -7,9 +7,8 @@
   const promptEl = document.getElementById('prompt');
   const contextEl = document.getElementById('context');
   const dropdownEl = document.getElementById('context-dropdown');
-  const backendEl = document.getElementById('backend');
+  const strategyEl = document.getElementById('strategy');
   const modelEl = document.getElementById('model');
-  const modeEl = document.getElementById('mode');
   const tempSlider = document.getElementById('temperature');
   const tempLabel = document.getElementById('temperature-label');
   var suggestionPool = [];
@@ -29,10 +28,9 @@
     return {
       prompt: promptEl && 'value' in promptEl ? promptEl.value : '',
       contexts: contexts,
-      backend: backendEl && 'value' in backendEl ? backendEl.value : 'langgraph',
+      strategy: strategyEl && 'value' in strategyEl ? strategyEl.value : 'constrained',
       model: modelEl && 'value' in modelEl ? modelEl.value : '',
-      temperature: tempSlider && 'value' in tempSlider ? Number(tempSlider.value) : 0.1,
-      mode: modeEl && 'value' in modeEl ? modeEl.value : 'assistant'
+      temperature: tempSlider && 'value' in tempSlider ? Number(tempSlider.value) : 0.1
     };
   }
 
@@ -51,9 +49,8 @@
       ? [state.context]
       : [];
     if (contextEl && 'value' in contextEl) contextEl.value = ctxs.join(', ');
-    if (backendEl && 'value' in backendEl) backendEl.value = state.backend || 'langgraph';
+    if (strategyEl && 'value' in strategyEl) strategyEl.value = state.strategy || 'constrained';
     if (modelEl && 'value' in modelEl) modelEl.value = state.model || '';
-    if (modeEl && 'value' in modeEl) modeEl.value = state.mode || 'assistant';
     if (tempSlider && 'value' in tempSlider) {
       tempSlider.value = String(typeof state.temperature === 'number' ? state.temperature : 0.1);
     }
@@ -177,14 +174,11 @@
       }, 150);
     });
   }
-  if (backendEl && 'addEventListener' in backendEl) {
-    backendEl.addEventListener('change', saveStateFromForm);
+  if (strategyEl && 'addEventListener' in strategyEl) {
+    strategyEl.addEventListener('change', saveStateFromForm);
   }
   if (modelEl && 'addEventListener' in modelEl) {
     modelEl.addEventListener('input', saveStateFromForm);
-  }
-  if (modeEl && 'addEventListener' in modeEl) {
-    modeEl.addEventListener('change', saveStateFromForm);
   }
 
   if (form) {
@@ -198,10 +192,9 @@
         data: {
           prompt: current.prompt,
           contexts: current.contexts,
-          backend: current.backend,
+          strategy: current.strategy,
           model: current.model,
           temperature: current.temperature,
-          mode: current.mode,
           showHistory: state.showHistory,
           tipsVisible: state.tipsVisible
         }

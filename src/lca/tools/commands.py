@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 
 from langchain_core.tools import BaseTool, StructuredTool
 
-from src.sandbox import Workspace
+from lca.sandbox import Workspace
 
 #: Called with the full command, such as ``["pytest", "-q"]``; returns True to allow it.
 Approver = Callable[[list[str]], bool]

@@ -1,5 +1,6 @@
 """Test doubles shared by the test suite."""
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -19,7 +20,8 @@ class FakeChatModel(BaseChatModel):
 
     Everything the agent tells the model is kept for assertions: the
     constructor arguments (``init_kwargs``), tools passed to ``bind_tools``
-    (``bound_tools``) and the messages of every call (``calls``).
+    (``bound_tools``), the messages of every call (``calls``) and the extra
+    arguments of every call, such as a JSON schema (``call_kwargs``).
     """
 
     # Any, not AIMessage | Exception: pydantic would try to coerce an exception into a message.
@@ -27,6 +29,7 @@ class FakeChatModel(BaseChatModel):
     calls: list[list[BaseMessage]] = Field(default_factory=list)
     bound_tools: list[Any] = Field(default_factory=list)
     init_kwargs: dict[str, Any] = Field(default_factory=dict)
+    call_kwargs: list[dict[str, Any]] = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
@@ -40,6 +43,7 @@ class FakeChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         self.calls.append(list(messages))
+        self.call_kwargs.append(dict(kwargs))
         if not self.responses:
             raise AssertionError("FakeChatModel ran out of scripted responses")
         response = self.responses.pop(0)
@@ -53,5 +57,15 @@ class FakeChatModel(BaseChatModel):
 
 
 def tool_call(name: str, call_id: str = "call_1", **args: Any) -> AIMessage:
-    """Build a model reply that asks for one tool call."""
+    """A native tool call: a model reply that asks for one tool."""
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
+
+
+def action(name: str, **args: Any) -> AIMessage:
+    """A constrained reply: one JSON object naming the action and its arguments."""
+    return AIMessage(content=json.dumps({"action": name, **args}))
+
+
+def final(answer: str) -> AIMessage:
+    """A constrained reply that ends the task."""
+    return action("final_answer", answer=answer)
