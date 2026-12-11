@@ -20,8 +20,7 @@
   "activationEvents": [
     "onCommand:localCodeAssistant.runQuery",
     "onCommand:localCodeAssistant.runSelection",
-    "onView:localCodeAssistant.history",
-    "onStartupFinished"
+    "onView:localCodeAssistant.history"
   ],
   "main": "./dist/extension.js",
   "capabilities": {

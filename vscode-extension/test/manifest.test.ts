@@ -26,3 +26,8 @@ test('the extension is disabled in untrusted workspaces', () => {
 test('commands are off unless the user turns them on (ADR-0008)', () => {
   assert.equal(settings['localCodeAssistant.allowCommands'].default, false);
 });
+
+test('the extension starts only when it is used (PERF-4)', () => {
+  assert.equal(manifest.activationEvents.includes('onStartupFinished'), false);
+  assert.equal(manifest.activationEvents.includes('*'), false);
+});
