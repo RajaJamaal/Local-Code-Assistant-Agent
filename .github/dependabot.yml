@@ -1,4 +1,6 @@
-# Weekly dependency updates, one grouped pull request per ecosystem.
+# Weekly dependency updates. Minor and patch updates are grouped into one pull
+# request per ecosystem; each major update gets its own, since it may need code
+# changes and a separate decision.
 version: 2
 updates:
   - package-ecosystem: uv
@@ -8,6 +10,7 @@ updates:
     groups:
       python:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: npm
     directory: /vscode-extension
@@ -16,6 +19,7 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+        update-types: [minor, patch]
     ignore:
       # These must match the oldest VS Code the extension supports
       # (engines.vscode) and the Node.js version inside it.
@@ -31,3 +35,4 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
