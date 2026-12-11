@@ -295,10 +295,10 @@ async function runWithProgress(
   output: vscode.OutputChannel,
   overrides?: QueryOverrides,
   includeSelection = true
-): Promise<void> {
+): Promise<QueryResult | undefined> {
   if (activeRequest) {
     vscode.window.showWarningMessage('The assistant is still working on a request. Stop it first.');
-    return;
+    return undefined;
   }
   const controller = new AbortController();
   activeRequest = controller;
@@ -336,10 +336,12 @@ async function runWithProgress(
     } else {
       chatViewProvider?.setStatus(controller.signal.aborted ? 'Stopped' : 'Ready');
     }
+    return result;
   } catch (error) {
     chatViewProvider?.endLive();
     chatViewProvider?.setStatus(`Error: ${errorMessage(error)}`);
     vscode.window.showErrorMessage(errorMessage(error));
+    return undefined;
   } finally {
     activeRequest = undefined;
   }
@@ -396,13 +398,17 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.registerWebviewViewProvider('localCodeAssistant.history', chatViewProvider)
   );
 
-  const runQueryCommand = vscode.commands.registerCommand('localCodeAssistant.runQuery', async () => {
-    const query = await vscode.window.showInputBox({
-      prompt: 'Ask the local coding assistant',
-      placeHolder: "e.g. Create a file called hello.py that prints 'Hello'",
-      ignoreFocusOut: true
-    });
-    if (query) await runWithProgress('Local Code Assistant', query, outputChannel);
+  // A prompt passed as the argument (from a keybinding or a test) skips the input box.
+  const runQueryCommand = vscode.commands.registerCommand('localCodeAssistant.runQuery', async (prompt?: unknown) => {
+    const query =
+      typeof prompt === 'string' && prompt.trim()
+        ? prompt
+        : await vscode.window.showInputBox({
+            prompt: 'Ask the local coding assistant',
+            placeHolder: "e.g. Create a file called hello.py that prints 'Hello'",
+            ignoreFocusOut: true
+          });
+    return query ? runWithProgress('Local Code Assistant', query, outputChannel) : undefined;
   });
 
   const runSelectionCommand = vscode.commands.registerCommand('localCodeAssistant.runSelection', async () => {

@@ -59,6 +59,36 @@ jobs:
       - name: Build
         run: npm run compile
 
+  integration:
+    name: Extension in VS Code ${{ matrix.vscode }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version package.json's engines allows, and the current one.
+        vscode: ["1.85.0", stable]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2 (no major tag is published)
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install the agent (the tests run the real server with a scripted mock model)
+        run: uv sync --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+      - run: npm ci
+        working-directory: vscode-extension
+      - name: Integration tests under xvfb
+        working-directory: vscode-extension
+        run: xvfb-run -a npm run test:integration
+        env:
+          VSCODE_VERSION: ${{ matrix.vscode }}
+          LOCAL_CODE_ASSISTANT_PYTHON: ${{ github.workspace }}/.venv/bin/python
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest

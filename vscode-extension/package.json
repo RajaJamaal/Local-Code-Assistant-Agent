@@ -181,14 +181,16 @@
     "watch": "tsc -watch -p ./",
     "package:vsix": "npm run compile && npx @vscode/vsce package",
     "package:install": "npm run compile && npx @vscode/vsce package && code --install-extension ./local-code-assistant-0.0.1.vsix --force",
-    "lint": "eslint src test media",
-    "test": "tsc -p tsconfig.test.json && node --test \"out/test/**/*.test.js\""
+    "lint": "eslint src test integration media",
+    "test": "tsc -p tsconfig.test.json && node --test \"out/test/**/*.test.js\"",
+    "test:integration": "npm run compile && tsc -p tsconfig.integration.json && node out/integration/runTests.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^18.19.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^3.1.0",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
     "jsdom": "^31.0.1",
