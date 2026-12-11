@@ -6,12 +6,15 @@
  * extension acts on it, and anything else is dropped.
  */
 
+import { CHANGE_ID, SET_ID } from './changes';
 import { FormMessage, STRATEGIES } from './types';
 
 export type WebviewMessage =
   | { command: 'runQuery'; data: FormMessage }
   | { command: 'newChat' }
   | { command: 'stop' }
+  | { command: 'reviewChange' | 'applyChange' | 'rejectChange' | 'openChange'; id: string }
+  | { command: 'applyAll' | 'rejectAll'; setId: string }
   | { command: 'copy'; index: number }
   | { command: 'openFile'; index: number };
 
@@ -91,6 +94,16 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return { command: 'newChat' };
     case 'stop':
       return { command: 'stop' };
+    case 'reviewChange':
+    case 'applyChange':
+    case 'rejectChange':
+    case 'openChange':
+      return typeof raw.id === 'string' && CHANGE_ID.test(raw.id) ? { command: raw.command, id: raw.id } : undefined;
+    case 'applyAll':
+    case 'rejectAll':
+      return typeof raw.setId === 'string' && SET_ID.test(raw.setId)
+        ? { command: raw.command, setId: raw.setId }
+        : undefined;
     case 'copy':
     case 'openFile':
       return isIndex(raw.index) ? { command: raw.command, index: raw.index } : undefined;

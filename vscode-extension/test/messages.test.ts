@@ -12,6 +12,8 @@ test('well-formed messages pass', () => {
   assert.deepEqual(parseWebviewMessage(valid)?.command, 'runQuery');
   assert.deepEqual(parseWebviewMessage({ command: 'newChat' }), { command: 'newChat' });
   assert.deepEqual(parseWebviewMessage({ command: 'stop', extra: 1 }), { command: 'stop' });
+  assert.deepEqual(parseWebviewMessage({ command: 'applyChange', id: 'abcs1-2' }), { command: 'applyChange', id: 'abcs1-2' });
+  assert.deepEqual(parseWebviewMessage({ command: 'rejectAll', setId: 'abcs1' }), { command: 'rejectAll', setId: 'abcs1' });
   assert.deepEqual(parseWebviewMessage({ command: 'copy', index: 2 }), { command: 'copy', index: 2 });
   assert.deepEqual(parseWebviewMessage({ command: 'runQuery', data: { prompt: 'only a prompt' } })?.command, 'runQuery');
 });
@@ -38,6 +40,9 @@ const invalid: Array<[string, unknown]> = [
   ['negative index', { command: 'copy', index: -1 }],
   ['fractional index', { command: 'openFile', index: 1.5 }],
   ['string index', { command: 'openFile', index: '0' }],
+  ['change id with a path', { command: 'applyChange', id: '../../etc/passwd' }],
+  ['change id that is not a string', { command: 'reviewChange', id: 1 }],
+  ['set id with spaces', { command: 'applyAll', setId: 'a b' }],
 ];
 
 for (const [name, message] of invalid) {

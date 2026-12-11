@@ -46,6 +46,33 @@
         "command": "localCodeAssistant.openPanel",
         "title": "Local Code Assistant: Open History Panel",
         "category": "Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.applyChange",
+        "title": "Apply Proposed Change",
+        "category": "Local Code Assistant",
+        "icon": "$(check)"
+      },
+      {
+        "command": "localCodeAssistant.rejectChange",
+        "title": "Reject Proposed Change",
+        "category": "Local Code Assistant",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "localCodeAssistant.applyAllChanges",
+        "title": "Apply All Proposed Changes",
+        "category": "Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.rejectAllChanges",
+        "title": "Reject All Proposed Changes",
+        "category": "Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.reviewChange",
+        "title": "Review Proposed Change",
+        "category": "Local Code Assistant"
       }
     ],
     "viewsContainers": {
@@ -106,6 +133,42 @@
           "scope": "machine"
         }
       }
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "localCodeAssistant.applyChange",
+          "when": "resourceScheme == lca-proposed",
+          "group": "navigation@1"
+        },
+        {
+          "command": "localCodeAssistant.rejectChange",
+          "when": "resourceScheme == lca-proposed",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "localCodeAssistant.applyChange",
+          "when": "resourceScheme == lca-proposed"
+        },
+        {
+          "command": "localCodeAssistant.rejectChange",
+          "when": "resourceScheme == lca-proposed"
+        },
+        {
+          "command": "localCodeAssistant.applyAllChanges",
+          "when": "localCodeAssistant.hasPendingChanges"
+        },
+        {
+          "command": "localCodeAssistant.rejectAllChanges",
+          "when": "localCodeAssistant.hasPendingChanges"
+        },
+        {
+          "command": "localCodeAssistant.reviewChange",
+          "when": "false"
+        }
+      ]
     }
   },
   "repository": {

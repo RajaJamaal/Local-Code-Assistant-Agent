@@ -8,6 +8,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import { ChangeSummary } from './changes';
 import { FormState, QueryResult, STRATEGIES } from './types';
 
 export interface WebviewHtmlInput {
@@ -51,6 +52,49 @@ function options(values: readonly string[], selected: string): string {
     .join('');
 }
 
+const STATUS_LABELS: Record<ChangeSummary['status'], string> = {
+  pending: 'not applied',
+  applied: 'applied',
+  rejected: 'rejected',
+  expired: 'expired: the window was reloaded',
+};
+
+function changeButton(action: string, id: string, label: string): string {
+  return `<button type="button" class="change-action" data-action="${action}" data-id="${escapeHtml(id)}">${label}</button>`;
+}
+
+/** The files an answer proposes to change, each with its status and actions. */
+export function renderChanges(changes: readonly ChangeSummary[], setId: string | undefined): string {
+  if (!changes.length) return '';
+  const pending = changes.some((c) => c.status === 'pending');
+  const all =
+    pending && setId && changes.length > 1
+      ? `<span class="change-all">` +
+        `<button type="button" class="change-action" data-action="applyAll" data-set="${escapeHtml(setId)}">Apply all</button>` +
+        `<button type="button" class="change-action secondary" data-action="rejectAll" data-set="${escapeHtml(setId)}">Reject all</button>` +
+        `</span>`
+      : '';
+  const rows = changes
+    .map((change) => {
+      const actions =
+        change.status === 'pending'
+          ? changeButton('reviewChange', change.id, 'Review') +
+            changeButton('applyChange', change.id, 'Apply') +
+            changeButton('rejectChange', change.id, 'Reject')
+          : change.status === 'applied'
+            ? changeButton('openChange', change.id, 'Open')
+            : '';
+      const kind = change.isNew ? ' <span class="badge">new</span>' : '';
+      return `<li class="change ${escapeHtml(change.status)}" data-id="${escapeHtml(change.id)}">
+          <span class="change-path">${escapeHtml(change.path)}</span>${kind}
+          <span class="change-status">${STATUS_LABELS[change.status] ?? ''}</span>
+          <span class="change-actions">${actions}</span>
+        </li>`;
+    })
+    .join('');
+  return `<div class="changes"><div class="changes-header"><strong>Proposed changes</strong>${all}</div><ul>${rows}</ul></div>`;
+}
+
 function renderEntry(entry: QueryResult, originalIndex: number, number: number): string {
   const timestamp = new Date(entry.timestamp).toLocaleTimeString();
   const openFileButton = entry.filePath
@@ -80,6 +124,7 @@ function renderEntry(entry: QueryResult, originalIndex: number, number: number):
       </div>
       <div class="bubble user"><strong>You:</strong> ${escapeHtml(String(entry.prompt))}${contextBlock}</div>
       <div class="bubble assistant"><strong>Assistant:</strong> ${escapeHtml(String(entry.response))}</div>
+      ${renderChanges(Array.isArray(entry.changes) ? entry.changes : [], entry.changeSetId)}
       ${usage}
     </section>`;
 }

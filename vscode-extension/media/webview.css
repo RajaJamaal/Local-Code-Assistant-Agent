@@ -37,3 +37,15 @@ header { display: flex; justify-content: space-between; margin-bottom: 0.25rem; 
 #live-steps { margin: 0 0 0.4rem; padding-left: 1.2rem; font-size: 0.85rem; color: #ccc; }
 #live-text { white-space: pre-wrap; }
 #live-text:empty { display: none; }
+.changes { border: 1px solid #444; border-radius: 6px; padding: 0.5rem; margin: 0.4rem 0; }
+.changes ul { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.changes-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.change { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.25rem 0; border-top: 1px solid #333; }
+.change-path { font-family: monospace; word-break: break-all; }
+.change-status { font-size: 0.8rem; color: #aaa; }
+.change-actions, .change-all { display: flex; gap: 0.3rem; margin-left: auto; }
+.change-action { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+.change-action.secondary { background: transparent; border: 1px solid #555; }
+.change.applied .change-path { color: #89d185; }
+.change.rejected .change-path, .change.expired .change-path { text-decoration: line-through; color: #888; }
+.badge { font-size: 0.75rem; border: 1px solid #555; border-radius: 3px; padding: 0 0.3rem; }

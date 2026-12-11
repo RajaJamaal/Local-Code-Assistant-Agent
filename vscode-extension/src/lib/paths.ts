@@ -39,3 +39,37 @@ export function resolveInsideRoot(root: string, ref: string): string | undefined
   if (rel.split(path.sep).some((part) => DENIED_PARTS.has(part))) return undefined;
   return real;
 }
+
+/**
+ * Where a file the agent proposes, `ref` relative to `root`, would be
+ * written: the real path of its nearest existing folder joined with the
+ * rest. Undefined if `ref` is absolute, leaves the workspace, or is off
+ * limits. The file itself may or may not exist.
+ */
+export function resolveTargetInsideRoot(root: string, ref: string): string | undefined {
+  if (!ref || ref.includes('\0') || path.isAbsolute(ref)) return undefined;
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(root);
+  } catch {
+    return undefined;
+  }
+  // Walk up to the nearest folder that exists, then add back the missing names.
+  let existing = path.resolve(realRoot, ref);
+  const missing: string[] = []; // deepest first
+  let real: string | undefined;
+  while (real === undefined) {
+    try {
+      real = path.join(fs.realpathSync(existing), ...[...missing].reverse());
+    } catch {
+      missing.push(path.basename(existing));
+      const parent = path.dirname(existing);
+      if (parent === existing) return undefined;
+      existing = parent;
+    }
+  }
+  const rel = path.relative(realRoot, real);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return undefined;
+  if (rel.split(path.sep).some((part) => DENIED_PARTS.has(part))) return undefined;
+  return real;
+}

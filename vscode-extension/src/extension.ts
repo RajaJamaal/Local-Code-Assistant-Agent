@@ -1,6 +1,7 @@
 import * as cp from 'child_process';
 import * as vscode from 'vscode';
 import { AgentClient, AgentError } from './lib/agentClient';
+import { ChangeStore, ProposedChange, summarize } from './lib/changes';
 import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
 import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
@@ -10,6 +11,7 @@ import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, Strategy } from './lib/protocol';
 import { formatCommand } from './lib/quote';
 import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
+import { ChangeReview } from './review';
 
 interface QueryOverrides {
   strategy?: string;
@@ -38,6 +40,10 @@ const MAX_HISTORY = 20;
 const STORAGE_KEY = 'localCodeAssistant.state';
 let extContext: vscode.ExtensionContext;
 const statusMessage = 'Ready';
+
+/** Changes proposed by the agent, waiting for Apply or Reject (ADR-0006). */
+const changeStore = new ChangeStore();
+let changeReview: ChangeReview | undefined;
 
 /** The agent for this window (ADR-0005); created by the first request. */
 let agent: AgentClient | undefined;
@@ -68,6 +74,12 @@ function loadState() {
   if (data) {
     formState = { ...formState, ...data.form, prompt: '', contexts: [] };
     responseHistory.splice(0, responseHistory.length, ...data.history.slice(-MAX_HISTORY));
+    // Proposed content lives in memory only: after a reload it is gone.
+    for (const entry of responseHistory) {
+      for (const change of entry.changes ?? []) {
+        if (change.status === 'pending') change.status = 'expired';
+      }
+    }
   }
 }
 
@@ -156,7 +168,7 @@ function getAgent(output: vscode.OutputChannel, cwd: string): AgentClient {
         model: config.model,
         strategy: asStrategy(config.strategy),
         allowCommands: config.allowCommands,
-        reviewChanges: false
+        reviewChanges: true
       },
       spawn: (command, args, options) => cp.spawn(command, args, { cwd: options.cwd, stdio: 'pipe' }),
       approve: approveCommand,
@@ -224,6 +236,7 @@ async function runQuery(
   if (!result.success) throw new AgentError(result.error ?? 'The agent failed without saying why.');
   const response = result.response ?? '';
   output.appendLine(response);
+  const proposed = changeStore.add(cwd, result.changes);
   return {
     response,
     cwd,
@@ -236,12 +249,40 @@ async function runQuery(
     temperature,
     steps: result.steps,
     elapsedSeconds: result.elapsedSeconds,
+    changes: proposed.length ? proposed.map(summarize) : undefined,
+    changeSetId: proposed[0]?.setId,
     usage: {
       promptTokens: result.usage.inputTokens,
       completionTokens: result.usage.outputTokens,
       totalTokens: result.usage.totalTokens
     }
   };
+}
+
+/** Tells the user about proposed changes, with the first steps one click away. */
+async function offerReview(changes: ProposedChange[]): Promise<void> {
+  const files = changes.length === 1 ? changes[0].path : `${changes.length} files`;
+  const choice = await vscode.window.showInformationMessage(
+    `The assistant proposes changes to ${files}. Nothing is written until you apply them.`,
+    'Review',
+    changes.length === 1 ? 'Apply' : 'Apply All',
+    'Reject'
+  );
+  const setId = changes[0].setId;
+  if (choice === 'Review') await changeReview?.review(changes[0].id);
+  else if (choice === 'Apply' || choice === 'Apply All') await changeReview?.applyAll(setId);
+  else if (choice === 'Reject') changeReview?.rejectAll(setId);
+}
+
+/** Keeps history and the sidebar in step with Apply and Reject. */
+function recordSettled(change: ProposedChange): void {
+  for (const entry of responseHistory) {
+    const summary = entry.changes?.find((c) => c.id === change.id);
+    if (summary) summary.status = change.status;
+  }
+  persistState();
+  chatViewProvider?.refresh();
+  void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', changeStore.pending().length > 0);
 }
 
 /**
@@ -288,6 +329,10 @@ async function runWithProgress(
     if (result) {
       chatViewProvider?.addResponse(result);
       chatViewProvider?.setStatus('Ready');
+      if (result.changeSetId) {
+        void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', true);
+        void offerReview(changeStore.inSet(result.changeSetId));
+      }
     } else {
       chatViewProvider?.setStatus(controller.signal.aborted ? 'Stopped' : 'Ready');
     }
@@ -304,6 +349,9 @@ export function activate(context: vscode.ExtensionContext) {
   extContext = context;
   loadState();
   const outputChannel = vscode.window.createOutputChannel('Local Code Assistant');
+  changeReview = new ChangeReview(changeStore, (line) => outputChannel.appendLine(line));
+  changeReview.register(context);
+  changeStore.onDidSettle(recordSettled);
   outputChannel.appendLine('[local-code-assistant] Extension activated');
 
   const baseConfig = getConfig();
@@ -444,6 +492,24 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           return;
         case 'stop':
           activeRequest?.abort();
+          return;
+        case 'reviewChange':
+          await changeReview?.review(message.id);
+          return;
+        case 'applyChange':
+          await changeReview?.apply(message.id);
+          return;
+        case 'rejectChange':
+          changeReview?.reject(message.id);
+          return;
+        case 'openChange':
+          await changeReview?.open(message.id);
+          return;
+        case 'applyAll':
+          await changeReview?.applyAll(message.setId);
+          return;
+        case 'rejectAll':
+          changeReview?.rejectAll(message.setId);
           return;
         case 'newChat':
           formState.prompt = '';

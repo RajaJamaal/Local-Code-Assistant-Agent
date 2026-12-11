@@ -5,17 +5,18 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { renderWebviewHtml } from '../src/lib/html';
+import { QueryResult } from '../src/lib/types';
 import { formState, XSS_NAME } from './helpers';
 
 const SCRIPT = readFileSync(join(__dirname, '..', '..', 'media', 'webview.js'), 'utf8');
 
-function loadSidebar() {
+function loadSidebar(history: QueryResult[] = []) {
   const html = renderWebviewHtml({
     cspSource: 'test',
     nonce: 'n',
     scriptUri: 'about:blank',
     styleUri: 'about:blank',
-    history: [],
+    history,
     form: formState(),
     defaultStrategy: 'constrained',
     defaultModel: 'phi4-mini:3.8b',
@@ -112,4 +113,29 @@ test('Stop posts a stop message once', () => {
   stop.click();
   assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'stop' }]));
   assert.equal(stop.disabled, true);
+});
+
+test('the change list posts each action with its id', () => {
+  const entry: QueryResult = {
+    response: 'Done.',
+    cwd: '/w',
+    timestamp: 0,
+    prompt: 'p',
+    model: 'm',
+    changeSetId: 'xs1',
+    changes: [
+      { id: 'xs1-1', path: 'a.py', isNew: false, status: 'pending' },
+      { id: 'xs1-2', path: 'b.py', isNew: true, status: 'pending' },
+    ],
+  };
+  const { doc, posted } = loadSidebar([entry]);
+  (doc.querySelector('[data-id="xs1-2"][data-action="applyChange"]') as HTMLButtonElement).click();
+  (doc.querySelector('[data-action="rejectAll"]') as HTMLButtonElement).click();
+  assert.equal(
+    JSON.stringify(posted),
+    JSON.stringify([
+      { command: 'applyChange', id: 'xs1-2' },
+      { command: 'rejectAll', setId: 'xs1' },
+    ])
+  );
 });

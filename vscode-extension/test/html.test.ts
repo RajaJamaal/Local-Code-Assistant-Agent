@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { contentSecurityPolicy, createNonce, renderWebviewHtml } from '../src/lib/html';
+import { contentSecurityPolicy, renderChanges, createNonce, renderWebviewHtml } from '../src/lib/html';
 import { formState, XSS_NAME } from './helpers';
 
 function render(overrides: Partial<Parameters<typeof renderWebviewHtml>[0]> = {}) {
@@ -83,4 +83,33 @@ test('history shows steps and time, and tolerates entries saved before 0.2', () 
 test('nonces are random', () => {
   assert.notEqual(createNonce(), createNonce());
   assert.ok(createNonce().length >= 22);
+});
+
+// ADR-0006: an answer lists its proposed changes, with actions that depend on their status.
+test('proposed changes are listed with their actions, and their paths escaped', () => {
+  const doc = new JSDOM(
+    renderChanges(
+      [
+        { id: 'xs1-1', path: XSS_NAME, isNew: true, status: 'pending' },
+        { id: 'xs1-2', path: 'a.py', isNew: false, status: 'applied' },
+        { id: 'xs1-3', path: 'b.py', isNew: false, status: 'expired' },
+      ],
+      'xs1'
+    )
+  ).window.document;
+  assert.equal(doc.querySelectorAll('img').length, 0);
+  const rows = [...doc.querySelectorAll('.change')];
+  assert.equal(rows[0].querySelector('.change-path')?.textContent, XSS_NAME);
+  const actions = (row: Element) => [...row.querySelectorAll('button')].map((b) => b.getAttribute('data-action'));
+  assert.deepEqual(actions(rows[0]), ['reviewChange', 'applyChange', 'rejectChange']);
+  assert.deepEqual(actions(rows[1]), ['openChange']);
+  assert.deepEqual(actions(rows[2]), []);
+  assert.match(rows[2].textContent ?? '', /expired/);
+  assert.equal(doc.querySelectorAll('[data-action="applyAll"]').length, 1);
+});
+
+test('Apply all appears only with more than one pending change', () => {
+  const one = new JSDOM(renderChanges([{ id: 'xs1-1', path: 'a.py', isNew: false, status: 'pending' }], 'xs1')).window.document;
+  assert.equal(one.querySelectorAll('[data-action="applyAll"]').length, 0);
+  assert.equal(renderChanges([], 'xs1'), '');
 });

@@ -261,6 +261,21 @@
     }
   });
 
+  // Review actions under an answer (ADR-0006): the extension checks each id.
+  if (responsesEl) {
+    responsesEl.addEventListener('click', function (event) {
+      const target = event.target;
+      const button = target && target.closest ? target.closest('.change-action') : null;
+      if (!button) return;
+      const action = button.getAttribute('data-action');
+      if (action === 'applyAll' || action === 'rejectAll') {
+        vscode.postMessage({ command: action, setId: button.getAttribute('data-set') });
+      } else {
+        vscode.postMessage({ command: action, id: button.getAttribute('data-id') });
+      }
+    });
+  }
+
   document.querySelectorAll('.copy').forEach(function (button) {
     button.addEventListener('click', function () {
       const index = Number(button.getAttribute('data-index'));
