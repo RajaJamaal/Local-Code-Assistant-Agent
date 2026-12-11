@@ -265,7 +265,7 @@ Acceptance criteria:
 | --- | --- | --- | --- |
 | 0 | `chore/repo-hygiene` | [#7](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/7) | Merged |
 | 1 | `test/ci-foundation` | [#8](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/8) | Merged |
-| 2 | `fix/security-hardening` | — | In progress |
+| 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | In review |
 | 3 | `feat/agent-core` | — | Proposed |
 | 4 | `feat/agent-server` | — | Proposed |
 | 5 | `feat/extension-ux` | — | Proposed |
