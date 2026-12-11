@@ -20,11 +20,30 @@ function file(relative: string): string {
   return path.join(workspaceRoot(), relative);
 }
 
-/** Resets the workspace and asks the agent (the scripted mock) for its changes. */
+async function until(condition: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`timed out waiting until ${what}`);
+}
+
+/**
+ * Resets the workspace through VS Code's file service, waits until any
+ * document VS Code still holds has caught up, then asks the agent (the
+ * scripted mock) for its changes.
+ */
 async function propose(): Promise<QueryResult> {
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-  fs.writeFileSync(file('a.py'), 'x = 1\n');
-  fs.rmSync(file('pkg'), { recursive: true, force: true });
+  await vscode.workspace.fs.writeFile(vscode.Uri.file(file('a.py')), Buffer.from('x = 1\n'));
+  if (fs.existsSync(file('pkg'))) await vscode.workspace.fs.delete(vscode.Uri.file(file('pkg')), { recursive: true });
+  await until(
+    () =>
+      vscode.workspace.textDocuments
+        .filter((doc) => doc.uri.fsPath === fs.realpathSync(file('a.py')))
+        .every((doc) => doc.getText() === 'x = 1\n'),
+    'a.py is reset in VS Code'
+  );
   const result = await vscode.commands.executeCommand<QueryResult | undefined>(
     'localCodeAssistant.runQuery',
     'Change a.py and add pkg/new.py'

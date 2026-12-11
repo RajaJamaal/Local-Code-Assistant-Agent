@@ -171,10 +171,15 @@ function asId(value: unknown): string | undefined {
   return typeof value === 'string' && CHANGE_ID.test(value) ? value : undefined;
 }
 
-/** A file's text now, unsaved edits included, or undefined if there is no such file. */
+/**
+ * A file's text now, unsaved edits included, or undefined if there is no
+ * such file. Only a dirty document has unsaved edits: VS Code keeps other
+ * documents for a while after their editor closes, and their text can lag
+ * behind the disk, so the disk is read instead.
+ */
 async function currentText(uri: vscode.Uri): Promise<string | undefined> {
   const open = vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri.toString());
-  if (open) return open.getText();
+  if (open?.isDirty) return open.getText();
   try {
     return Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
   } catch {
