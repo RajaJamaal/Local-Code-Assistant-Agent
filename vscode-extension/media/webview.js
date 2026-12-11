@@ -333,7 +333,11 @@
     if (!code || !navigator.clipboard) return;
     navigator.clipboard.writeText(code.textContent || '').then(function () {
       button.textContent = 'Copied';
-      setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+      button.classList.add('copied');
+      setTimeout(function () {
+        button.textContent = 'Copy';
+        button.classList.remove('copied');
+      }, 1500);
     });
   }
 

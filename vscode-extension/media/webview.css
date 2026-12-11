@@ -172,7 +172,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-radius: 3px;
 }
 .code-block pre code { padding: 0; background: none; color: var(--vscode-editor-foreground); }
-.copy-code { position: absolute; top: 0.25rem; right: 0.25rem; opacity: 0.85; }
+/* Shown on hover or keyboard focus, so it does not cover the code. */
+.copy-code { position: absolute; top: 0.25rem; right: 0.25rem; opacity: 0; transition: opacity 0.1s; }
+.code-block:hover .copy-code, .copy-code:focus-visible, .copy-code.copied { opacity: 1; }
 
 /* The request in progress */
 
