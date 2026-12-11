@@ -176,6 +176,12 @@ Acceptance criteria:
 - Deterministic tests with the fake model cover tool call, observation and final answer, the step limit, and error reporting.
 - With Ollama stopped, the CLI returns a clear error with `success: false`.
 
+As delivered:
+
+- The `cliPath` setting went in this phase rather than Phase 4: the scripts it pointed at were removed, and the extension runs `python -m lca`.
+- `edit_file` was added, and `write_file` replaces an existing file only after reading it. Asked to add a function, phi4-mini rewrote the whole file with only that function, deleting the rest. Phase 5's review step remains the real safeguard.
+- The extension's 60-second limit became 300 seconds, until Phase 4 replaces it with Stop.
+
 ### Phase 4: `feat/agent-server`
 
 Fixes CORE-3 and PERF-2.
@@ -189,7 +195,7 @@ Fixes CORE-3 and PERF-2.
 
 Acceptance criteria:
 
-- The extension works with any folder open, and the `cliPath` setting is gone.
+- The extension works with any folder open (the `cliPath` setting went in Phase 3).
 - Text appears while the model is generating, and Stop ends a request within one second.
 - One agent process runs per window, not one per request.
 - The same protocol messages pass the contract tests on both sides.
@@ -269,7 +275,7 @@ Decided:
 | 0 | `chore/repo-hygiene` | [#7](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/7) | Merged |
 | 1 | `test/ci-foundation` | [#8](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/8) | Merged |
 | 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | Merged |
-| 3 | `feat/agent-core` | — | In progress |
+| 3 | `feat/agent-core` | — | In review |
 | 4 | `feat/agent-server` | — | Proposed |
 | 5 | `feat/extension-ux` | — | Proposed |
 | 6 | `feat/evals` | — | Proposed |
