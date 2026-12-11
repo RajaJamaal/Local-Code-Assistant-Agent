@@ -137,40 +137,38 @@ def parse_args() -> argparse.Namespace:
 
 def create_simple_runner() -> QueryRunner:
     """Create a lightweight runner that does not require LangChain."""
-    from src.utils.security import SecurityValidator
+    from src.sandbox import SandboxError, Workspace
 
     def sanitize_path(path: str) -> str:
         return re.sub(r"[^\w\\-_.\\/]", "_", path)
 
     def read_file(path: str) -> str:
-        if not SecurityValidator.validate_file_path(path):
-            return "Error: Invalid file path."
         try:
-            return Path(path).read_text(encoding="utf-8")
+            return Workspace.current().read_text(path)
+        except SandboxError as exc:
+            return f"Error: {exc}"
         except FileNotFoundError:
             return f"Error: File '{path}' not found."
         except PermissionError:
             return f"Error: Permission denied reading '{path}'."
 
     def write_file(path: str, content: str) -> str:
-        if not SecurityValidator.validate_file_path(path):
-            return "Error: Invalid file path."
-        directory = os.path.dirname(path)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        Path(path).write_text(content, encoding="utf-8")
+        try:
+            Workspace.current().write_text(path, content)
+        except SandboxError as exc:
+            return f"Error: {exc}"
         return f"Successfully wrote to '{path}'"
 
     def list_directory(path: str = ".") -> str:
-        if not SecurityValidator.validate_file_path(path):
-            return "Error: Invalid directory."
         try:
-            entries = os.listdir(path)
-            return f"Directory '{path}':\n" + "\n".join(entries)
+            entries = Workspace.current().list_dir(path)
+        except SandboxError as exc:
+            return f"Error: {exc}"
         except FileNotFoundError:
             return f"Error: Directory '{path}' not found."
         except PermissionError:
             return f"Error: Permission denied accessing '{path}'."
+        return f"Directory '{path}':\n" + "\n".join(entries)
 
     def extract_filename(query: str) -> str:
         query_lower = query.lower()

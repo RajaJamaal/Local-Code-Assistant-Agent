@@ -1,11 +1,11 @@
-"""File tools and the path sandbox behind them (src/tools, src/utils/security.py)."""
+"""File tools (src/tools/file_tools.py) and the sandbox behind them (src/sandbox.py)."""
 
 from pathlib import Path
 
 import pytest
 
-from src.tools.file_tools import execute_command, list_directory, read_file, write_file
-from src.utils.security import SecurityValidator
+from src.sandbox import Workspace
+from src.tools.file_tools import list_directory, read_file, tools, write_file
 
 
 def test_write_then_read_inside_the_workspace(workspace: Path):
@@ -24,21 +24,44 @@ def test_content_is_written_exactly(workspace: Path):
     assert (workspace / "Greet.py").read_text() == content
 
 
-def test_list_directory(workspace: Path):
+def test_absolute_paths_inside_the_workspace_are_allowed(workspace: Path):
+    write_file.invoke({"file_path": str(workspace / "abs.txt"), "content": "x"})
+    assert (workspace / "abs.txt").read_text() == "x"
+
+
+def test_list_directory_hides_off_limits_folders(workspace: Path):
     (workspace / "one.py").touch()
-    assert "one.py" in list_directory.invoke({"directory_path": "."})
+    (workspace / ".git").mkdir()
+    listing = list_directory.invoke({"directory_path": "."})
+    assert "one.py" in listing
+    assert ".git" not in listing
 
 
 def test_reading_a_missing_file_is_an_error(workspace: Path):
     assert read_file.invoke({"file_path": "nope.txt"}).startswith("Error:")
 
 
+def test_commands_are_not_offered_to_the_agent():
+    assert [t.name for t in tools] == ["read_file", "write_file", "list_directory"]
+
+
 @pytest.mark.parametrize(
     "path",
-    ["../outside.txt", "/etc/passwd", ".git/config", "node_modules/x.js", "", "a/../../b.txt"],
+    [
+        "../outside.txt",
+        "/etc/passwd",
+        "a/../../b.txt",
+        ".git/config",
+        ".git/hooks/pre-commit",
+        ".vscode/tasks.json",
+        "node_modules/x.js",
+        ".venv/bin/python",
+        "",
+    ],
 )
-def test_sandbox_rejects(workspace: Path, path: str):
-    assert SecurityValidator.validate_file_path(path) is False
+def test_sandbox_refuses(workspace: Path, path: str):
+    result = write_file.invoke({"file_path": path, "content": "x"})
+    assert result.startswith("Error:"), result
 
 
 def test_writes_outside_the_workspace_are_refused(workspace: Path, tmp_path: Path):
@@ -48,30 +71,48 @@ def test_writes_outside_the_workspace_are_refused(workspace: Path, tmp_path: Pat
 
 
 @pytest.mark.finding("SEC-2")
-@pytest.mark.xfail(reason="SEC-2: containment is a string prefix check; fixed in Phase 2")
 def test_sibling_folder_sharing_the_prefix_is_outside(workspace: Path, tmp_path: Path):
-    write_file.invoke({"file_path": "../proj-evil/x.txt", "content": "x"})
+    result = write_file.invoke({"file_path": "../proj-evil/x.txt", "content": "x"})
+    assert "outside the workspace" in result
     assert not (tmp_path / "proj-evil" / "x.txt").exists()
 
 
 @pytest.mark.finding("SEC-2")
-@pytest.mark.xfail(reason="SEC-2: symlinks are not resolved; fixed in Phase 2")
 def test_symlink_out_of_the_workspace_is_refused(workspace: Path, tmp_path: Path):
     (tmp_path / "outside").mkdir()
     (workspace / "link").symlink_to(tmp_path / "outside")
-    write_file.invoke({"file_path": "link/pwned.txt", "content": "x"})
+    result = write_file.invoke({"file_path": "link/pwned.txt", "content": "x"})
+    assert "outside the workspace" in result
     assert not (tmp_path / "outside" / "pwned.txt").exists()
 
 
-@pytest.mark.finding("SEC-1")
-@pytest.mark.xfail(reason="SEC-1: the command check is a substring blocklist; fixed in Phase 2")
-def test_reordered_rm_flags_are_refused():
-    assert SecurityValidator.validate_command("rm -r -f /") is False
+@pytest.mark.finding("SEC-2")
+def test_symlinked_file_out_of_the_workspace_cannot_be_read(workspace: Path, tmp_path: Path):
+    (tmp_path / "secret.txt").write_text("key")
+    (workspace / "innocent.txt").symlink_to(tmp_path / "secret.txt")
+    assert "outside the workspace" in read_file.invoke({"file_path": "innocent.txt"})
 
 
-@pytest.mark.finding("SEC-1")
-@pytest.mark.xfail(reason="SEC-1: commands run through a shell; fixed in Phase 2")
-def test_a_command_cannot_write_outside_the_workspace(workspace: Path, tmp_path: Path):
-    (tmp_path / "outside").mkdir()
-    execute_command.invoke({"command": "echo escaped > ../outside/marker.txt"})
-    assert not (tmp_path / "outside" / "marker.txt").exists()
+@pytest.mark.finding("SEC-2")
+def test_dangling_symlink_out_of_the_workspace_is_refused(workspace: Path, tmp_path: Path):
+    (workspace / "later.txt").symlink_to(tmp_path / "not-yet.txt")
+    result = write_file.invoke({"file_path": "later.txt", "content": "x"})
+    assert "outside the workspace" in result
+    assert not (tmp_path / "not-yet.txt").exists()
+
+
+def test_symlink_inside_the_workspace_is_allowed(workspace: Path):
+    (workspace / "real").mkdir()
+    (workspace / "alias").symlink_to(workspace / "real")
+    write_file.invoke({"file_path": "alias/f.txt", "content": "x"})
+    assert (workspace / "real" / "f.txt").read_text() == "x"
+
+
+def test_reads_and_writes_are_size_capped(workspace: Path):
+    small = Workspace(workspace, max_read_bytes=10, max_write_bytes=10)
+    (workspace / "big.txt").write_text("x" * 11)
+    with pytest.raises(ValueError, match="limit"):
+        small.read_text("big.txt")
+    with pytest.raises(ValueError, match="limit"):
+        small.write_text("new.txt", "y" * 11)
+    assert not (workspace / "new.txt").exists()
