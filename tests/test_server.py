@@ -179,10 +179,10 @@ def test_cancel_stops_a_chat_within_a_second(workspace: Path):
 
 def test_one_chat_at_a_time(workspace: Path):
     async def scenario():
-        h = Harness(final("slow"), chunk_delay=0.5)
+        h = Harness(final("slow"), chunk_delay=30)
         await h.initialize(workspace)
         h.send(1, "chat", {"prompt": "First"})
-        await h.notification("chat/event")
+        await asyncio.sleep(0.2)  # the first chat is waiting on the model
         h.send(2, "chat", {"prompt": "Second"})
         assert (await h.reply(2))["error"]["code"] == ErrorCode.BUSY
         h.send(3, "cancel", {"id": 1})
