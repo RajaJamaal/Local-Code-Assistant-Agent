@@ -1,26 +1,14 @@
 
 import * as vscode from 'vscode';
+import { buildCliArgs } from './lib/cliArgs';
+import { expandEnv } from './lib/env';
+import { createNonce, renderWebviewHtml } from './lib/html';
+import { parseWebviewMessage } from './lib/messages';
+import { resolveInsideRoot } from './lib/paths';
+import { FormMessage, FormState, QueryResult } from './lib/types';
 import * as cp from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
-
-interface QueryResult {
-  response: string;
-  cwd: string;
-  filePath?: string;
-  timestamp: number;
-  prompt: string;
-  contexts?: string[];
-  backend: string;
-  model: string;
-  temperature?: number;
-  mode: string;
-  usage?: {
-    promptTokens?: number;
-    completionTokens?: number;
-    totalTokens?: number;
-  };
-}
 
 interface QueryOverrides {
   backend?: string;
@@ -29,28 +17,6 @@ interface QueryOverrides {
   temperature?: number;
   mode?: string;
   includeHistory?: boolean;
-}
-
-interface FormMessage {
-  prompt: string;
-  contexts?: string[];
-  backend?: string;
-  model?: string;
-  temperature?: number;
-  mode?: string;
-  showHistory?: boolean;
-  tipsVisible?: boolean;
-}
-
-interface FormState {
-  prompt: string;
-  contexts: string[];
-  backend: string;
-  model: string;
-  temperature: number;
-  mode: string;
-  showHistory: boolean;
-  tipsVisible: boolean;
 }
 
 interface PersistedState {
@@ -75,25 +41,14 @@ const STORAGE_KEY = 'localCodeAssistant.state';
 let extContext: vscode.ExtensionContext;
 let statusMessage = 'Ready';
 
+const DEFAULT_CLI_PATH = 'scripts/cli/langgraph_agent.py';
+
 function getConfig() {
   const config = vscode.workspace.getConfiguration('localCodeAssistant');
   const pythonDefault = process.platform === 'win32' ? 'python' : 'python3';
-  const resolvePython = (value: string) => {
-    if (!value) return pythonDefault;
-    // Expand patterns like ${env:VAR|fallback} anywhere in the string
-    const expanded = value.replace(/\$\{env:([^|}]+)(\|([^}]+))?\}/g, (_m, envName, _fb, fallback) => {
-      const envVal = process.env[envName];
-      return envVal && envVal.trim().length ? envVal : (fallback || pythonDefault);
-    });
-    if (expanded.includes('${env:')) {
-      // Fallback if something remained unresolved
-      return pythonDefault;
-    }
-    return expanded || pythonDefault;
-  };
   return {
-    pythonPath: resolvePython(config.get<string>('pythonPath', pythonDefault) ?? pythonDefault),
-    cliPath: config.get<string>('cliPath', 'scripts/cli/langgraph_agent.py'),
+    pythonPath: expandEnv(config.get<string>('pythonPath', pythonDefault) ?? '', pythonDefault),
+    cliPath: expandEnv(config.get<string>('cliPath', '') ?? '', DEFAULT_CLI_PATH),
     backend: config.get<string>('backend', 'langgraph'),
     model: config.get<string>('model', 'phi4-mini:3.8b'),
     workingDirectory: config.get<string>('workingDirectory', '')
@@ -113,15 +68,6 @@ function loadState() {
     formState = { ...formState, ...data.form, prompt: '', contexts: [] };
     responseHistory.splice(0, responseHistory.length, ...data.history.slice(-MAX_HISTORY));
   }
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function extractFilePath(response: string): string | undefined {
@@ -156,7 +102,12 @@ async function buildAugmentedContext(
   const combined = `${(baseContexts || []).join(' ')}\n${prompt}`;
   const tokens = Array.from(new Set((combined.match(/@[^\s]+/g) || []).map((t) => t.slice(1))));
   for (const token of tokens) {
-    const target = vscode.Uri.joinPath(workspaceUri, token);
+    const real = resolveInsideRoot(workspaceUri.fsPath, token);
+    if (!real) {
+      pieces.push(`@${token}: not found in the workspace, or not allowed.`);
+      continue;
+    }
+    const target = vscode.Uri.file(real);
     try {
       const stat = await vscode.workspace.fs.stat(target);
       if (stat.type === vscode.FileType.File) {
@@ -164,7 +115,11 @@ async function buildAugmentedContext(
         const text = Buffer.from(data).toString('utf8').slice(0, 8000);
         pieces.push(`@${token}:\n${text}`);
       } else if (stat.type === vscode.FileType.Directory) {
-        const files = await vscode.workspace.findFiles(`${token}/**/*`, `${token}/{.git,node_modules,.venv}/**`, 5);
+        const files = await vscode.workspace.findFiles(
+          new vscode.RelativePattern(target, '**/*'),
+          '**/{.git,.hg,.svn,.vscode,.idea,.venv,node_modules}/**',
+          5
+        );
         const rels = files.map((u) => vscode.workspace.asRelativePath(u, false));
         pieces.push(`@${token} (folder listing):\n${rels.join('\n')}`);
       }
@@ -205,10 +160,7 @@ async function runQuery(
 
   const augmentedContext = await buildAugmentedContext(baseContexts, query, workspaceFolder.uri);
 
-  const args = [resolvedCliPath, '--backend', backend, '--model', model, '--json'];
-  if (typeof temperature === 'number') args.push('--temperature', temperature.toString());
-  if (augmentedContext && augmentedContext.trim()) args.push('--context', augmentedContext);
-  args.push(query);
+  const args = buildCliArgs({ cliPath: resolvedCliPath, backend, model, temperature, query });
   output.appendLine(`Running local agent (${backend}) with model '${model}'...`);
   output.appendLine(`Python: ${config.pythonPath}`);
   output.appendLine(`Resolved CLI: ${resolvedCliPath}`);
@@ -220,6 +172,8 @@ async function runQuery(
     const start = Date.now();
     const timeoutMs = 60000;
     const child = cp.spawn(config.pythonPath, args, { cwd });
+    child.stdin.on('error', (err) => output.appendLine(`[stdin-error] ${String(err)}`));
+    child.stdin.end(augmentedContext);
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
@@ -435,47 +389,52 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     this.view = webviewView;
     webviewView.webview.options = {
       enableScripts: true,
-      localResourceRoots: [this.extensionUri]
+      localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'media')]
     };
     webviewView.webview.html = this.getHtml(webviewView.webview);
     this.postState();
 
-    webviewView.webview.onDidReceiveMessage(async (message) => {
-      if (message.command === 'runQuery') {
-        this.submitHandler(message.data as FormMessage);
+    webviewView.webview.onDidReceiveMessage(async (raw: unknown) => {
+      const message = parseWebviewMessage(raw);
+      if (!message) {
+        console.warn('[local-code-assistant] Ignored a malformed message from the webview.');
         return;
       }
-      if (message.command === 'newChat') {
-        formState.prompt = '';
-        formState.contexts = [];
-        persistState();
-        this.postState();
-        return;
-      }
-      if (message.command === 'copy') {
-        const entry = responseHistory[message.index];
-        if (!entry) return;
-        await vscode.env.clipboard.writeText(entry.response);
-        vscode.window.showInformationMessage('Response copied to clipboard.');
-      }
-      if (message.command === 'openFile') {
-        const entry = responseHistory[message.index];
-        if (!entry?.filePath) {
-          vscode.window.showErrorMessage('No file path found for this response.');
+      switch (message.command) {
+        case 'runQuery':
+          this.submitHandler(message.data);
+          return;
+        case 'newChat':
+          formState.prompt = '';
+          formState.contexts = [];
+          persistState();
+          this.postState();
+          return;
+        case 'copy': {
+          const entry = responseHistory[message.index];
+          if (!entry) return;
+          await vscode.env.clipboard.writeText(entry.response);
+          vscode.window.showInformationMessage('Response copied to clipboard.');
           return;
         }
-        const resolvedPath = path.isAbsolute(entry.filePath)
-          ? entry.filePath
-          : path.join(entry.cwd, entry.filePath);
-        if (!fs.existsSync(resolvedPath)) {
-          vscode.window.showErrorMessage(`File not found: ${resolvedPath}`);
+        case 'openFile': {
+          const entry = responseHistory[message.index];
+          if (!entry?.filePath) {
+            vscode.window.showErrorMessage('No file path found for this response.');
+            return;
+          }
+          const resolvedPath = resolveInsideRoot(entry.cwd, entry.filePath);
+          if (!resolvedPath) {
+            vscode.window.showErrorMessage(`File not found in the workspace: ${entry.filePath}`);
+            return;
+          }
+          try {
+            const doc = await vscode.workspace.openTextDocument(resolvedPath);
+            await vscode.window.showTextDocument(doc);
+          } catch (error) {
+            vscode.window.showErrorMessage(`Failed to open file: ${error}`);
+          }
           return;
-        }
-        try {
-          const doc = await vscode.workspace.openTextDocument(resolvedPath);
-          await vscode.window.showTextDocument(doc);
-        } catch (error) {
-          vscode.window.showErrorMessage(`Failed to open file: ${error}`);
         }
       }
     });
@@ -516,393 +475,17 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
 
   private getHtml(webview: vscode.Webview): string {
     const config = getConfig();
-    const entries = responseHistory
-      .slice()
-      .reverse()
-      .map((entry, displayIndex) => {
-        const originalIndex = responseHistory.length - displayIndex - 1;
-        const escapedResponse = escapeHtml(entry.response);
-        const timestamp = new Date(entry.timestamp).toLocaleTimeString();
-        const openFileButton = entry.filePath
-          ? `<button data-index="${originalIndex}" class="open-file">Open ${escapeHtml(entry.filePath)}</button>`
-          : '';
-        const usage = entry.usage
-          ? `<div class="usage">Tokens - prompt: ${entry.usage.promptTokens ?? 'n/a'}, completion: ${entry.usage.completionTokens ?? 'n/a'}, total: ${entry.usage.totalTokens ?? 'n/a'}</div>`
-          : '';
-        // History saved by older versions has a single `context` string.
-        const legacyContext = (entry as QueryResult & { context?: string }).context;
-        const ctxArray = entry.contexts ? entry.contexts : legacyContext ? [legacyContext] : [];
-        const contextBlock = ctxArray.length
-          ? `<div><em>Contexts:</em> ${escapeHtml(ctxArray.join(', '))}</div>`
-          : '';
-        return `<section class="entry">
-          <header>
-            <strong>Response ${responseHistory.length - displayIndex}</strong>
-            <span>${timestamp}</span>
-          </header>
-          <div class="meta">Mode: ${escapeHtml(entry.mode)} | Backend: ${escapeHtml(entry.backend)} | Model: ${escapeHtml(entry.model)} | Temp: ${entry.temperature ?? 'n/a'}</div>
-          <div class="actions">
-            <button data-index="${originalIndex}" class="copy">Copy</button>
-            ${openFileButton}
-          </div>
-          <div class="bubble user"><strong>You:</strong> ${escapeHtml(entry.prompt)}${contextBlock}</div>
-          <div class="bubble assistant"><strong>Assistant:</strong> ${escapedResponse}</div>
-          ${usage}
-        </section>`;
-      })
-      .join('\n');
-
-    const cspSource = webview.cspSource;
-    const defaultBackend = formState.backend ?? config.backend ?? 'langgraph';
-    const backendOptions = ['langgraph', 'simple']
-      .map((value) => `<option value="${value}" ${value === defaultBackend ? 'selected' : ''}>${value}</option>`)
-      .join('');
-    const defaultModel = escapeHtml(formState.model || config.model || 'phi4-mini:3.8b');
-    const defaultTemp = typeof formState.temperature === 'number' ? formState.temperature : 0.1;
-    const defaultPrompt = escapeHtml(formState.prompt || '');
-    const defaultContext = escapeHtml((formState.contexts || []).join(', '));
-    const defaultMode = formState.mode || 'assistant';
-    const defaultShowHistory = formState.showHistory ? 'true' : 'false';
-    const tipsVisible = formState.tipsVisible !== false;
-
-    const modeOptions = ['assistant', 'agent']
-      .map((value) => `<option value="${value}" ${value === defaultMode ? 'selected' : ''}>${value}</option>`)
-      .join('');
-
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; img-src ${cspSource}; script-src 'unsafe-inline'; style-src ${cspSource} 'unsafe-inline';">
-  <style>
-    body { font-family: sans-serif; padding: 1rem; color: #eee; background: #1e1e1e; }
-    form { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
-    textarea, select, input { width: 100%; padding: 0.4rem; border-radius: 4px; border: 1px solid #444; background: #2a2a2a; color: #eee; }
-    .dropdown { position: relative; }
-    .dropdown-list { position: absolute; top: 100%; left: 0; right: 0; max-height: 200px; overflow-y: auto; background: #1e1e1e; border: 1px solid #444; border-radius: 4px; z-index: 10; padding: 0.25rem; }
-    .dropdown-list.hidden { display: none; }
-    .dropdown-item { padding: 0.25rem 0.4rem; cursor: pointer; }
-    .dropdown-item:hover { background: #2a2a2a; }
-    label { font-size: 0.9rem; }
-    button { background: #007acc; color: #fff; border: none; padding: 0.6rem 1rem; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #1a85ff; }
-    pre { white-space: pre-wrap; background: #111; color: #eee; padding: 1rem; border-radius: 4px; }
-    .entry { border-bottom: 1px solid #333; padding-bottom: 1rem; margin-bottom: 1rem; }
-    header { display: flex; justify-content: space-between; margin-bottom: 0.25rem; }
-    .actions { margin-bottom: 0.25rem; }
-    .meta { font-size: 0.85rem; color: #ccc; margin-bottom: 0.25rem; }
-    .usage { font-size: 0.85rem; color: #aaa; }
-    .toolbar { display: flex; gap: 0.5rem; margin-bottom: 0.25rem; justify-content: space-between; align-items: center; }
-    .bubble { padding: 0.75rem; border-radius: 6px; margin-bottom: 0.4rem; }
-    .bubble.user { background: #0e639c; color: #fff; }
-    .bubble.assistant { background: #222; color: #eee; border: 1px solid #444; }
-    .controls-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-    .controls-row label { flex: 1; }
-    .temperature-display { font-variant-numeric: tabular-nums; margin-left: 0.5rem; }
-    .tips { background:#0e639c22; border:1px solid #0e639c55; padding:0.5rem 0.75rem; border-radius:4px; margin-bottom:0.5rem; display:flex; justify-content:space-between; align-items:center; }
-    .tips ul { margin:0; padding-left:1rem; }
-    .tips button { background:transparent; color:#fff; border:1px solid #555; padding:0.25rem 0.5rem; }
-    .status { font-size:0.85rem; color:#ccc; margin:0.25rem 0; }
-    .history-toggle { display:flex; gap:0.5rem; align-items:center; }
-  </style>
-</head>
-<body>
-  <h2>Local Code Assistant</h2>
-  <form id="assistant-form">
-    <div class="toolbar">
-      <div style="display:flex; gap:0.5rem; align-items:center;">
-        <button type="button" id="new-chat">New Chat</button>
-        <button type="button" id="toggle-history">History</button>
-      </div>
-      <div class="history-toggle">
-        <span class="status" id="status-line"></span>
-      </div>
-    </div>
-    ${tipsVisible ? `<div class="tips">
-      <div>
-        <strong>Getting started:</strong>
-        <ul>
-          <li>Type a prompt and click Run.</li>
-          <li>Use @file to add context.</li>
-          <li>Pick backend/model as needed.</li>
-        </ul>
-      </div>
-      <button type="button" id="dismiss-tips">Dismiss</button>
-    </div>` : ''}
-    <label>
-      Prompt
-      <textarea id="prompt" rows="3" placeholder="Ask the assistant...">${defaultPrompt}</textarea>
-    </label>
-    <label>
-      Context (optional, use @ to reference files/folders)
-      <div class="dropdown">
-        <input id="context" placeholder="Add system context or file summary..." value="${defaultContext}" />
-        <div id="context-dropdown" class="dropdown-list hidden"></div>
-      </div>
-    </label>
-    <div class="controls-row">
-      <label>Backend
-        <select id="backend">${backendOptions}</select>
-      </label>
-      <label>Model
-        <input id="model" value="${defaultModel}" />
-      </label>
-    </div>
-    <div class="controls-row">
-      <label>Mode
-        <select id="mode">${modeOptions}</select>
-      </label>
-    </div>
-    <div class="controls-row">
-      <label>Temperature
-        <input type="range" id="temperature" min="0" max="1" step="0.05" value="${defaultTemp}" />
-      </label>
-      <span class="temperature-display" id="temperature-label">${defaultTemp.toFixed(2)}</span>
-    </div>
-    <button type="submit">Run</button>
-  </form>
-  <section id="responses">
-    ${entries || '<p>No responses yet. Submit a prompt to begin.</p>'}
-  </section>
-  <script>
-    (function () {
-      const vscode = acquireVsCodeApi();
-
-      const form = document.getElementById('assistant-form');
-      const promptEl = document.getElementById('prompt');
-      const contextEl = document.getElementById('context');
-      const dropdownEl = document.getElementById('context-dropdown');
-      const backendEl = document.getElementById('backend');
-      const modelEl = document.getElementById('model');
-      const modeEl = document.getElementById('mode');
-      const tempSlider = document.getElementById('temperature');
-      const tempLabel = document.getElementById('temperature-label');
-      var suggestionPool = [];
-      const newChatBtn = document.getElementById('new-chat');
-      const toggleHistoryBtn = document.getElementById('toggle-history');
-      const statusLine = document.getElementById('status-line');
-      const tipsDismiss = document.getElementById('dismiss-tips');
-      const tipsContainer = document.querySelector('.tips');
-      const responsesEl = document.getElementById('responses');
-
-      function readFormState() {
-        const rawContext = contextEl && 'value' in contextEl ? contextEl.value : '';
-        const contexts = rawContext
-          .split(',')
-          .map((s) => s.trim())
-          .filter((s) => s.length > 0);
-        return {
-          prompt: promptEl && 'value' in promptEl ? promptEl.value : '',
-          contexts: contexts,
-          backend: backendEl && 'value' in backendEl ? backendEl.value : 'langgraph',
-          model: modelEl && 'value' in modelEl ? modelEl.value : '',
-          temperature: tempSlider && 'value' in tempSlider ? Number(tempSlider.value) : 0.1,
-          mode: modeEl && 'value' in modeEl ? modeEl.value : 'assistant'
-        };
-      }
-
-      var state = vscode.getState() || { ...readFormState(), showHistory: ${defaultShowHistory}, tipsVisible: ${tipsVisible ? 'true' : 'false'}, status: 'Ready' };
-
-      function applyStateToForm() {
-        if (promptEl && 'value' in promptEl) promptEl.value = state.prompt || '';
-        const ctxs = Array.isArray(state.contexts)
-          ? state.contexts
-          : state.context
-          ? [state.context]
-          : [];
-        if (contextEl && 'value' in contextEl) contextEl.value = ctxs.join(', ');
-        if (backendEl && 'value' in backendEl) backendEl.value = state.backend || 'langgraph';
-        if (modelEl && 'value' in modelEl) modelEl.value = state.model || '';
-        if (modeEl && 'value' in modeEl) modeEl.value = state.mode || 'assistant';
-        if (tempSlider && 'value' in tempSlider) {
-          tempSlider.value = String(typeof state.temperature === 'number' ? state.temperature : 0.1);
-        }
-        if (tempLabel) {
-          var t = typeof state.temperature === 'number' ? state.temperature : 0.1;
-          tempLabel.textContent = t.toFixed(2);
-        }
-        if (statusLine && state.status) statusLine.textContent = state.status;
-        if (responsesEl) responsesEl.style.display = state.showHistory ? 'block' : 'none';
-        if (!state.tipsVisible && tipsContainer) {
-          tipsContainer.remove();
-        }
-      }
-
-      function saveStateFromForm() {
-        state = { ...state, ...readFormState() };
-        vscode.setState(state);
-        if (tempLabel) {
-          var t = typeof state.temperature === 'number' ? state.temperature : 0.1;
-          tempLabel.textContent = t.toFixed(2);
-        }
-      }
-
-      function clearInputs() {
-        if (promptEl && 'value' in promptEl) promptEl.value = '';
-        if (contextEl && 'value' in contextEl) contextEl.value = '';
-        state.prompt = '';
-        state.contexts = [];
-        vscode.setState(state);
-      }
-
-      if (newChatBtn && 'addEventListener' in newChatBtn) {
-        newChatBtn.addEventListener('click', function () {
-          clearInputs();
-          vscode.postMessage({ command: 'newChat' });
-        });
-      }
-
-      if (toggleHistoryBtn && 'addEventListener' in toggleHistoryBtn) {
-        toggleHistoryBtn.addEventListener('click', function () {
-          state.showHistory = !state.showHistory;
-          if (responsesEl) responsesEl.style.display = state.showHistory ? 'block' : 'none';
-          vscode.setState(state);
-        });
-      }
-
-      if (tipsDismiss && 'addEventListener' in tipsDismiss) {
-        tipsDismiss.addEventListener('click', function () {
-          if (tipsContainer) tipsContainer.remove();
-          state.tipsVisible = false;
-          vscode.setState(state);
-        });
-      }
-
-      function getFilterToken() {
-        const raw = contextEl && 'value' in contextEl ? contextEl.value : '';
-        const parts = raw.split(',');
-        return parts[parts.length - 1].trim();
-      }
-
-      function setContexts(list) {
-        if (!contextEl || !('value' in contextEl)) return;
-        contextEl.value = list.join(', ') + (list.length ? ', ' : '');
-        saveStateFromForm();
-      }
-
-      function renderSuggestions(filterText) {
-        if (!dropdownEl) return;
-        const filter = filterText ? filterText.toLowerCase() : '';
-        const matches = suggestionPool
-          .filter(function (s) { return !filter || s.toLowerCase().includes(filter); })
-          .slice(0, 30);
-        if (!matches.length || !filterText.startsWith('@')) {
-          dropdownEl.classList.add('hidden');
-          dropdownEl.innerHTML = '';
-          return;
-        }
-        dropdownEl.innerHTML = matches
-          .map(function (item) { return '<div class="dropdown-item" data-value="' + item + '">' + item + '</div>'; })
-          .join('');
-        dropdownEl.classList.remove('hidden');
-        dropdownEl.querySelectorAll('.dropdown-item').forEach(function (el) {
-          el.addEventListener('mousedown', function (evt) {
-            evt.preventDefault();
-            const value = el.getAttribute('data-value');
-            if (!value) return;
-            const current = readFormState().contexts;
-            if (!current.includes(value)) {
-              current.push(value);
-            }
-            setContexts(current);
-            dropdownEl.classList.add('hidden');
-          });
-        });
-      }
-
-      applyStateToForm();
-
-      if (tempSlider && tempLabel) {
-        tempSlider.addEventListener('input', function () {
-          tempLabel.textContent = Number(tempSlider.value).toFixed(2);
-          saveStateFromForm();
-        });
-      }
-
-      if (promptEl && 'addEventListener' in promptEl) {
-        promptEl.addEventListener('input', saveStateFromForm);
-      }
-      if (contextEl && 'addEventListener' in contextEl) {
-        contextEl.addEventListener('input', function () {
-          saveStateFromForm();
-          renderSuggestions(getFilterToken());
-        });
-        contextEl.addEventListener('focus', function () {
-          renderSuggestions(getFilterToken());
-        });
-        contextEl.addEventListener('blur', function () {
-          setTimeout(function () {
-            if (dropdownEl) dropdownEl.classList.add('hidden');
-          }, 150);
-        });
-      }
-      if (backendEl && 'addEventListener' in backendEl) {
-        backendEl.addEventListener('change', saveStateFromForm);
-      }
-      if (modelEl && 'addEventListener' in modelEl) {
-        modelEl.addEventListener('input', saveStateFromForm);
-      }
-      if (modeEl && 'addEventListener' in modeEl) {
-        modeEl.addEventListener('change', saveStateFromForm);
-      }
-
-      if (form) {
-        form.addEventListener('submit', function (event) {
-          event.preventDefault();
-          saveStateFromForm();
-
-          const current = readFormState();
-          vscode.postMessage({
-            command: 'runQuery',
-            data: {
-              prompt: current.prompt,
-              contexts: current.contexts,
-              backend: current.backend,
-              model: current.model,
-              temperature: current.temperature,
-              mode: current.mode,
-              showHistory: state.showHistory,
-              tipsVisible: state.tipsVisible
-            }
-          });
-          // keep inputs; user may chain prompts
-        });
-      }
-
-      window.addEventListener('message', function (event) {
-        const message = event.data;
-        if (!message) return;
-        if (message.command === 'hydrate' || message.command === 'suggestions') {
-          if (message.status && statusLine) statusLine.textContent = message.status;
-          if (message.formState) {
-            state = { ...state, ...message.formState };
-            vscode.setState(state);
-            applyStateToForm();
-          }
-          if (Array.isArray(message.suggestions)) {
-            suggestionPool = message.suggestions;
-            renderSuggestions(getFilterToken());
-          }
-        }
-      });
-
-      document.querySelectorAll('.copy').forEach(function (button) {
-        button.addEventListener('click', function () {
-          const index = Number(button.getAttribute('data-index'));
-          vscode.postMessage({ command: 'copy', index: index });
-        });
-      });
-      document.querySelectorAll('.open-file').forEach(function (button) {
-        button.addEventListener('click', function () {
-          const index = Number(button.getAttribute('data-index'));
-          vscode.postMessage({ command: 'openFile', index: index });
-        });
-      });
-    })();
-  </script>
-</body>
-</html>`;
+    const media = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', file)).toString();
+    return renderWebviewHtml({
+      cspSource: webview.cspSource,
+      nonce: createNonce(),
+      scriptUri: media('webview.js'),
+      styleUri: media('webview.css'),
+      history: responseHistory,
+      form: formState,
+      defaultBackend: config.backend,
+      defaultModel: config.model
+    });
   }
 
   addResponse(result: QueryResult) {

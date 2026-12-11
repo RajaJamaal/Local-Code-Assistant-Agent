@@ -3,6 +3,4 @@
 *
 !.gitignore
 !README.md
-!.vscode/
-!.vscode/settings.json
 !math_ops.py

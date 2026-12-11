@@ -4,3 +4,6 @@ node_modules/**
 *.ts
 **/*.map
 eslint.config.mjs
+tsconfig.test.json
+test/**
+out/**

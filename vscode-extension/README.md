@@ -16,11 +16,13 @@ Use the “Local Code Assistant: Run Query” command from the palette to ask th
 
 ### Settings
 
-- `localCodeAssistant.pythonPath` – Python executable (defaults to `python3` / `python` on Windows).
-- `localCodeAssistant.cliPath` – Path to `scripts/cli/langgraph_agent.py` relative to the workspace.
+- `localCodeAssistant.pythonPath` – Python executable (defaults to `$LOCAL_CODE_ASSISTANT_PYTHON`, else `python3`). Machine-scoped.
+- `localCodeAssistant.cliPath` – Path to `scripts/cli/langgraph_agent.py`, relative to the workspace or absolute (defaults to `$LOCAL_CODE_ASSISTANT_CLI`). Machine-scoped.
 - `localCodeAssistant.backend` – Choose between `langgraph` (LLM) or `simple` (heuristic) backend.
 - `localCodeAssistant.model` – Ollama model passed to the CLI.
-- `localCodeAssistant.workingDirectory` – Override working directory (defaults to first workspace folder).
+- `localCodeAssistant.workingDirectory` – Override working directory (defaults to first workspace folder). Machine-scoped.
+
+Machine-scoped settings can be set only in user settings, never by a workspace. The extension does not run in untrusted workspaces.
 
 ### Commands
 

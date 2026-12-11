@@ -1,0 +1,98 @@
+/**
+ * Validation of messages from the webview (audit SEC-6).
+ *
+ * The webview is a browser page; a script injected into it could post
+ * anything. Every message is checked against its expected shape before the
+ * extension acts on it, and anything else is dropped.
+ */
+
+import { BACKENDS, FormMessage, MODES } from './types';
+
+export type WebviewMessage =
+  | { command: 'runQuery'; data: FormMessage }
+  | { command: 'newChat' }
+  | { command: 'copy'; index: number }
+  | { command: 'openFile'; index: number };
+
+export const LIMITS = {
+  promptChars: 32_000,
+  contexts: 50,
+  contextChars: 1_000,
+} as const;
+
+/** Ollama model names such as `phi4-mini:3.8b` or `library/qwen2.5-coder:3b`. */
+const MODEL_NAME = /^[A-Za-z0-9][\w.:/-]{0,127}$/;
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isIndex(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function optional<T>(value: unknown, check: (v: unknown) => v is T): value is T | undefined {
+  return value === undefined || check(value);
+}
+
+function isOneOf<T extends string>(options: readonly T[]) {
+  return (value: unknown): value is T => typeof value === 'string' && (options as readonly string[]).includes(value);
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+function isModel(value: unknown): value is string {
+  return typeof value === 'string' && MODEL_NAME.test(value);
+}
+
+function isTemperature(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 2;
+}
+
+function isContexts(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= LIMITS.contexts &&
+    value.every((c) => typeof c === 'string' && c.length <= LIMITS.contextChars)
+  );
+}
+
+function parseForm(data: unknown): FormMessage | undefined {
+  if (!isObject(data)) return undefined;
+  const { prompt, contexts, backend, model, temperature, mode, showHistory, tipsVisible } = data;
+  if (typeof prompt !== 'string' || prompt.length > LIMITS.promptChars) return undefined;
+  if (
+    !optional(contexts, isContexts) ||
+    !optional(backend, isOneOf(BACKENDS)) ||
+    !optional(model, isModel) ||
+    !optional(temperature, isTemperature) ||
+    !optional(mode, isOneOf(MODES)) ||
+    !optional(showHistory, isBoolean) ||
+    !optional(tipsVisible, isBoolean)
+  ) {
+    return undefined;
+  }
+  return { prompt, contexts, backend, model, temperature, mode, showHistory, tipsVisible };
+}
+
+/** Returns the message if it is well formed, otherwise undefined. */
+export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
+  if (!isObject(raw)) return undefined;
+  switch (raw.command) {
+    case 'runQuery': {
+      const data = parseForm(raw.data);
+      return data ? { command: 'runQuery', data } : undefined;
+    }
+    case 'newChat':
+      return { command: 'newChat' };
+    case 'copy':
+    case 'openFile':
+      return isIndex(raw.index) ? { command: raw.command, index: raw.index } : undefined;
+    default:
+      return undefined;
+  }
+}

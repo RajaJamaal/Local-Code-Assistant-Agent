@@ -5,6 +5,7 @@ test_cli_langgraph_mock.py, run in a temporary workspace instead of the
 repository root.
 """
 
+import io
 import json
 import os
 from pathlib import Path
@@ -71,3 +72,36 @@ def test_model_failure_is_reported_as_failure(cli, fake_llm, workspace, capsys):
     runner = cli.create_runner("langgraph", "phi4-mini:3.8b", 0.1)
     cli.run_and_report(runner, "Say hi", None, True)
     assert last_json(capsys.readouterr().out)["success"] is False
+
+
+@pytest.mark.finding("PERF-3")
+def test_context_is_read_from_stdin(cli, monkeypatch, capsys):
+    """The extension sends context over stdin, not as a command-line argument."""
+    seen: list[str | None] = []
+
+    def runner(query: str, context: str | None) -> str:
+        seen.append(context)
+        return "ok"
+
+    def fake_runner(backend, model, temperature):
+        return runner
+
+    monkeypatch.setattr(cli, "create_runner", fake_runner)
+    monkeypatch.setattr("sys.stdin", io.StringIO("Open file: a.py\n" + "x" * 200_000))
+    cli.main(["--context-stdin", "--json", "Explain a.py"])
+    assert seen[0] is not None and seen[0].startswith("Open file: a.py")
+    assert len(seen[0]) > 200_000
+    assert last_json(capsys.readouterr().out)["success"] is True
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--context-stdin"],
+        ["--context-stdin", "--context", "x", "q"],
+        ["--context-stdin", "-i", "q"],
+    ],
+)
+def test_context_stdin_needs_a_single_command(cli, argv):
+    with pytest.raises(SystemExit):
+        cli.parse_args(argv)
