@@ -168,7 +168,7 @@ async function buildAugmentedContext(
         const rels = files.map((u) => vscode.workspace.asRelativePath(u, false));
         pieces.push(`@${token} (folder listing):\n${rels.join('\n')}`);
       }
-    } catch (err) {
+    } catch {
       // ignore missing
     }
   }
@@ -226,7 +226,7 @@ async function runQuery(
       output.appendLine(`[timeout] No response after ${timeoutMs / 1000}s, killing process.`);
       try {
         child.kill('SIGKILL');
-      } catch (err) {
+      } catch {
         // ignore
       }
     }, timeoutMs);
@@ -278,7 +278,7 @@ async function runQuery(
           mode,
           usage
         });
-      } catch (error) {
+      } catch {
         output.appendLine('Raw output:');
         output.appendLine(stdout);
         reject(new Error('Failed to parse agent output. Check the output channel for details.'));
@@ -509,7 +509,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       const prefixed = rel.map((p) => `@${p}`);
       // Limit total suggestions to keep the dropdown compact
       return Array.from(new Set(prefixed)).slice(0, 30);
-    } catch (err) {
+    } catch {
       return [];
     }
   }
@@ -529,11 +529,9 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         const usage = entry.usage
           ? `<div class="usage">Tokens - prompt: ${entry.usage.promptTokens ?? 'n/a'}, completion: ${entry.usage.completionTokens ?? 'n/a'}, total: ${entry.usage.totalTokens ?? 'n/a'}</div>`
           : '';
-        const ctxArray = entry.contexts
-          ? entry.contexts
-          : (entry as any).context
-          ? [(entry as any).context]
-          : [];
+        // History saved by older versions has a single `context` string.
+        const legacyContext = (entry as QueryResult & { context?: string }).context;
+        const ctxArray = entry.contexts ? entry.contexts : legacyContext ? [legacyContext] : [];
         const contextBlock = ctxArray.length
           ? `<div><em>Contexts:</em> ${escapeHtml(ctxArray.join(', '))}</div>`
           : '';

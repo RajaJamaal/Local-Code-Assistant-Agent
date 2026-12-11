@@ -1,0 +1,8 @@
+# The assistant writes files here while you try it out. Keep only the
+# starting files in git.
+*
+!.gitignore
+!README.md
+!.vscode/
+!.vscode/settings.json
+!math_ops.py

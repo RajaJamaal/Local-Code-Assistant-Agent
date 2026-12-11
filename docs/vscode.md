@@ -11,15 +11,12 @@ This repository ships with a minimal VSCode extension (`vscode-extension/`) that
 ## Build & Launch
 
 ```bash
-cd vscode-extension
-npm install
-npm run compile
-# (optional) package for local install
-npm install -g @vscode/vsce
-vsce package
+make setup                          # Python and npm dependencies
+cd vscode-extension && npm run compile
+npm run package:vsix                # optional: package for a local install
 ```
 
-Open the `vscode-extension/` folder in VSCode and press `F5` to start an **Extension Development Host**. Inside that window you can trigger:
+Open the repository root in VS Code and press `F5`. That compiles the extension and starts an **Extension Development Host** on `examples/sample-workspace`, already wired to this repository's CLI and `.venv`. Inside that window you can trigger:
 
 - **Local Code Assistant: Run Query** – prompt for any command
 - **Local Code Assistant: Use Selection** – send current selection (+ optional instructions) to the CLI

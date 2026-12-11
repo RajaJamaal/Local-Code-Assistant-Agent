@@ -1,5 +1,7 @@
 {
     "recommendations": [
-        "local-dev.local-code-assistant"
+        "charliermarsh.ruff",
+        "dbaeumer.vscode-eslint",
+        "ms-python.python"
     ]
 }

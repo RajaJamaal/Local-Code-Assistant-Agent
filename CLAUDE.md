@@ -7,7 +7,8 @@ This file is for Claude Code and other coding agents working in this repository.
 - One branch per roadmap phase, named `type/short-scope` (for example `fix/security-hardening`).
 - Branch each phase from an up-to-date `main`, and only after the previous phase's pull request has merged. Do not stack branches.
 - Small [Conventional Commits](https://www.conventionalcommits.org/), such as `feat(agent): …`, `fix(extension): …` or `docs: …`. Each commit does one thing and builds on its own.
-- Before every push, lint, type checks and tests pass locally (`make test-all` until Phase 1 adds `make check`). Every behaviour change ships with tests.
+- Before every push, `make check` passes locally: lint, type checks and tests. Every behaviour change ships with tests.
+- A known bug gets a strict `xfail` test marked with its audit finding (`@pytest.mark.finding("SEC-2")`). A fix removes the marker in the same commit. `uv run pytest --runxfail -m finding` shows that each remaining one still fails on its assertion.
 - Every pull request has:
   - a description with Why, What changed, How verified and Follow-ups (see `.github/pull_request_template.md`)
   - a CHANGELOG entry under `Unreleased`
@@ -33,6 +34,7 @@ Pushing a feature branch and opening its pull request do not need approval.
 - Generated files are never committed: `.venv/`, `node_modules/`, `dist/`, `*.vsix`, bytecode, logs and test outputs. `.gitignore` covers them.
 - Tests and scripts must not write into the repository root. Use a temporary directory.
 - Do not edit `vscode-extension/dist/`. Edit `vscode-extension/src/` and run `npm run compile`.
+- Checking out a commit from before Phase 0 (including the old branches) tracks `.venv/`, `node_modules/` and `dist/`. Leaving it again deletes them from disk. Run `make setup` and `npm run compile` afterwards.
 
 ## Local environment
 

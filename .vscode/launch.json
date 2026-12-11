@@ -1,0 +1,19 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Extension (sample workspace)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/vscode-extension",
+        "${workspaceFolder}/examples/sample-workspace"
+      ],
+      "env": {
+        "LOCAL_CODE_ASSISTANT_PYTHON": "${workspaceFolder}/.venv/bin/python"
+      },
+      "outFiles": ["${workspaceFolder}/vscode-extension/dist/**/*.js"],
+      "preLaunchTask": "compile extension"
+    }
+  ]
+}
