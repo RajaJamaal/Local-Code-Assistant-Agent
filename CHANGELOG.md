@@ -29,6 +29,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - CI builds the extension on Node 22 LTS instead of end-of-life Node 18.
+- The extension lints with ESLint 10. TypeScript stays on 5.9, because typescript-eslint does not support TypeScript 7 yet.
+- Dependabot groups only minor and patch updates; each major update gets its own pull request, and TypeScript majors are held.
 - Python code is formatted with ruff, and its lint and type errors are fixed without changes in behaviour.
 - The Makefile and CI install with `uv sync --locked` and run the tests with `uv run`.
 - The README states what works today and what does not.
