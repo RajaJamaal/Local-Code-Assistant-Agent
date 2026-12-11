@@ -23,8 +23,9 @@ typecheck:        ## mypy and the TypeScript compiler
 	uv run --locked mypy
 	cd vscode-extension && npx tsc -p ./ --noEmit
 
-test:             ## pytest with branch coverage
+test:             ## pytest with branch coverage, and the extension's unit tests
 	uv run --locked pytest --cov
+	cd vscode-extension && npm test --silent
 
 audit:            ## Known vulnerabilities in the locked dependencies
 	uv export --frozen --no-dev --no-emit-project --format requirements-txt --quiet > $(PY_REQS)
