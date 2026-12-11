@@ -29,3 +29,11 @@ header { display: flex; justify-content: space-between; margin-bottom: 0.25rem; 
 .status { font-size:0.85rem; color:#ccc; margin:0.25rem 0; }
 .history-toggle { display:flex; gap:0.5rem; align-items:center; }
 .toolbar-buttons { display: flex; gap: 0.5rem; align-items: center; }
+.live { border: 1px solid #444; border-radius: 6px; padding: 0.5rem; margin-bottom: 1rem; }
+.live.hidden { display: none; }
+.live-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; }
+#stop { background: #a1260d; padding: 0.3rem 0.8rem; }
+#stop:disabled, #run:disabled { opacity: 0.5; cursor: default; }
+#live-steps { margin: 0 0 0.4rem; padding-left: 1.2rem; font-size: 0.85rem; color: #ccc; }
+#live-text { white-space: pre-wrap; }
+#live-text:empty { display: none; }

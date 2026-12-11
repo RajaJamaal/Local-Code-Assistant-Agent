@@ -31,10 +31,12 @@ Since Phase 3 every finding with a test passes, so no `xfail` tests remain. The 
 | SEC-4 | `vscode-extension/test/paths.test.ts` | passes (Phase 2) |
 | SEC-6 | `vscode-extension/test/messages.test.ts`, `manifest.test.ts` | passes (Phase 2) |
 | PERF-1 | `test_budget.py`; `vscode-extension/test/context.test.ts` (no open editors are sent) | passes (Phase 3, agent and context side) |
-| PERF-3 | `test_cli.py::test_context_is_read_from_stdin`, `vscode-extension/test/cliArgs.test.ts` | passes (Phase 2) |
+| PERF-2 | `test_server.py`: streaming, `test_cancel_stops_a_chat_within_a_second`, `test_one_chat_at_a_time`, `test_serve_over_stdio` (several chats, one process); `vscode-extension/test/agentClient.test.ts` (one process for every chat, cancel, restart with backoff); the contract tests `test_protocol.py` and `protocol.test.ts` | passes (Phase 4) |
+| PERF-3 | `test_cli.py::test_context_is_read_from_stdin`; `vscode-extension/test/agentClient.test.ts` (the agent's arguments are fixed; the context travels in the `chat` request) | passes (Phase 2, Phase 4) |
+| CORE-3 | `vscode-extension/test/agentClient.test.ts` (the agent runs as `python -m lca serve --stdio` in the workspace folder, with no script path) | passes (Phase 4) |
 | BUG-1 | Removed with the keyword backend ([ADR-0003](../docs/adr/0003-remove-keyword-backend.md)) | fixed by removal (Phase 3) |
 | BUG-2 | `test_cli.py` imports the whole agent in a subprocess, in CI's fresh `uv sync --locked` environment | passes (fixed in Phase 0) |
-| BUG-3 | `test_cli.py::test_ollama_unreachable_is_a_clear_failure`, `test_agent.py::test_model_errors_are_failures_with_a_clear_message`, `vscode-extension/test/agentOutput.test.ts` | passes (Phase 3) |
+| BUG-3 | `test_cli.py::test_ollama_unreachable_is_a_clear_failure`, `test_agent.py::test_model_errors_are_failures_with_a_clear_message`, `vscode-extension/test/agentClient.test.ts` (a crash, a missing interpreter or `lca` package, and JSON-RPC errors become messages that say what to do) | passes (Phase 3, Phase 4) |
 | BUG-4 | Removed with the keyword agent ([ADR-0003](../docs/adr/0003-remove-keyword-backend.md)) | fixed by removal (Phase 3) |
 | BUG-6 | `test_agent.py::test_running_writes_nothing_but_the_requested_files`; the type errors are checked by mypy | passes (Phase 3) |
 | HYG-2 | This suite replaces `tests/manual` | done |
@@ -42,6 +44,6 @@ Since Phase 3 every finding with a test passes, so no `xfail` tests remain. The 
 
 Not covered by a test yet, and why:
 
-- **In the extension's VS Code glue: CORE-3, PERF-2, BUG-5, BUG-7.** They need VS Code itself; Phase 5 adds `@vscode/test-electron`. The extension's pure logic lives in `vscode-extension/src/lib/`, which `npm test` covers with `node:test` and jsdom.
+- **In the extension's VS Code glue: BUG-5, BUG-7, and the VS Code side of CORE-3 and PERF-2** (the progress notification, the approval dialog). They need VS Code itself and are checked by hand with F5; Phase 5 adds `@vscode/test-electron`. The extension's pure logic lives in `vscode-extension/src/lib/`, which `npm test` covers with `node:test` and jsdom.
 - **About the model or the machine: CORE-2, PERF-4, and PERF-1's timing.** A fake model cannot show them. The Phase 3 pull request records real runs; Phase 6's evaluation harness measures them properly.
 - **About the repository, not the code: HYG-1, HYG-3, HYG-5, HYG-6, SEC-5, DOC-1, DOC-2, DOC-3.** CI's audit jobs cover SEC-5.

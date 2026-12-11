@@ -1,13 +1,15 @@
+import * as cp from 'child_process';
 import * as vscode from 'vscode';
-import { describeFailure, parseAgentOutput } from './lib/agentOutput';
-import { buildAgentArgs } from './lib/cliArgs';
+import { AgentClient, AgentError } from './lib/agentClient';
 import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
 import { expandEnv } from './lib/env';
+import { describeEvent } from './lib/events';
 import { createNonce, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
 import { resolveInsideRoot } from './lib/paths';
-import { FormMessage, FormState, QueryResult } from './lib/types';
-import * as cp from 'child_process';
+import { ApprovalRequestedParams, Strategy } from './lib/protocol';
+import { formatCommand } from './lib/quote';
+import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
 
 interface QueryOverrides {
   strategy?: string;
@@ -35,14 +37,12 @@ let formState: FormState = {
 const MAX_HISTORY = 20;
 const STORAGE_KEY = 'localCodeAssistant.state';
 let extContext: vscode.ExtensionContext;
-let statusMessage = 'Ready';
+const statusMessage = 'Ready';
 
-/**
- * How long a request may run before the extension stops it. A task of three
- * model steps takes about a minute on a laptop CPU. Phase 4 replaces this
- * limit with streaming and a Stop button.
- */
-const REQUEST_TIMEOUT_MS = 300_000;
+/** The agent for this window (ADR-0005); created by the first request. */
+let agent: AgentClient | undefined;
+/** Stops the request in progress, from the notification's Cancel or the sidebar's Stop. */
+let activeRequest: AbortController | undefined;
 
 function getConfig() {
   const config = vscode.workspace.getConfiguration('localCodeAssistant');
@@ -51,7 +51,8 @@ function getConfig() {
     pythonPath: expandEnv(config.get<string>('pythonPath', pythonDefault) ?? '', pythonDefault),
     strategy: config.get<string>('toolCalling', 'constrained'),
     model: config.get<string>('model', 'phi4-mini:3.8b'),
-    workingDirectory: config.get<string>('workingDirectory', '')
+    workingDirectory: config.get<string>('workingDirectory', ''),
+    allowCommands: config.get<boolean>('allowCommands', false)
   };
 }
 
@@ -124,18 +125,74 @@ async function buildContext(contexts: string[], prompt: string, root: string, in
   });
 }
 
+function asStrategy(value: string | undefined): Strategy | undefined {
+  return (STRATEGIES as readonly string[]).includes(value ?? '') ? (value as Strategy) : undefined;
+}
+
+/** Ask before the agent runs a command (ADR-0008). Only an explicit Run approves it. */
+async function approveCommand(request: ApprovalRequestedParams): Promise<boolean> {
+  const choice = await vscode.window.showWarningMessage(
+    'The Local Code Assistant wants to run a command.',
+    {
+      modal: true,
+      detail:
+        `${formatCommand(request.command)}\n\nIn: ${request.cwd}\n\n` +
+        'It runs with your permissions, without a shell. Choose Run only if you know what it does.'
+    },
+    'Run'
+  );
+  return choice === 'Run';
+}
+
+/** The agent client, created for the current settings and folder on first use. */
+function getAgent(output: vscode.OutputChannel, cwd: string): AgentClient {
+  if (!agent) {
+    const config = getConfig();
+    agent = new AgentClient({
+      pythonPath: config.pythonPath,
+      cwd,
+      init: {
+        workspace: cwd,
+        model: config.model,
+        strategy: asStrategy(config.strategy),
+        allowCommands: config.allowCommands
+      },
+      spawn: (command, args, options) => cp.spawn(command, args, { cwd: options.cwd, stdio: 'pipe' }),
+      approve: approveCommand,
+      log: (line) => output.appendLine(line)
+    });
+  }
+  return agent;
+}
+
+/** Stop the agent process; the next request starts a new one with the current settings. */
+async function resetAgent(output: vscode.OutputChannel, reason: string): Promise<void> {
+  const old = agent;
+  agent = undefined;
+  if (old?.running) output.appendLine(`[agent] Restarting: ${reason}.`);
+  await old?.dispose();
+}
+
+interface QueryCallbacks {
+  onStep(text: string): void;
+  onText(delta: string): void;
+}
+
+/** Runs one request. Resolves to undefined when it was stopped or could not start. */
 async function runQuery(
   query: string,
   output: vscode.OutputChannel,
+  signal: AbortSignal,
+  callbacks: QueryCallbacks,
   overrides?: QueryOverrides,
   includeSelection = true
-): Promise<QueryResult | null> {
+): Promise<QueryResult | undefined> {
   const config = getConfig();
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
 
   if (!workspaceFolder) {
     vscode.window.showErrorMessage('Open a folder before running the assistant: it works on the files in that folder.');
-    return null;
+    return undefined;
   }
 
   const cwd = config.workingDirectory ? config.workingDirectory : workspaceFolder.uri.fsPath;
@@ -145,83 +202,101 @@ async function runQuery(
   const baseContexts = overrides?.contexts ?? formState.contexts ?? [];
 
   const context = await buildContext(baseContexts, query, workspaceFolder.uri.fsPath, includeSelection);
-  const args = buildAgentArgs({ model, strategy, temperature, query });
-  output.appendLine(`Running the agent with ${model} (${strategy} tool calling)...`);
-  output.appendLine(`Python: ${config.pythonPath}`);
-  output.appendLine(`Workspace: ${cwd}`);
-  output.appendLine(`Args: ${JSON.stringify(args)}`);
-  output.appendLine(`Context: ${Buffer.byteLength(context, 'utf8')} bytes`);
+  output.appendLine(`Request: ${model}, ${strategy} tool calling, ${Buffer.byteLength(context, 'utf8')} bytes of context.`);
 
-  return new Promise<QueryResult>((resolve, reject) => {
-    const start = Date.now();
-    const child = cp.spawn(config.pythonPath, args, { cwd });
-    child.stdin.on('error', (err) => output.appendLine(`[stdin-error] ${String(err)}`));
-    child.stdin.end(context);
-    let stdout = '';
-    let stderr = '';
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      output.appendLine(`[timeout] No result after ${REQUEST_TIMEOUT_MS / 1000} s; stopping the agent.`);
-      child.kill('SIGKILL');
-    }, REQUEST_TIMEOUT_MS);
+  const result = await getAgent(output, cwd).chat(
+    { prompt: query, context: context || undefined, model, strategy: asStrategy(strategy), temperature },
+    {
+      onText: callbacks.onText,
+      onEvent: (event) => {
+        const line = describeEvent(event);
+        if (line) {
+          output.appendLine(line);
+          callbacks.onStep(line);
+        }
+      }
+    },
+    signal
+  );
+  output.appendLine(`[done] success=${result.success} steps=${result.steps} in ${result.elapsedSeconds} s`);
+  if (result.cancelled) return undefined;
+  if (!result.success) throw new AgentError(result.error ?? 'The agent failed without saying why.');
+  const response = result.response ?? '';
+  output.appendLine(response);
+  return {
+    response,
+    cwd,
+    filePath: result.filesWritten[0],
+    timestamp: Date.now(),
+    prompt: query,
+    contexts: baseContexts.length ? baseContexts : undefined,
+    strategy,
+    model,
+    temperature,
+    steps: result.steps,
+    elapsedSeconds: result.elapsedSeconds,
+    usage: {
+      promptTokens: result.usage.inputTokens,
+      completionTokens: result.usage.outputTokens,
+      totalTokens: result.usage.totalTokens
+    }
+  };
+}
 
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      output.appendLine(`[spawn-error] ${String(err)}`);
-      reject(new Error(`Could not start ${config.pythonPath}: ${err.message}. Check localCodeAssistant.pythonPath.`));
-    });
-
-    child.stdout.on('data', (data) => {
-      stdout += data.toString();
-    });
-
-    child.stderr.on('data', (data) => {
-      const chunk = data.toString();
-      stderr += chunk;
-      output.append(chunk);
-    });
-
-    child.on('close', (code, signal) => {
-      clearTimeout(timer);
-      output.appendLine(`[exit] code=${code} signal=${signal} elapsed=${Date.now() - start}ms`);
-      const result = timedOut ? undefined : parseAgentOutput(stdout);
-      if (!result) {
-        if (stdout.trim()) output.appendLine(`Raw output:\n${stdout}`);
-        return reject(
-          new Error(
-            describeFailure({
-              code,
-              signal,
-              stderr,
-              pythonPath: config.pythonPath,
-              timedOutAfterMs: timedOut ? REQUEST_TIMEOUT_MS : undefined
-            })
-          )
+/**
+ * Runs a request with a cancellable notification and the sidebar's live view.
+ * One request at a time: the agent runs one model, and Ollama one generation.
+ */
+async function runWithProgress(
+  title: string,
+  query: string,
+  output: vscode.OutputChannel,
+  overrides?: QueryOverrides,
+  includeSelection = true
+): Promise<void> {
+  if (activeRequest) {
+    vscode.window.showWarningMessage('The assistant is still working on a request. Stop it first.');
+    return;
+  }
+  const controller = new AbortController();
+  activeRequest = controller;
+  chatViewProvider?.startLive(query);
+  chatViewProvider?.setStatus('Running...');
+  try {
+    const result = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+      (progress, token) => {
+        token.onCancellationRequested(() => controller.abort());
+        return runQuery(
+          query,
+          output,
+          controller.signal,
+          {
+            onStep: (text) => {
+              progress.report({ message: text });
+              chatViewProvider?.liveStep(text);
+            },
+            onText: (delta) => chatViewProvider?.liveText(delta)
+          },
+          overrides,
+          includeSelection
         );
       }
-      if (!result.success) {
-        output.appendLine(`[failed] ${result.error}`);
-        return reject(new Error(result.error ?? 'The agent failed without saying why.'));
-      }
-      const response = result.response ?? '';
-      output.appendLine(response);
-      resolve({
-        response,
-        cwd,
-        filePath: result.filesWritten[0],
-        timestamp: Date.now(),
-        prompt: query,
-        contexts: baseContexts.length ? baseContexts : undefined,
-        strategy,
-        model,
-        temperature,
-        steps: result.steps,
-        elapsedSeconds: result.elapsedSeconds,
-        usage: result.usage
-      });
-    });
-  });
+    );
+    chatViewProvider?.endLive();
+    if (result) {
+      chatViewProvider?.addResponse(result);
+      chatViewProvider?.setStatus('Ready');
+    } else {
+      chatViewProvider?.setStatus(controller.signal.aborted ? 'Stopped' : 'Ready');
+    }
+  } catch (error) {
+    chatViewProvider?.endLive();
+    chatViewProvider?.setStatus(`Error: ${errorMessage(error)}`);
+    vscode.window.showErrorMessage(errorMessage(error));
+  } finally {
+    activeRequest = undefined;
+  }
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -251,39 +326,23 @@ export function activate(context: vscode.ExtensionContext) {
       tipsVisible: data.tipsVisible ?? formState.tipsVisible
     };
     persistState();
-
-    try {
-      statusMessage = 'Running...';
-      chatViewProvider?.setStatus(statusMessage);
-      const result = await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: 'Local Code Assistant',
-          cancellable: false
-        },
-        async () =>
-          runQuery(prompt, outputChannel, {
-            strategy: data.strategy,
-            model: data.model,
-            temperature: data.temperature,
-            contexts: data.contexts
-          })
-      );
-
-      if (!result) return;
-
-      chatViewProvider?.addResponse(result);
-      outputChannel.show(true);
-      statusMessage = 'Ready';
-      chatViewProvider?.setStatus(statusMessage);
-    } catch (error) {
-      statusMessage = `Error: ${errorMessage(error)}`;
-      chatViewProvider?.setStatus(statusMessage);
-      vscode.window.showErrorMessage(errorMessage(error));
-    }
+    await runWithProgress('Local Code Assistant', prompt, outputChannel, {
+      strategy: data.strategy,
+      model: data.model,
+      temperature: data.temperature,
+      contexts: data.contexts
+    });
   };
 
-  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit);
+  // Opening the sidebar starts the agent, so the model loads while the user types.
+  const prepareAgent = () => {
+    const config = getConfig();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (!folder) return;
+    void getAgent(outputChannel, config.workingDirectory || folder.uri.fsPath).prepare();
+  };
+
+  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, prepareAgent);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('localCodeAssistant.history', chatViewProvider)
   );
@@ -294,24 +353,7 @@ export function activate(context: vscode.ExtensionContext) {
       placeHolder: "e.g. Create a file called hello.py that prints 'Hello'",
       ignoreFocusOut: true
     });
-
-    if (!query) return;
-
-    try {
-      const result = await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: 'Local Code Assistant',
-          cancellable: false
-        },
-        async () => runQuery(query, outputChannel)
-      );
-      if (!result) return;
-      chatViewProvider?.addResponse(result);
-      outputChannel.show(true);
-    } catch (error) {
-      vscode.window.showErrorMessage(errorMessage(error));
-    }
+    if (query) await runWithProgress('Local Code Assistant', query, outputChannel);
   });
 
   const runSelectionCommand = vscode.commands.registerCommand('localCodeAssistant.runSelection', async () => {
@@ -330,22 +372,18 @@ export function activate(context: vscode.ExtensionContext) {
     });
 
     const query = instruction ? `${instruction}\n\nContext:\n${selectedText}` : selectedText;
+    await runWithProgress('Local Code Assistant (Selection)', query, outputChannel, undefined, false);
+  });
 
-    try {
-      const result = await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: 'Local Code Assistant (Selection)',
-          cancellable: false
-        },
-        async () => runQuery(query, outputChannel, undefined, false)
-      );
-      if (!result) return;
-      chatViewProvider?.addResponse(result);
-      outputChannel.show(true);
-    } catch (error) {
-      vscode.window.showErrorMessage(errorMessage(error));
+  // The agent process holds the folder and these settings: start a new one when they change.
+  const restartingSettings = ['pythonPath', 'workingDirectory', 'allowCommands'].map((key) => `localCodeAssistant.${key}`);
+  const configWatcher = vscode.workspace.onDidChangeConfiguration((event) => {
+    if (restartingSettings.some((key) => event.affectsConfiguration(key))) {
+      void resetAgent(outputChannel, 'the settings changed');
     }
+  });
+  const folderWatcher = vscode.workspace.onDidChangeWorkspaceFolders(() => {
+    void resetAgent(outputChannel, 'the workspace folders changed');
   });
 
   const openPanelCommand = vscode.commands.registerCommand('localCodeAssistant.openPanel', async () => {
@@ -356,15 +394,31 @@ export function activate(context: vscode.ExtensionContext) {
     chatViewProvider.reveal();
   });
 
-  context.subscriptions.push(runQueryCommand, runSelectionCommand, openPanelCommand, outputChannel);
+  context.subscriptions.push(
+    runQueryCommand,
+    runSelectionCommand,
+    openPanelCommand,
+    configWatcher,
+    folderWatcher,
+    outputChannel
+  );
 }
 
-export function deactivate() {}
+/** Stops the agent process when the window closes. */
+export async function deactivate(): Promise<void> {
+  activeRequest?.abort();
+  await agent?.dispose();
+  agent = undefined;
+}
 
 class ChatViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private currentStatus = statusMessage;
-  constructor(private readonly extensionUri: vscode.Uri, private readonly submitHandler: (data: FormMessage) => void) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly submitHandler: (data: FormMessage) => void,
+    private readonly onOpen: () => void
+  ) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
@@ -374,6 +428,8 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     };
     webviewView.webview.html = this.getHtml(webviewView.webview);
     this.postState();
+    this.replayLive();
+    this.onOpen();
 
     webviewView.webview.onDidReceiveMessage(async (raw: unknown) => {
       const message = parseWebviewMessage(raw);
@@ -384,6 +440,9 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       switch (message.command) {
         case 'runQuery':
           this.submitHandler(message.data);
+          return;
+        case 'stop':
+          activeRequest?.abort();
           return;
         case 'newChat':
           formState.prompt = '';
@@ -419,6 +478,37 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         }
       }
     });
+  }
+
+  /** What the live view shows, kept so that a sidebar opened mid-request can catch up. */
+  private live?: { prompt: string; steps: string[]; text: string };
+
+  startLive(prompt: string) {
+    this.live = { prompt, steps: [], text: '' };
+    this.view?.webview.postMessage({ command: 'live', state: 'start', prompt });
+  }
+
+  liveStep(text: string) {
+    this.live?.steps.push(text);
+    this.view?.webview.postMessage({ command: 'live', state: 'step', text });
+  }
+
+  liveText(delta: string) {
+    if (this.live) this.live.text += delta;
+    this.view?.webview.postMessage({ command: 'live', state: 'text', delta });
+  }
+
+  endLive() {
+    this.live = undefined;
+    this.view?.webview.postMessage({ command: 'live', state: 'end' });
+  }
+
+  private replayLive() {
+    if (!this.live || !this.view) return;
+    const { webview } = this.view;
+    webview.postMessage({ command: 'live', state: 'start', prompt: this.live.prompt });
+    for (const text of this.live.steps) webview.postMessage({ command: 'live', state: 'step', text });
+    if (this.live.text) webview.postMessage({ command: 'live', state: 'text', delta: this.live.text });
   }
 
   private async postState() {

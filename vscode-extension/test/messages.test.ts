@@ -11,6 +11,7 @@ const valid = {
 test('well-formed messages pass', () => {
   assert.deepEqual(parseWebviewMessage(valid)?.command, 'runQuery');
   assert.deepEqual(parseWebviewMessage({ command: 'newChat' }), { command: 'newChat' });
+  assert.deepEqual(parseWebviewMessage({ command: 'stop', extra: 1 }), { command: 'stop' });
   assert.deepEqual(parseWebviewMessage({ command: 'copy', index: 2 }), { command: 'copy', index: 2 });
   assert.deepEqual(parseWebviewMessage({ command: 'runQuery', data: { prompt: 'only a prompt' } })?.command, 'runQuery');
 });

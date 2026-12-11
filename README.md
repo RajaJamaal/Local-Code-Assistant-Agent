@@ -2,13 +2,14 @@
 
 A coding agent that runs on your laptop: a small Ollama model (`phi4-mini:3.8b` by default) drives a LangGraph loop that reads and changes files in one project folder, from the command line or a VS Code sidebar. Nothing leaves your machine.
 
-> **Status:** early and under active rework. The agent creates and edits files with phi4-mini on a laptop CPU, typically in 20 to 40 seconds per task. File writes are not reviewed yet: Phase 5 adds a diff and an Apply button. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
+> **Status:** early and under active rework. The agent creates and edits files with phi4-mini on a laptop CPU, typically in 20 to 40 seconds per task. In VS Code the answer streams into the sidebar, and Stop ends a request at once. File writes are not reviewed yet: Phase 5 adds a diff and an Apply button. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
 
 ## Project Layout
 
-- `src/lca/`: the `lca` package. `agent/` holds the LangGraph loop, the tool-calling strategies, the prompt and the token budget; `tools/` the file tools and `run_command`; `sandbox.py` confines them to the workspace; `cli.py` is the `lca` command.
+- `src/lca/`: the `lca` package. `agent/` holds the LangGraph loop, the tool-calling strategies, the prompt and the token budget; `tools/` the file tools and `run_command`; `sandbox.py` confines them to the workspace; `cli.py` is the `lca` command; `server.py` and `protocol.py` are the editor protocol; `doctor.py` checks the setup.
 - `tests/`: the pytest suite; see [tests/README.md](tests/README.md).
 - `vscode-extension/`: the VS Code extension.
+- `protocol/examples.json`: one example of every protocol message, checked by the Python and the extension tests.
 - `examples/sample-workspace/`: the folder F5 opens for trying the extension.
 - `docs/`: the roadmap, the audit, decision records (`adr/`) and the extension guide.
 
@@ -36,6 +37,7 @@ source path/to/Local-Code-Assistant/.venv/bin/activate
 lca run "Add a function add(a, b) to utils/math_ops.py"
 lca run --json "Read README.md and summarise it"   # one JSON object on stdout
 lca chat                                             # one task per line
+lca doctor                                           # is Ollama running, is the model installed?
 lca run --help                                       # every option
 ```
 
@@ -46,13 +48,17 @@ The agent works in the current folder (or `--workspace DIR`) and cannot read or 
 - `--context TEXT`, `--context-stdin`: context for the task, cut to `--context-tokens` (default 1,024) ([ADR-0004](docs/adr/0004-token-budget.md)).
 - `--max-steps N`: model steps before the agent gives up (default 8).
 
-The agent's tools are `list_directory`, `read_file`, `write_file` and `edit_file`. `edit_file` replaces an exact piece of text, or adds text at the end of a file; `write_file` replaces an existing file only after the agent has read it. Commands (`run_command`) stay off until Phase 4 adds approval.
+The agent's tools are `list_directory`, `read_file`, `write_file` and `edit_file`. `edit_file` replaces an exact piece of text, or adds text at the end of a file; `write_file` replaces an existing file only after the agent has read it. In VS Code, the `allowCommands` setting adds `run_command`, which runs an allowlisted program only after you approve it in a dialog ([ADR-0008](docs/adr/0008-run-commands-allowlist-approval.md)). `lca run` and `lca chat` have no command tool.
+
+`lca doctor` checks that Ollama answers, that the model is installed, can do what the chosen strategy needs and has a large enough context window, and whether it is loaded. It exits 1 when something is wrong, with what to do about it; `--json` prints the report.
+
+`lca serve --stdio` is what editors run: one long-lived process speaking JSON-RPC 2.0 over stdin and stdout, which streams the answer and can stop a request at once. [docs/protocol.md](docs/protocol.md) describes it ([ADR-0005](docs/adr/0005-agent-server-json-rpc-stdio.md)).
 
 `LCA_MOCK_MODEL=1` replaces the model with one that echoes the task, for working on the extension without Ollama.
 
 ### VSCode Extension
 
-The `vscode-extension/` folder contains an extension that runs the agent (`python -m lca run`) on the open folder. It needs a Python with the `lca` package installed, such as this repository's `.venv` after `uv sync`.
+The `vscode-extension/` folder contains an extension that runs the agent on the open folder, as one `python -m lca serve --stdio` process per window. It needs a Python with the `lca` package installed, such as this repository's `.venv` after `uv sync`.
 
 ```bash
 cd vscode-extension
@@ -61,7 +67,7 @@ npm run compile
 npm run package:vsix   # optional: build a .vsix for a local install
 ```
 
-Open the repository root in VS Code and press `F5`. That compiles the extension and opens `examples/sample-workspace` in an Extension Development Host, using this repository's `.venv` Python (see [its README](examples/sample-workspace/README.md)). Run `make setup` first. Then run **Local Code Assistant: Run Query** from the command palette, or use the sidebar. The extension sends your prompt with any `@` files and the current selection, not your open editors. Its settings cover the Python path, the model, the tool-calling strategy and the working directory.
+Open the repository root in VS Code and press `F5`. That compiles the extension and opens `examples/sample-workspace` in an Extension Development Host, using this repository's `.venv` Python (see [its README](examples/sample-workspace/README.md)). Run `make setup` first. Then run **Local Code Assistant: Run Query** from the command palette, or use the sidebar. The extension sends your prompt with any `@` files and the current selection, not your open editors. The sidebar shows each step and the answer as it is written, with a Stop button. Its settings cover the Python path, the model, the tool-calling strategy, the working directory and whether the agent may ask to run commands.
 
 See [docs/vscode.md](docs/vscode.md) for the commands, what is sent to the agent, the settings and troubleshooting.
 
@@ -79,10 +85,10 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 
 ### Key Files
 - `src/extension.ts`
-  - Registers the webview view (`localCodeAssistant.history`), manages form state, persists history to `globalState`, and runs the agent with `python -m lca run --json --context-stdin`.
+  - Registers the webview view (`localCodeAssistant.history`), manages form state, persists history to `globalState`, runs requests through the agent client with a cancellable notification, and asks for approval before a command runs.
   - Suggestions (`@file`) are gathered via `vscode.workspace.findFiles` (limited to 30) and sent to the webview on `hydrate`.
 - `src/lib/`
-  - Logic without VS Code, covered by `npm test`: the agent's command line (`cliArgs.ts`), the context sent (`context.ts`), reading the agent's result and failures (`agentOutput.ts`), message validation, path confinement and the sidebar's HTML.
+  - Logic without VS Code, covered by `npm test`: the agent client (`agentClient.ts`: one process, request ids, cancel, restart with backoff), the protocol's types (`protocol.ts`, checked against `protocol/examples.json`), the context sent (`context.ts`), step lines (`events.ts`), command quoting for the approval dialog (`quote.ts`), message validation, path confinement and the sidebar's HTML.
 - `media/webview.js`, `media/webview.css`
   - The sidebar's script and styles.
 - `media/icon.svg`
@@ -94,17 +100,17 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 - Form state is persisted via `vscode.setState` and hydrated from the extension on load.
 - “New Chat” clears inputs but keeps past responses visible (for now). History is always shown.
 - @-context suggestions appear when typing `@...` in the context box (ensure hydrate/suggestions log shows a non-zero count).
-- Failures (Ollama not running, a missing model, a timeout) appear as an error with what to do about it, not as a response.
+- While a request runs, a live section shows the prompt, a line per step and the streamed answer, with a Stop button; Run is disabled until it ends.
+- Failures (Ollama not running, a missing model, the agent exiting) appear as an error with what to do about it, not as a response.
 
 ### Common Debug Tips
-- Output channel: “Local Code Assistant” shows the agent's arguments, its progress (each model step and tool), timeouts and exit codes.
+- Output channel: “Local Code Assistant” shows the agent's log (stderr), each step, approvals, and when the agent process exits or restarts.
 - Developer Tools console: look for `[local-code-assistant/webview]` logs; if suggestions don’t show, check the hydrate log and the `findFiles` limit.
 - If the UI “resets” when switching tabs, confirm `hydrate` is firing and `vscode.setState` is being applied in the webview.
 
 ### UX Ideas to Consider
 - Optional “Show history” toggle (hide history by default on first load).
 - Validate context entries (drop stray `@` tokens, surface missing files).
-- Add lightweight status/streaming indicator on Run.
 - Make context suggestions scrollable and compact when many files are present.
 
 ## Tests and Checks

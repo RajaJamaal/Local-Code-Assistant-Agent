@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: vscode-extension/package-lock.json
       - run: npm ci
@@ -67,7 +67,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2 (no major tag is published)
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
       - name: pip-audit (locked runtime dependencies)
         run: |
           uv export --frozen --no-dev --no-emit-project --format requirements-txt --quiet > requirements-audit.txt

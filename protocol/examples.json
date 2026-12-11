@@ -1,0 +1,227 @@
+{
+  "description": "One example of every message between an editor and `lca serve --stdio` (docs/protocol.md). The Python tests (tests/test_protocol.py) and the extension's tests (vscode-extension/test/protocol.test.ts) both check every entry, so the two sides cannot drift apart. `from` is who sends it; `responseTo` names the method a response answers.",
+  "messages": [
+    {
+      "name": "initialize",
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+          "workspace": "/home/user/project",
+          "model": "phi4-mini:3.8b",
+          "strategy": "constrained",
+          "temperature": 0.1,
+          "allowCommands": false,
+          "warmUp": true
+        }
+      }
+    },
+    {
+      "name": "initialize result",
+      "from": "server",
+      "responseTo": "initialize",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "protocolVersion": 1,
+          "serverVersion": "0.1.0",
+          "workspace": "/home/user/project",
+          "tools": ["list_directory", "read_file", "write_file", "edit_file"]
+        }
+      }
+    },
+    {
+      "name": "chat",
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "chat",
+        "params": {
+          "prompt": "Add a function add(a, b) to math_ops.py",
+          "context": "@math_ops.py:\ndef subtract(a, b):\n    return a - b\n",
+          "model": "phi4-mini:3.8b",
+          "strategy": "constrained",
+          "temperature": 0
+        }
+      }
+    },
+    {
+      "name": "chat/event: model step",
+      "from": "server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "chat/event",
+        "params": {
+          "chatId": 2,
+          "kind": "model_step",
+          "step": 1,
+          "data": { "seconds": 9.4, "inputTokens": 314, "outputTokens": 41 }
+        }
+      }
+    },
+    {
+      "name": "chat/event: tool call",
+      "from": "server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "chat/event",
+        "params": {
+          "chatId": 2,
+          "kind": "tool_call",
+          "step": 1,
+          "data": {
+            "name": "edit_file",
+            "args": { "file_path": "math_ops.py", "old_text": "", "new_text": "def add(a, b):\n    return a + b" }
+          }
+        }
+      }
+    },
+    {
+      "name": "chat/event: tool result",
+      "from": "server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "chat/event",
+        "params": {
+          "chatId": 2,
+          "kind": "tool_result",
+          "step": 1,
+          "data": { "name": "edit_file", "ok": true, "output": "Successfully added to the end of 'math_ops.py'" }
+        }
+      }
+    },
+    {
+      "name": "chat/text",
+      "from": "server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "chat/text",
+        "params": { "chatId": 2, "delta": "Added add(a, b) " }
+      }
+    },
+    {
+      "name": "chat result",
+      "from": "server",
+      "responseTo": "chat",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "success": true,
+          "response": "Added add(a, b) to math_ops.py.",
+          "cancelled": false,
+          "steps": 2,
+          "toolErrors": 0,
+          "filesWritten": ["math_ops.py"],
+          "usage": { "inputTokens": 708, "outputTokens": 93, "totalTokens": 801 },
+          "elapsedSeconds": 21.7
+        }
+      }
+    },
+    {
+      "name": "chat result: failed",
+      "from": "server",
+      "responseTo": "chat",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": {
+          "success": false,
+          "error": "Cannot reach Ollama at http://127.0.0.1:11434. Start Ollama (for example `sudo systemctl start ollama`), then try again.",
+          "cancelled": false,
+          "steps": 0,
+          "toolErrors": 0,
+          "filesWritten": [],
+          "usage": { "inputTokens": 0, "outputTokens": 0, "totalTokens": 0 },
+          "elapsedSeconds": 0.01
+        }
+      }
+    },
+    {
+      "name": "cancel",
+      "from": "client",
+      "message": { "jsonrpc": "2.0", "id": 3, "method": "cancel", "params": { "id": 2 } }
+    },
+    {
+      "name": "cancel result",
+      "from": "server",
+      "responseTo": "cancel",
+      "message": { "jsonrpc": "2.0", "id": 3, "result": { "cancelled": true } }
+    },
+    {
+      "name": "chat result: cancelled",
+      "from": "server",
+      "responseTo": "chat",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "success": false,
+          "error": "Stopped by the user.",
+          "cancelled": true,
+          "steps": 1,
+          "toolErrors": 0,
+          "filesWritten": [],
+          "usage": { "inputTokens": 314, "outputTokens": 12, "totalTokens": 326 },
+          "elapsedSeconds": 6.2
+        }
+      }
+    },
+    {
+      "name": "approval/requested",
+      "from": "server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "approval/requested",
+        "params": {
+          "chatId": 5,
+          "approvalId": "3f9a1c2b7d10",
+          "kind": "command",
+          "command": ["pytest", "-q"],
+          "cwd": "/home/user/project"
+        }
+      }
+    },
+    {
+      "name": "approval/respond",
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "approval/respond",
+        "params": { "approvalId": "3f9a1c2b7d10", "approved": true }
+      }
+    },
+    {
+      "name": "approval/respond result",
+      "from": "server",
+      "responseTo": "approval/respond",
+      "message": { "jsonrpc": "2.0", "id": 6, "result": {} }
+    },
+    {
+      "name": "error: busy",
+      "from": "server",
+      "responseTo": "chat",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "error": { "code": -32001, "message": "A chat is already running; cancel it first." }
+      }
+    },
+    {
+      "name": "shutdown",
+      "from": "client",
+      "message": { "jsonrpc": "2.0", "id": 8, "method": "shutdown", "params": {} }
+    },
+    {
+      "name": "shutdown result",
+      "from": "server",
+      "responseTo": "shutdown",
+      "message": { "jsonrpc": "2.0", "id": 8, "result": null }
+    }
+  ]
+}

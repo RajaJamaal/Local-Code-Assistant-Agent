@@ -1,5 +1,7 @@
 """The agent loop (lca/agent/loop.py), driven by a scripted fake model."""
 
+import asyncio
+import time
 from pathlib import Path
 
 import httpx
@@ -7,7 +9,7 @@ import ollama
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from lca.agent import Agent, AgentConfig, AgentEvent
+from lca.agent import Agent, AgentConfig, AgentEvent, AgentResult
 from lca.sandbox import Workspace
 from tests.fakes import FakeChatModel, action, final, tool_call
 
@@ -223,6 +225,7 @@ def test_ollama_settings(fake_llm, workspace: Path):
         "base_url": "http://h:1",
         "num_ctx": 4096,
         "num_predict": 1024,
+        "keep_alive": "30m",
     }
 
 
@@ -232,3 +235,80 @@ def test_running_writes_nothing_but_the_requested_files(make_agent, workspace: P
     model = script(action("write_file", file_path="a.txt", content="A"), final("ok"))
     make_agent(model).run("Write a.txt")
     assert sorted(p.name for p in workspace.iterdir()) == ["a.txt"]
+
+
+def test_the_final_answer_is_streamed_as_it_is_written(make_agent):
+    model = script(action("list_directory", directory_path="."), final('Two "files": a\nb'))
+    pieces: list[str] = []
+    result = make_agent(model).run("List", on_text=pieces.append)
+    assert len(pieces) > 1, "the answer arrives in pieces"
+    assert "".join(pieces) == 'Two "files": a\nb' == result.answer
+
+
+def test_native_answers_are_streamed(make_agent):
+    pieces: list[str] = []
+    make_agent(script(AIMessage(content="Plain answer")), strategy="native").run(
+        "Hi", on_text=pieces.append
+    )
+    assert "".join(pieces) == "Plain answer"
+
+
+def test_cancelling_stops_the_run_within_a_second(make_agent):
+    """Phase 4 acceptance: Stop ends a request within one second."""
+    model = FakeChatModel(responses=[final("never finished")], chunk_delay=30)
+    agent = make_agent(model)
+
+    async def scenario() -> tuple[AgentResult, float]:
+        task = asyncio.create_task(agent.arun("Slow"))
+        await asyncio.sleep(0.2)
+        started = time.monotonic()
+        task.cancel()
+        result = await task
+        return result, time.monotonic() - started
+
+    result, seconds = asyncio.run(scenario())
+    assert seconds < 1.0
+    assert result.cancelled and not result.success
+    assert result.error == "Stopped by the user."
+    assert result.to_json()["cancelled"] is True
+
+
+def test_commands_need_an_approver(make_agent, workspace: Path):
+    assert "run_command" not in [t.name for t in make_agent(script()).tools]
+    seen: list[list[str]] = []
+
+    def deny(command: list[str]) -> bool:
+        seen.append(command)
+        return False
+
+    model = script(action("run_command", program="git", arguments=["status"]), final("ok"))
+    agent = Agent(Workspace(workspace), AgentConfig(), model=model, approver=deny)
+    assert "- run_command(program, arguments)" in agent.system.text
+    agent.run("Show git status")
+    assert seen == [["git", "status"]]
+    assert "did not approve" in model.calls[1][-1].text
+
+
+def test_warm_up_caches_the_system_prompt_with_the_chats_settings(workspace, monkeypatch):
+    """The warm-up must use the chats' num_ctx, or Ollama would reload the model."""
+    calls: list[dict] = []
+
+    class FakeClient:
+        def __init__(self, host: str) -> None:
+            calls.append({"host": host})
+
+        async def chat(self, **kwargs: object) -> None:
+            calls.append(kwargs)
+
+    monkeypatch.setattr("lca.agent.models.ollama.AsyncClient", FakeClient)
+    monkeypatch.delenv("LCA_MOCK_MODEL", raising=False)
+    agent = Agent(Workspace(workspace), AgentConfig(base_url="http://h:1"))
+    asyncio.run(agent.warm_up())
+    assert calls[0] == {"host": "http://h:1"}
+    assert calls[1]["messages"] == [{"role": "system", "content": agent.system.text}]
+    assert calls[1]["options"] == {"num_ctx": 4096, "num_predict": 1}
+    assert calls[1]["keep_alive"] == "30m"
+
+
+def test_warm_up_does_nothing_for_other_models(make_agent):
+    asyncio.run(make_agent(script()).warm_up())

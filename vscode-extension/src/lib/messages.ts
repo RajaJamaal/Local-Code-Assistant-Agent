@@ -11,6 +11,7 @@ import { FormMessage, STRATEGIES } from './types';
 export type WebviewMessage =
   | { command: 'runQuery'; data: FormMessage }
   | { command: 'newChat' }
+  | { command: 'stop' }
   | { command: 'copy'; index: number }
   | { command: 'openFile'; index: number };
 
@@ -88,6 +89,8 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     }
     case 'newChat':
       return { command: 'newChat' };
+    case 'stop':
+      return { command: 'stop' };
     case 'copy':
     case 'openFile':
       return isIndex(raw.index) ? { command: raw.command, index: raw.index } : undefined;

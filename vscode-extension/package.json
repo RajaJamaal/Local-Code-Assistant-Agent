@@ -7,6 +7,13 @@
   "engines": {
     "vscode": "^1.85.0"
   },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=22.22.2",
+      "onFail": "warn"
+    }
+  },
   "categories": [
     "Other"
   ],
@@ -79,12 +86,18 @@
             "The model uses Ollama's own tool calls. For models that support them well."
           ],
           "default": "constrained",
-          "description": "How the model calls tools (lca run --strategy). See docs/adr/0002."
+          "description": "How the model calls tools, unless the sidebar chooses otherwise. See docs/adr/0002."
         },
         "localCodeAssistant.model": {
           "type": "string",
           "default": "phi4-mini:3.8b",
-          "description": "Ollama model name passed to the agent (--model)."
+          "description": "The Ollama model the agent uses, unless the sidebar chooses another."
+        },
+        "localCodeAssistant.allowCommands": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let the agent ask to run programs such as pytest, git or npm in the workspace. Each command is shown in a dialog and runs only if you choose Run. Machine scope: a workspace cannot turn it on.",
+          "scope": "machine"
         },
         "localCodeAssistant.workingDirectory": {
           "type": "string",

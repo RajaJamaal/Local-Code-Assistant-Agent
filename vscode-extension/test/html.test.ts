@@ -59,7 +59,7 @@ test('history, prompt and context values are escaped', () => {
   const doc = new JSDOM(html).window.document;
   assert.equal(doc.querySelectorAll('img').length, 0);
   assert.equal(doc.querySelectorAll('script').length, 1);
-  assert.match(doc.querySelector('.bubble.assistant')?.textContent ?? '', /<img src=x onerror=alert\(1\)>\.py/);
+  assert.match(doc.querySelector('#responses .bubble.assistant')?.textContent ?? '', /<img src=x onerror=alert\(1\)>\.py/);
 });
 
 test('the form offers the tool-calling strategies and no backend or mode', () => {

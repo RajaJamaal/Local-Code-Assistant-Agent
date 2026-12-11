@@ -8,6 +8,7 @@ answer is the last line on stdout; progress goes to stderr. The exit code is
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import sys
@@ -17,16 +18,17 @@ from pathlib import Path
 from typing import TextIO
 
 from lca import __version__
-from lca.agent import STRATEGIES, Agent, AgentConfig, AgentEvent, AgentResult
+from lca.agent import STRATEGIES, Agent, AgentConfig, AgentEvent
 from lca.agent.models import DEFAULT_MODEL
 from lca.sandbox import SandboxError, Workspace
 
 EXIT_OK = 0
 EXIT_FAILED = 1
+EXIT_INTERRUPTED = 130
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command-line parser, with its ``run`` and ``chat`` subcommands."""
+    """The command-line parser, with its ``run``, ``chat``, ``serve`` and ``doctor`` subcommands."""
     defaults = AgentConfig()
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model (%(default)s)")
@@ -82,6 +84,32 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "chat", parents=[common], help="Carry out tasks typed at a prompt, one at a time"
     )
+
+    serve = commands.add_parser(
+        "serve",
+        help="Serve an editor over JSON-RPC: one long-lived process (docs/protocol.md)",
+    )
+    serve.add_argument(
+        "--stdio",
+        action="store_true",
+        required=True,
+        help="Use stdin and stdout (the only transport)",
+    )
+    serve.add_argument("-v", "--verbose", action="store_true", help="Log details to stderr")
+
+    doctor = commands.add_parser(
+        "doctor", help="Check that Ollama and the model are ready; exit 1 if not"
+    )
+    doctor.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model (%(default)s)")
+    doctor.add_argument(
+        "--strategy",
+        choices=STRATEGIES,
+        default=defaults.strategy,
+        help="The strategy the model must support (%(default)s)",
+    )
+    doctor.add_argument("--ollama-url", help="Ollama server (OLLAMA_HOST or %(default)s)")
+    doctor.add_argument("--json", action="store_true", help="Print the report as JSON")
+    doctor.add_argument("-v", "--verbose", action="store_true", help="Log details to stderr")
     return parser
 
 
@@ -117,14 +145,43 @@ def _short(value: object, limit: int = 60) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _report(result: AgentResult, as_json: bool) -> int:
+def _run(agent: Agent, task: str, context: str | None, as_json: bool) -> int:
+    """Run one task; print the answer as it streams, or one JSON object at the end."""
+    streamed: list[str] = []
+
+    def show(delta: str) -> None:
+        streamed.append(delta)
+        print(delta, end="", flush=True)
+
+    try:
+        result = agent.run(
+            task, context, on_event=_progress(sys.stderr), on_text=None if as_json else show
+        )
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return EXIT_INTERRUPTED
     if as_json:
         print(json.dumps(result.to_json()))
     elif result.success:
-        print(result.answer)
+        # The answer was printed as it streamed; print it whole only if it was not.
+        print("" if "".join(streamed) == result.answer else result.answer)
     else:
+        if streamed:
+            print()
         print(f"Error: {result.error}", file=sys.stderr)
     return EXIT_OK if result.success else EXIT_FAILED
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    from lca.doctor import diagnose, render
+
+    report = diagnose(args.model, strategy=args.strategy, base_url=args.ollama_url)
+    if args.json:
+        print(json.dumps(report.to_json(), indent=2))
+    else:
+        print(f"lca {__version__} doctor")
+        print(render(report))
+    return EXIT_OK if report.ok else EXIT_FAILED
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -132,11 +189,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     defaults = AgentConfig()
+    quiet = logging.INFO if args.command == "serve" else logging.WARNING
     logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.WARNING,
+        level=logging.DEBUG if args.verbose else quiet,
         format="%(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    if args.command == "serve":
+        from lca.server import serve_stdio
+
+        asyncio.run(serve_stdio())
+        return EXIT_OK
+    if args.command == "doctor":
+        return _doctor(args)
     try:
         workspace = Workspace(args.workspace)
     except (OSError, SandboxError) as exc:
@@ -150,11 +215,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         base_url=args.ollama_url,
     )
     agent = Agent(workspace, config)
-    progress = _progress(sys.stderr)
 
     if args.command == "run":
         context = sys.stdin.read() if args.context_stdin else args.context
-        return _report(agent.run(args.task, context, on_event=progress), args.json)
+        return _run(agent, args.task, context, args.json)
 
     print(f"lca {__version__} in {workspace.root}. Each line is a new task; 'exit' quits.")
     status = EXIT_OK
@@ -167,4 +231,4 @@ def main(argv: Sequence[str] | None = None) -> int:
         if task.lower() in {"exit", "quit"}:
             return status
         if task:
-            status = _report(agent.run(task, on_event=progress), as_json=False)
+            status = _run(agent, task, None, as_json=False)
