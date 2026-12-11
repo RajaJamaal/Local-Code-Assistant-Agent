@@ -297,6 +297,6 @@ Decided:
 | 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | Merged |
 | 3 | `feat/agent-core` | [#13](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/13) | Merged |
 | 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
-| 5 | `feat/extension-ux` | — | In review |
+| 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16) | In review |
 | 6 | `feat/evals` | — | Proposed |
 | 7 | `docs/release-v0.2.0` | — | Proposed |
