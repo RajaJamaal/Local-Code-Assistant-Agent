@@ -28,7 +28,7 @@ EXIT_INTERRUPTED = 130
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command-line parser, with its ``run`` and ``chat`` subcommands."""
+    """The command-line parser, with its ``run``, ``chat``, ``serve`` and ``doctor`` subcommands."""
     defaults = AgentConfig()
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model (%(default)s)")
@@ -96,6 +96,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Use stdin and stdout (the only transport)",
     )
     serve.add_argument("-v", "--verbose", action="store_true", help="Log details to stderr")
+
+    doctor = commands.add_parser(
+        "doctor", help="Check that Ollama and the model are ready; exit 1 if not"
+    )
+    doctor.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model (%(default)s)")
+    doctor.add_argument(
+        "--strategy",
+        choices=STRATEGIES,
+        default=defaults.strategy,
+        help="The strategy the model must support (%(default)s)",
+    )
+    doctor.add_argument("--ollama-url", help="Ollama server (OLLAMA_HOST or %(default)s)")
+    doctor.add_argument("--json", action="store_true", help="Print the report as JSON")
+    doctor.add_argument("-v", "--verbose", action="store_true", help="Log details to stderr")
     return parser
 
 
@@ -158,6 +172,18 @@ def _run(agent: Agent, task: str, context: str | None, as_json: bool) -> int:
     return EXIT_OK if result.success else EXIT_FAILED
 
 
+def _doctor(args: argparse.Namespace) -> int:
+    from lca.doctor import diagnose, render
+
+    report = diagnose(args.model, strategy=args.strategy, base_url=args.ollama_url)
+    if args.json:
+        print(json.dumps(report.to_json(), indent=2))
+    else:
+        print(f"lca {__version__} doctor")
+        print(render(report))
+    return EXIT_OK if report.ok else EXIT_FAILED
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``lca`` command and return its exit code."""
     parser = build_parser()
@@ -174,6 +200,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         asyncio.run(serve_stdio())
         return EXIT_OK
+    if args.command == "doctor":
+        return _doctor(args)
     try:
         workspace = Workspace(args.workspace)
     except (OSError, SandboxError) as exc:
