@@ -5,7 +5,7 @@ The extension in `vscode-extension/` runs the agent as `python -m lca run` and s
 ## Prerequisites
 
 - VS Code 1.85 or newer
-- Node.js 18 or newer, to build the extension
+- Node.js 22 (22.22.2 or later), to build and test the extension. With nvm, run `nvm use` in the repository: `.nvmrc` names the version.
 - The Python environment and Ollama, as described in the root `README.md`
 
 ## Build and launch

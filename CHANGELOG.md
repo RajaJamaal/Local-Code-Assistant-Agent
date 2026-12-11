@@ -46,7 +46,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- CI builds the extension on Node 22 LTS instead of end-of-life Node 18.
+- CI builds the extension on Node 22 LTS instead of end-of-life Node 18. `.nvmrc` pins Node 22 for development and CI, and the extension's `devEngines` asks for 22.22.2 or later, which jsdom 31 needs.
+- The extension's tests use jsdom 31.
 - The extension lints with ESLint 10. TypeScript stays on 5.9, because typescript-eslint does not support TypeScript 7 yet.
 - Dependabot groups only minor and patch updates; each major update gets its own pull request, and TypeScript majors are held.
 - Python code is formatted with ruff, and its lint and type errors are fixed without changes in behaviour.
