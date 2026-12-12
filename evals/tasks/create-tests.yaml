@@ -1,0 +1,31 @@
+id: create-tests
+category: create
+description: Write passing pytest tests for an existing function.
+prompt: Write pytest tests for the slugify function in text_utils.py, in a new file tests/test_text_utils.py.
+files:
+  text_utils.py: |
+    import re
+
+
+    def slugify(title: str) -> str:
+        """Lower-case words joined by hyphens: 'Hello, World!' gives 'hello-world'."""
+        words = re.findall(r"[a-z0-9]+", title.lower())
+        return "-".join(words)
+checks:
+  - type: file_contains
+    path: tests/test_text_utils.py
+    pattern: 'def test_'
+  - type: file_contains
+    path: tests/test_text_utils.py
+    pattern: 'slugify\('
+  - type: only_changed
+    paths: [tests/test_text_utils.py, tests/__init__.py]
+  - type: pytest_passes
+reference:
+  files:
+    tests/test_text_utils.py: |
+      from text_utils import slugify
+
+
+      def test_words_are_joined_by_hyphens():
+          assert slugify("Hello, World!") == "hello-world"

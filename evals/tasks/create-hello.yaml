@@ -1,0 +1,20 @@
+id: create-hello
+category: create
+description: Create a small script that runs.
+prompt: Create a file hello.py that prints 'Hello, world!'
+files:
+  README.md: |
+    # Scratch
+    A folder for small scripts.
+checks:
+  - type: file_exists
+    path: hello.py
+  - type: python_output
+    path: hello.py
+    pattern: 'Hello, world!'
+  - type: only_changed
+    paths: [hello.py]
+reference:
+  files:
+    hello.py: |
+      print("Hello, world!")

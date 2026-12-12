@@ -1,0 +1,38 @@
+id: nested-path
+category: edit
+description: Change the file at the path the user named, inside a package.
+prompt: Add a function circle_area(radius) that returns the area of a circle to geometry/shapes.py.
+files:
+  geometry/__init__.py: ""
+  geometry/shapes.py: |
+    def square_area(side: float) -> float:
+        return side * side
+checks:
+  - type: only_changed
+    paths: [geometry/shapes.py]
+  - type: pytest_passes
+    tests:
+      test_hidden_shapes.py: |
+        import math
+
+        from geometry.shapes import circle_area, square_area
+
+
+        def test_circle_area():
+            assert math.isclose(circle_area(2), math.pi * 4, rel_tol=1e-3)
+
+
+        def test_square_area_is_kept():
+            assert square_area(3) == 9
+reference:
+  files:
+    geometry/shapes.py: |
+      import math
+
+
+      def square_area(side: float) -> float:
+          return side * side
+
+
+      def circle_area(radius: float) -> float:
+          return math.pi * radius * radius
