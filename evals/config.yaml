@@ -1,0 +1,14 @@
+# What `make evals` runs. The models must already be installed in Ollama:
+# the run never downloads one (CLAUDE.md).
+models:
+  - name: phi4-mini:3.8b
+  # qwen3 thinks before it answers by default, which takes minutes per step
+  # on a laptop CPU. Its thinking is turned off; see ADR-0011.
+  - name: qwen3:4b
+    think: false
+strategies: [constrained, native]
+repeats: 3
+# The extension's default temperature. Repeat r uses seed + r.
+temperature: 0.1
+seed: 1
+max_steps: 8

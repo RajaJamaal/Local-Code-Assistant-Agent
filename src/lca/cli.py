@@ -1,5 +1,8 @@
 """The ``lca`` command: ``lca run`` for one task, ``lca chat`` for several.
 
+``lca serve`` serves an editor, ``lca doctor`` checks the setup, and
+``lca eval`` runs the evaluation tasks and writes the report (ADR-0011).
+
 The VS Code extension runs ``python -m lca run --json --context-stdin``. The
 answer is the last line on stdout; progress goes to stderr. The exit code is
 0 when the task succeeded and 1 when it failed.
@@ -28,7 +31,8 @@ EXIT_INTERRUPTED = 130
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command-line parser, with its ``run``, ``chat``, ``serve`` and ``doctor`` subcommands."""
+    """The command-line parser, with its ``run``, ``chat``, ``serve``, ``doctor`` and ``eval``
+    subcommands."""
     defaults = AgentConfig()
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model (%(default)s)")
@@ -110,6 +114,35 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--ollama-url", help="Ollama server (OLLAMA_HOST or %(default)s)")
     doctor.add_argument("--json", action="store_true", help="Print the report as JSON")
     doctor.add_argument("-v", "--verbose", action="store_true", help="Log details to stderr")
+
+    evaluate = commands.add_parser(
+        "eval", help="Run the evaluation tasks and write the report (evals/README.md)"
+    )
+    evaluate.add_argument("-v", "--verbose", action="store_true", help="Log details to stderr")
+    actions = evaluate.add_subparsers(dest="eval_command", required=True)
+    paths = argparse.ArgumentParser(add_help=False)
+    paths.add_argument(
+        "--tasks", type=Path, default=Path("evals/tasks"), help="Task folder (%(default)s)"
+    )
+    paths.add_argument(
+        "--out", type=Path, default=Path("docs/evals"), help="Report folder (%(default)s)"
+    )
+    eval_run = actions.add_parser(
+        "run",
+        parents=[paths],
+        help="Run every trial not yet in the results file, then write the report",
+    )
+    eval_run.add_argument(
+        "--config", type=Path, default=Path("evals/config.yaml"), help="(%(default)s)"
+    )
+    eval_run.add_argument("--only", nargs="+", default=[], metavar="ID", help="Only these tasks")
+    eval_run.add_argument("--repeats", type=int, help="Override the config's repeats")
+    eval_run.add_argument(
+        "--models", nargs="+", metavar="NAME", help="Only these models from the config"
+    )
+    actions.add_parser(
+        "report", parents=[paths], help="Rebuild the report from the results file only"
+    )
     return parser
 
 
@@ -184,6 +217,76 @@ def _doctor(args: argparse.Namespace) -> int:
     return EXIT_OK if report.ok else EXIT_FAILED
 
 
+def _eval(args: argparse.Namespace) -> int:
+    from lca.evals.report import load_environment, write_report
+    from lca.evals.runner import (
+        EvalAborted,
+        EvalConfig,
+        TrialResult,
+        describe_environment,
+        read_results,
+        run,
+    )
+    from lca.evals.tasks import TaskError, load_tasks
+
+    results_path = args.out / "results.jsonl"
+    run_path = args.out / "run.json"
+    try:
+        tasks = load_tasks(args.tasks, getattr(args, "only", []))
+    except TaskError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_FAILED
+    if args.eval_command == "run":
+        config = EvalConfig.load(args.config)
+        if args.repeats:
+            config = config.model_copy(update={"repeats": args.repeats})
+        if args.models:
+            config = config.model_copy(
+                update={"models": [m for m in config.models if m.name in args.models]}
+            )
+        args.out.mkdir(parents=True, exist_ok=True)
+        environment = describe_environment(config)
+        run_path.write_text(
+            json.dumps({"environment": environment, "config": config.model_dump()}, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
+
+        def progress(number: int, total: int, result: TrialResult) -> None:
+            verdict = "pass" if result.passed else "FAIL"
+            print(
+                f"[{number}/{total}] {result.model} {result.strategy} r{result.repeat} "
+                f"{result.task}: {verdict} ({result.steps} steps, {result.seconds:.0f} s)",
+                file=sys.stderr,
+                flush=True,
+            )
+
+        try:
+            for _ in run(config, tasks, results_path, progress=progress):
+                pass
+        except EvalAborted as exc:
+            print(f"Stopped: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+        except KeyboardInterrupt:
+            print("\nStopped. Finished trials are kept; run again to resume.", file=sys.stderr)
+            return EXIT_INTERRUPTED
+    recorded = load_environment(run_path)
+    results = read_results(results_path)
+    if not results:
+        print(f"Error: no results in {results_path}", file=sys.stderr)
+        return EXIT_FAILED
+    known = {task.id for task in tasks}
+    report = write_report(
+        args.out,
+        [r for r in results if r.task in known],
+        tasks,
+        recorded.get("environment", {}),
+        recorded.get("config", {}),
+    )
+    print(f"Report: {report}", file=sys.stderr)
+    return EXIT_OK
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``lca`` command and return its exit code."""
     parser = build_parser()
@@ -202,6 +305,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
     if args.command == "doctor":
         return _doctor(args)
+    if args.command == "eval":
+        return _eval(args)
     try:
         workspace = Workspace(args.workspace)
     except (OSError, SandboxError) as exc:
