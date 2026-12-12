@@ -36,7 +36,8 @@ THEMES: dict[Mode, dict[str, str]] = {
 }
 
 WIDTH = 720
-LABEL_WIDTH = 200
+#: Room for a character of a 12 px label, generous for system-ui, so labels never clip.
+CHAR_WIDTH = 7
 VALUE_ROOM = 120
 ROW = 38
 BAR = 20
@@ -82,8 +83,9 @@ def bar_chart(
     """The chart as an SVG document. ``ticks`` set the scale: the last is its maximum."""
     theme = THEMES[mode]
     scale_max = ticks[-1]
-    plot_x = LABEL_WIDTH
-    plot_w = WIDTH - LABEL_WIDTH - VALUE_ROOM
+    longest = max((len(bar.label) for bar in bars), default=0)
+    plot_x = min(WIDTH // 2, max(120, 26 + CHAR_WIDTH * longest))
+    plot_w = WIDTH - plot_x - VALUE_ROOM
     height = TOP + ROW * len(bars) + BOTTOM
 
     def x(value: float) -> float:

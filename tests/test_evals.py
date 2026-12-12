@@ -339,13 +339,13 @@ def test_the_report_summarizes_per_configuration(tmp_path: Path):
     summaries = summarize(results)
     assert [(s.label, s.passed, s.trials) for s in summaries] == [
         ("fake:1b · constrained", 2, 2),
-        ("other:2b · constrained · no thinking", 0, 2),
+        ("other:2b · constrained · think off", 0, 2),
     ]
     text = render_markdown(results, [ADD], {"cpu": "Test CPU", "models": {}}, CONFIG.model_dump())
     assert "| fake:1b · constrained | 2/2 (100%) | 34%–100% |" in text
     assert "| `add` | edit | d | 2/2 | 0/2 |" in text
     assert "pytest_passes" in text  # why the failing configuration failed
-    assert configuration(results[-1]) == "other:2b · constrained · no thinking"
+    assert configuration(results[-1]) == "other:2b · constrained · think off"
 
 
 def test_the_report_and_its_charts_are_written(tmp_path: Path):
@@ -376,6 +376,24 @@ def test_chart_text_is_escaped():
     assert title is not None
     assert title.text == "T & U"
     assert "<img" not in svg
+
+
+def test_chart_labels_get_room_for_their_length():
+    def label_x(label: str) -> float:
+        svg = bar_chart(
+            [Bar(label, 0.5, "50%")],
+            title="t",
+            subtitle="s",
+            ticks=[0, 1],
+            tick_format="{:.0%}",
+            mode="light",
+        )
+        texts = ET.fromstring(svg).iter("{http://www.w3.org/2000/svg}text")  # noqa: S314 - our SVG
+        return next(float(t.attrib["x"]) for t in texts if t.text == label)
+
+    long_label = "qwen3:4b · constrained · think off"
+    assert label_x(long_label) >= 6.5 * len(long_label)
+    assert label_x("a") < label_x(long_label)
 
 
 # The command.
