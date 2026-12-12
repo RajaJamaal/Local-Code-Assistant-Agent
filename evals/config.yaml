@@ -2,8 +2,10 @@
 # the run never downloads one (CLAUDE.md).
 models:
   - name: phi4-mini:3.8b
-  # qwen3 thinks before it answers by default, which takes minutes per step
-  # on a laptop CPU. Its thinking is turned off; see ADR-0011.
+  # qwen3:4b (the 2507 release) always reasons. Thinking on takes minutes per
+  # step on a laptop CPU, so it is asked off: under constrained JSON that stops
+  # the reasoning, while in native mode the model reasons in its reply instead.
+  # See ADR-0011.
   - name: qwen3:4b
     think: false
 strategies: [constrained, native]

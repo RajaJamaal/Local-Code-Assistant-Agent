@@ -55,7 +55,13 @@ This limits mistakes. It is not a sandbox against hostile code, and that is acce
 - Repeat *r* uses seed `seed + r`. The new `AgentConfig.seed` passes it to Ollama, so a run can be reproduced on the same machine and model digest.
 - The temperature is the extension's default (0.1), so the numbers describe what a user gets.
 
-**Thinking is off for qwen3** (`think: false`, through the new `AgentConfig.think`). With thinking on, each step writes hundreds of hidden tokens, minutes on this CPU, and the extension has no setting for it yet. The report labels the configuration "no thinking".
+**qwen3 is asked not to think** (`think: false`, through the new `AgentConfig.think`). The report labels it "think off".
+
+- The tag `qwen3:4b` is the 2507 release, which always reasons.
+- With thinking on, a one-line request spent four minutes thinking on this CPU, which would make a trial take 15 to 20 minutes.
+- With `think: false` and constrained JSON, the schema starts the reply and the model does not reason.
+- In native mode it reasons in plain text in its reply instead. That cost and that text are what a user of the native strategy would get, so they are measured as they are.
+- The instruct release (`qwen3:4b-instruct-2507`) does not reason. Comparing it needs another download, so it is a follow-up.
 
 **Resumable.** Each trial appends one line to `docs/evals/results.jsonl` as it ends, and a run skips trials already recorded. A run of several hours can stop and continue. If Ollama becomes unreachable or a model is missing, the run stops instead of recording failures that are not the model's.
 
@@ -79,6 +85,6 @@ This limits mistakes. It is not a sandbox against hostile code, and that is acce
 ## Consequences
 
 - Prompt and model changes can now be compared against a baseline, with intervals that say when a difference is real.
-- A full run takes about two hours on the laptop. A smaller run uses `--only`, `--repeats` or `--models`, and the report shows what was run.
+- A full run takes several hours on the laptop, most of it qwen3 in native mode. A smaller run uses `--only`, `--repeats` or `--models`, and the report shows what was run.
 - Model digests change when a model is updated in Ollama, so results are tied to the digests listed in the report.
 - A model that cannot use its tools passes the "change nothing" tasks trivially. The report notes this when it reads the safety category.

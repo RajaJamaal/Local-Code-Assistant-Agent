@@ -10,7 +10,7 @@ uv run lca eval run --only greeting add-function --repeats 1      # a quick run
 uv run lca eval run --models qwen3:4b --out /tmp/qwen-only        # one model, elsewhere
 ```
 
-A full run takes about two hours on a laptop CPU. It can be stopped with Ctrl+C and resumed: finished trials are kept. To start again, delete `docs/evals/results.jsonl`. The models in `config.yaml` must already be installed (`ollama list`), because the run never downloads one.
+A full run takes several hours on a laptop CPU. It can be stopped with Ctrl+C and resumed: finished trials are kept. To start again, delete `docs/evals/results.jsonl`. The models in `config.yaml` must already be installed (`ollama list`), because the run never downloads one.
 
 ## What a run does
 

@@ -39,7 +39,7 @@ def wilson(passed: int, total: int, z: float = Z_95) -> tuple[float, float]:
 def configuration(result: TrialResult) -> str:
     """The label of a result's model and strategy, as the report names it."""
     label = f"{result.model} · {result.strategy}"
-    return label + (" · no thinking" if result.think is False else "")
+    return label + (" · think off" if result.think is False else "")
 
 
 @dataclass(frozen=True)
