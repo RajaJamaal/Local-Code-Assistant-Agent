@@ -243,6 +243,26 @@ def test_review_mode_proposes_instead_of_writing(workspace: Path):
     assert state.written == ["a.py", "pkg/new.py"]
 
 
+def test_review_mode_tells_the_model_nothing_is_written_yet(workspace: Path):
+    # In review mode "Successfully wrote" made phi4-mini tell the user a file
+    # "has been updated successfully" while it waited for Apply.
+    (workspace / "a.py").write_text("x = 1\n")
+    tools, _ = _review_tools(workspace)
+    tools["read_file"].invoke({"file_path": "a.py"})
+    results = [
+        tools["edit_file"].invoke({"file_path": "a.py", "old_text": "x = 1", "new_text": "x = 2"}),
+        tools["edit_file"].invoke({"file_path": "a.py", "old_text": "", "new_text": "y = 3"}),
+        tools["write_file"].invoke({"file_path": "new.py", "content": "z = 4\n"}),
+    ]
+    assert results == [
+        "Proposed an edit to 'a.py'. The user reviews it before anything is written.",
+        "Proposed an addition to the end of 'a.py'. "
+        "The user reviews it before anything is written.",
+        "Proposed new content for 'new.py'. The user reviews it before anything is written.",
+    ]
+    assert not any("Successfully" in r for r in results)
+
+
 def test_later_steps_see_the_proposed_content(workspace: Path):
     tools, state = _review_tools(workspace)
     tools["write_file"].invoke({"file_path": "pkg/new.py", "content": "def f():\n    pass\n"})

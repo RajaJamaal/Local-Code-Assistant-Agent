@@ -91,7 +91,7 @@
           "chatId": 2,
           "kind": "tool_result",
           "step": 1,
-          "data": { "name": "edit_file", "ok": true, "output": "Successfully added to the end of 'math_ops.py'" }
+          "data": { "name": "edit_file", "ok": true, "output": "Proposed an addition to the end of 'math_ops.py'. The user reviews it before anything is written." }
         }
       }
     },

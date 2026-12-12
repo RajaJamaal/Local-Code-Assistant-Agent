@@ -154,6 +154,12 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         state.seen.add(workspace.resolve(file_path))
         return content
 
+    def done(written: str, proposed: str) -> str:
+        """What the model hears after a change: in review mode, that it is only proposed."""
+        if state.review:
+            return f"{proposed} The user reviews it before anything is written."
+        return written
+
     def write_file(file_path: str, content: str) -> str:
         """Create a new text file, or replace a whole file you have read, with the content given."""
         try:
@@ -168,7 +174,9 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             return f"Error: {exc}"
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error writing '{file_path}': {exc}"
-        return f"Successfully wrote to '{file_path}'"
+        return done(
+            f"Successfully wrote to '{file_path}'", f"Proposed new content for '{file_path}'."
+        )
 
     def edit_file(file_path: str, old_text: str, new_text: str) -> str:
         """Replace old_text, copied exactly from the file, with new_text.
@@ -179,7 +187,10 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             if not old_text:
                 existing = state.read(workspace, target) if state.exists(target) else ""
                 state.write(workspace, target, _append(existing, new_text, target.suffix))
-                return f"Successfully added to the end of '{file_path}'"
+                return done(
+                    f"Successfully added to the end of '{file_path}'",
+                    f"Proposed an addition to the end of '{file_path}'.",
+                )
             existing = state.read(workspace, target)
             count = existing.count(old_text)
             if count == 0:
@@ -199,7 +210,7 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             return f"Error: File '{file_path}' not found."
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error editing '{file_path}': {exc}"
-        return f"Successfully edited '{file_path}'"
+        return done(f"Successfully edited '{file_path}'", f"Proposed an edit to '{file_path}'.")
 
     functions = (list_directory, read_file, write_file, edit_file)
     return [StructuredTool.from_function(f) for f in functions]
