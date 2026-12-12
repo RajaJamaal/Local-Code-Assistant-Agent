@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- In review mode the file tools tell the model that a change is proposed and waits for the user, instead of "Successfully wrote". The model said a file "has been updated successfully" while nothing had been written.
 - `@` suggestions search the whole workspace with fuzzy matching, instead of the first 60 files found (BUG-7).
 - The sidebar shows each answer's token usage, and the Mode selector that did nothing is gone. Open works on each applied change, not on text found in the reply (BUG-5).
 - Picking an `@` suggestion replaces the half-typed reference instead of keeping it as an extra entry.
