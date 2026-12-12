@@ -40,8 +40,14 @@ def create_chat_model(
     max_output_tokens: int,
     base_url: str | None = None,
     keep_alive: str | None = None,
+    seed: int | None = None,
+    think: bool | None = None,
 ) -> BaseChatModel:
-    """The chat model for ``model``, or the mock when ``LCA_MOCK_MODEL=1``."""
+    """The chat model for ``model``, or the mock when ``LCA_MOCK_MODEL=1``.
+
+    ``seed`` makes sampling repeatable. ``think`` turns a reasoning model's
+    thinking on or off; None leaves the model's default.
+    """
     if os.environ.get(MOCK_ENV) == "1":
         script = os.environ.get(SCRIPT_ENV)
         return ScriptedChatModel.from_file(Path(script)) if script else EchoChatModel()
@@ -52,6 +58,8 @@ def create_chat_model(
         num_ctx=context_window,
         num_predict=max_output_tokens,
         keep_alive=keep_alive,
+        seed=seed,
+        reasoning=think,
     )
 
 

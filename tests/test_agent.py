@@ -226,7 +226,16 @@ def test_ollama_settings(fake_llm, workspace: Path):
         "num_ctx": 4096,
         "num_predict": 1024,
         "keep_alive": "30m",
+        "seed": None,
+        "reasoning": None,
     }
+
+
+def test_seed_and_thinking_reach_ollama(fake_llm, workspace: Path):
+    model = fake_llm(final("ok"))
+    Agent(Workspace(workspace), AgentConfig(seed=7, think=False))
+    assert model.init_kwargs["seed"] == 7
+    assert model.init_kwargs["reasoning"] is False
 
 
 @pytest.mark.finding("BUG-6")
