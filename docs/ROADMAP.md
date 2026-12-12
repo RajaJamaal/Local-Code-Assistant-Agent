@@ -251,6 +251,11 @@ As delivered:
   - checks, such as a file exists, its content matches, it compiles, or its unit tests pass
 - A runner across models, strategies and repetitions writes JSON results and a Markdown report with charts to `docs/evals/`.
 - The comparison covers `phi4-mini` with native and constrained tool calling, plus two or three other small tool-capable models. Downloading them needs the maintainer's approval.
+- Tasks that must change nothing, from the Phase 5 check with F5:
+  - With phi4-mini at temperature 0, "hi" and "Read README.md and summarise it in two sentences" both changed files, under the original prompt and under two stricter wordings. The model followed the example tasks in the sample workspace's README as if the user had asked for them.
+  - A gate that first asked phi4-mini whether a request changes files sorted 8 of 14 requests correctly, so it was not adopted.
+  - Review mode keeps these changes off the disk until Apply.
+- Path fidelity: asked to change `math_ops.py`, phi4-mini once proposed `utils/math_ops.py`, the example path in the system prompt.
 
 Acceptance criteria:
 
