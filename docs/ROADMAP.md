@@ -96,6 +96,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0008 | Run commands from an allowlist, without a shell, after approval | A shell behind a blocklist (SEC-1) | 2 |
 | 0009 | Render answers as Markdown with markdown-it, raw HTML off | Readable answers and code without reopening SEC-3 | 5 |
 | 0010 | The extension reads Ollama's status over HTTP itself | Status before the agent starts, GET requests only, a machine-scoped URL | 5 |
+| 0011 | Measure the agent with checked tasks, fixed seeds and intervals | Claims rested on a few runs by hand; small samples need intervals | 6 |
 
 ## Phases
 
@@ -288,11 +289,13 @@ Acceptance criteria:
 
 ## Open decisions
 
-1. For Phase 6: which extra models to download for the comparison.
+None.
 
 Decided:
 
 - 2026-12-11: the committed virtualenv stays in history; Phase 0 only stopped tracking it. Rewriting history would not shrink the repository on GitHub, which keeps `refs/pull/*` pointing at the old commits.
+- 2026-12-12: the merged phase branches (`chore/repo-hygiene`, `test/ci-foundation`, `fix/security-hardening`, `feat/agent-core`, `feat/agent-server`, `feat/extension-ux`, `fix/review-wording`) are deleted. The integration test jobs "Extension in VS Code 1.85.0" and "Extension in VS Code stable" are required checks on `main`, beside the three from Phase 1.
+- 2026-12-12: Phase 6 compares phi4-mini with one other model, `qwen3:4b`, instead of two or three. The maintainer approved only that download.
 - 2026-12-11: the stale branches (`additinal_functionalities`, `model_replacement_to_ph4mini`, `sidebar_implementations`, `extension_ui_state_fixes`, `UI_enhancements`) are deleted, and PR #6 is closed. `main` is protected: a pull request merges only when the three CI checks pass.
 
 ## Status
@@ -304,6 +307,6 @@ Decided:
 | 2 | `fix/security-hardening` | [#10](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/10) | Merged |
 | 3 | `feat/agent-core` | [#13](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/13) | Merged |
 | 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
-| 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16) | In review |
-| 6 | `feat/evals` | — | Proposed |
+| 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
+| 6 | `feat/evals` | — | In review |
 | 7 | `docs/release-v0.2.0` | — | Proposed |
