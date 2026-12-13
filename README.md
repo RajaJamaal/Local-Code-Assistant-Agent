@@ -149,6 +149,8 @@ make audit             # known vulnerabilities in locked dependencies
 make build-extension   # build the VS Code extension
 make package-extension # build and package the extension into a .vsix
 make test-integration  # the extension's tests inside VS Code
+make evals             # measure the agent with the installed models (hours), then write docs/evals/
+make evals-report      # rebuild the evaluation report from its results, without a model
 ```
 
 ## Continuous Integration

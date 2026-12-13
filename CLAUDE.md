@@ -44,4 +44,5 @@ Pushing a feature branch and opening its pull request do not need approval.
 - With phi4-mini, Ollama's native tool calls fail. JSON output constrained by an `anyOf` schema, one branch per tool, works (audit CORE-2).
 - CI has no Ollama, so tests must not need a real model.
 - `LCA_MOCK_SCRIPT=<file.json>`, with `LCA_MOCK_MODEL=1`, makes the mock model play a list of replies, for example to propose file changes.
+- `make evals` runs the real models for hours and resumes from `docs/evals/results.jsonl`. Its timings count, so run nothing heavy alongside it. A prompt or model change is judged against that report, not against a run by hand. `make evals-report` rebuilds the report without a model.
 - `make test-integration` runs the extension inside a real VS Code. Without `xvfb-run`, it opens a test window on the desktop with a temporary profile and workspace. CI runs it on VS Code 1.85.0 and stable.

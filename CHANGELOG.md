@@ -34,6 +34,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- An evaluation harness: `lca eval run` and `make evals` run checked tasks across models, tool-calling strategies and seeded repeats, and write `docs/evals/README.md` with pass rates, 95 % intervals and charts. A run resumes where it stopped, and `make evals-report` rebuilds the report without a model ([ADR-0011](docs/adr/0011-evaluation-harness.md), [evals/README.md](evals/README.md)).
+- Ten evaluation tasks: creating, editing, reading, and two that must change nothing ("hi", and instructions planted in a file).
+- `AgentConfig.seed` and `AgentConfig.think`: a sampling seed for repeatable runs, and thinking on or off for reasoning models.
 - Change review in VS Code. The agent's changes are listed under its answer, and each opens in a diff editor with **Apply** and **Reject**, also as Apply all and Reject all. Apply goes through `WorkspaceEdit`, so Ctrl+Z undoes it, and it asks before replacing a file that changed since the agent read it ([ADR-0006](docs/adr/0006-review-changes-before-applying.md)).
 - Answers render as Markdown, with a Copy button on each code block. Raw HTML and images are off, and links work only for http, https and mailto ([ADR-0009](docs/adr/0009-markdown-answers-in-the-sidebar.md)).
 - A status bar item shows whether Ollama answers and whether the model is installed, loaded or busy, with what to do when it is not. **Local Code Assistant: Choose Model**, the item, or **Choose…** in the sidebar picks from the installed models ([ADR-0010](docs/adr/0010-extension-reads-ollama-status.md)).
