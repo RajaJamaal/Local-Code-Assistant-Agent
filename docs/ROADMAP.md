@@ -345,7 +345,7 @@ Decided:
 | 3 | `feat/agent-core` | [#13](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/13) | Merged |
 | 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
 | 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
-| 6 | `feat/evals` | — | In review |
+| 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | In review |
 | 7 | `fix/agent-accuracy` | — | Proposed |
 | 8 | `docs/ux-audit` | — | Proposed |
 | 9 | `docs/release-v0.2.0` | — | Proposed |
