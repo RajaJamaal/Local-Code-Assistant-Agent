@@ -36,7 +36,7 @@ editor                                   lca serve --stdio
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `initialize` | `workspace` (an existing folder; required), `model` (default `phi4-mini:3.8b`), `strategy` (`constrained` or `native`), `temperature` (0 to 2, default 0.1), `allowCommands` (default false), `ollamaUrl`, `warmUp` (default true), `reviewChanges` (default true) | `protocolVersion`, `serverVersion`, `workspace` (resolved), `tools` |
+| `initialize` | `workspace` (an existing folder; required), `model` (default `qwen3:4b`), `strategy` (`constrained` or `native`), `temperature` (0 to 2, default 0.1), `allowCommands` (default false), `ollamaUrl`, `warmUp` (default true), `reviewChanges` (default true) | `protocolVersion`, `serverVersion`, `workspace` (resolved), `tools` |
 | `chat` | `prompt` (required, not empty), `context`, and optionally `model`, `strategy` and `temperature` to override the `initialize` values for this chat | `success`, `response`, `error`, `cancelled`, `steps`, `toolErrors`, `filesWritten`, `changes`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`), `elapsedSeconds` |
 | `cancel` | `id`: the request id of the chat to stop | `cancelled`: false if no chat with that id is running |
 | `approval/respond` | `approvalId`, `approved` | `{}` |

@@ -113,7 +113,7 @@
             "native"
           ],
           "enumDescriptions": [
-            "The model replies with JSON constrained by a schema. Reliable with small models such as phi4-mini.",
+            "The model replies with JSON constrained by a schema. Reliable with small local models (ADR-0002, ADR-0012).",
             "The model uses Ollama's own tool calls. For models that support them well."
           ],
           "default": "constrained",
@@ -121,7 +121,7 @@
         },
         "localCodeAssistant.model": {
           "type": "string",
-          "default": "phi4-mini:3.8b",
+          "default": "qwen3:4b",
           "description": "The Ollama model the agent uses, unless the sidebar chooses another."
         },
         "localCodeAssistant.ollamaUrl": {

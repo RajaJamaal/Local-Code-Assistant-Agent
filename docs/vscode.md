@@ -67,8 +67,8 @@ The status bar item on the right shows Ollama and the model the next request wil
 
 | Item | Meaning |
 | --- | --- |
-| `○ phi4-mini:3.8b` | Ollama runs and the model is installed. It loads on the next request. |
-| `● phi4-mini:3.8b` | The model is loaded in memory, so the next request starts at once. |
+| `○ qwen3:4b` | Ollama runs and the model is installed. It loads on the next request. |
+| `● qwen3:4b` | The model is loaded in memory, so the next request starts at once. |
 | spinning icon | A request is running, or the first check has not finished. |
 | `⚠ name` | Ollama does not have this model. The tooltip gives the `ollama pull` command. The extension never downloads a model. |
 | `Ollama offline` | Ollama does not answer. The tooltip says why, such as `ECONNREFUSED`. |
@@ -104,7 +104,7 @@ The extension contributes these settings (`File → Preferences → Settings →
 | Setting | Description |
 | --- | --- |
 | `localCodeAssistant.pythonPath` | A Python with the `lca` package installed: the repository's `.venv/bin/python` after `uv sync`. Default: `${env:LOCAL_CODE_ASSISTANT_PYTHON\|python3}` |
-| `localCodeAssistant.model` | The Ollama model, unless the sidebar chooses another. Default: `phi4-mini:3.8b` |
+| `localCodeAssistant.model` | The Ollama model, unless the sidebar chooses another. Default: `qwen3:4b` |
 | `localCodeAssistant.toolCalling` | `constrained` (default) or `native`: how the model calls tools ([ADR-0002](adr/0002-constrained-json-tool-calling.md)) |
 | `localCodeAssistant.workingDirectory` | The folder the agent works in and may change. Default: the first workspace folder |
 | `localCodeAssistant.allowCommands` | Let the agent ask to run programs such as `pytest`, `git` or `npm`. Each command needs your approval. Default: off |

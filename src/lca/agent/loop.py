@@ -87,8 +87,10 @@ class AgentConfig:
     review_changes: bool = False
     #: Sampling seed, for repeatable runs such as evaluations; None is random.
     seed: int | None = None
-    #: Thinking for reasoning models such as qwen3; None keeps the model's default.
-    think: bool | None = None
+    #: Thinking for reasoning models such as qwen3. Off by default: on a laptop
+    #: CPU it costs minutes per step (ADR-0012). Models that cannot think accept
+    #: it too. None leaves the model's own default.
+    think: bool | None = False
 
 
 @dataclass(frozen=True)

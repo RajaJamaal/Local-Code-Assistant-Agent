@@ -17,7 +17,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Huma
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_ollama import ChatOllama
 
-DEFAULT_MODEL = "phi4-mini:3.8b"
+DEFAULT_MODEL = "qwen3:4b"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 
 #: Set to 1 to answer every task at once without a model, for example to

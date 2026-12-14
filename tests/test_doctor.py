@@ -121,8 +121,8 @@ def test_cli_exit_codes_and_json(monkeypatch, capsys):
         return real_client(**{**kwargs, "transport": next(transports)})
 
     monkeypatch.setattr("lca.doctor.httpx.Client", client)
-    assert main(["doctor"]) == 0
+    assert main(["doctor", "--model", MODEL]) == 0
     assert "ok    Capabilities  completion, tools" in capsys.readouterr().out
-    assert main(["doctor", "--json"]) == 1
+    assert main(["doctor", "--model", MODEL, "--json"]) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is False and report["checks"][-1]["status"] == "fail"

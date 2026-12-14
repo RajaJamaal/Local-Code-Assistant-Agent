@@ -10,7 +10,7 @@
         "method": "initialize",
         "params": {
           "workspace": "/home/user/project",
-          "model": "phi4-mini:3.8b",
+          "model": "qwen3:4b",
           "strategy": "constrained",
           "temperature": 0.1,
           "allowCommands": false,
@@ -44,7 +44,7 @@
         "params": {
           "prompt": "Add a function add(a, b) to math_ops.py",
           "context": "@math_ops.py:\ndef subtract(a, b):\n    return a - b\n",
-          "model": "phi4-mini:3.8b",
+          "model": "qwen3:4b",
           "strategy": "constrained",
           "temperature": 0
         }
