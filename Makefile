@@ -2,7 +2,7 @@
 
 PY_REQS := .venv/audit-requirements.txt
 
-.PHONY: setup check lint format typecheck test test-integration audit build-extension package-extension clean
+.PHONY: setup check lint format typecheck test test-integration evals evals-quick evals-report audit build-extension package-extension clean
 
 setup:            ## Install Python and extension dependencies from the lockfiles
 	uv sync --locked
@@ -29,6 +29,15 @@ test:             ## pytest with branch coverage, and the extension's unit tests
 
 test-integration: ## The extension inside VS Code (downloads it once; opens a window, or use xvfb-run)
 	cd vscode-extension && npm run test:integration
+
+evals:            ## Measure the shipped model setup, 30 trials (about 30 min on the laptop; resumes)
+	uv run --locked lca eval run
+
+evals-quick:      ## One repeat of every task in a fresh temporary folder (about 10 min), to check a change
+	uv run --locked lca eval run --repeats 1 --out "$$(mktemp -d -t lca-evals-quick-XXXXXX)"
+
+evals-report:     ## Rebuild docs/evals/README.md from docs/evals/results.jsonl, without a model
+	uv run --locked lca eval report
 
 audit:            ## Known vulnerabilities in the locked dependencies
 	uv export --frozen --no-dev --no-emit-project --format requirements-txt --quiet > $(PY_REQS)

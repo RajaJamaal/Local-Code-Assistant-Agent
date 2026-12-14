@@ -176,7 +176,7 @@ def test_sandbox_refusals_are_failed_actions(make_agent, tmp_path: Path):
         (httpx.ConnectError("[Errno 111] Connection refused"), "Cannot reach Ollama at"),
         (
             ollama.ResponseError("model 'x' not found", status_code=404),
-            "Ollama has no model named 'phi4-mini:3.8b'. Install it with `ollama pull",
+            "Ollama has no model named 'qwen3:4b'. Install it with `ollama pull",
         ),
         (httpx.ReadTimeout("slow"), "did not answer in time"),
         (RuntimeError("boom"), "The model call failed: RuntimeError: boom"),
@@ -226,7 +226,16 @@ def test_ollama_settings(fake_llm, workspace: Path):
         "num_ctx": 4096,
         "num_predict": 1024,
         "keep_alive": "30m",
+        "seed": None,
+        "reasoning": False,  # thinking off by default (ADR-0012)
     }
+
+
+def test_seed_and_thinking_reach_ollama(fake_llm, workspace: Path):
+    model = fake_llm(final("ok"))
+    Agent(Workspace(workspace), AgentConfig(seed=7, think=True))
+    assert model.init_kwargs["seed"] == 7
+    assert model.init_kwargs["reasoning"] is True
 
 
 @pytest.mark.finding("BUG-6")
@@ -312,3 +321,9 @@ def test_warm_up_caches_the_system_prompt_with_the_chats_settings(workspace, mon
 
 def test_warm_up_does_nothing_for_other_models(make_agent):
     asyncio.run(make_agent(script()).warm_up())
+
+
+def test_the_default_model_is_qwen3_with_thinking_off():
+    """The model the December 2026 evaluation chose (ADR-0012)."""
+    config = AgentConfig()
+    assert (config.model, config.think, config.strategy) == ("qwen3:4b", False, "constrained")

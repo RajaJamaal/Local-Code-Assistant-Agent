@@ -13,6 +13,8 @@ dependencies = [
     # Imported directly to recognise a missing model (lca/agent/models.py).
     "ollama>=0.6",
     "pydantic>=2.11",
+    # Evaluation task files (lca eval).
+    "pyyaml>=6.0",
 ]
 
 [project.scripts]
@@ -32,6 +34,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.7",
+    "types-pyyaml>=6.0",
 ]
 
 [tool.pytest.ini_options]

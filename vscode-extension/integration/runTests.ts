@@ -29,11 +29,11 @@ const OLLAMA_REPLIES: Record<string, unknown> = {
   '/api/version': { version: '0.0.0-stub' },
   '/api/tags': {
     models: [
+      { name: 'qwen3:4b', size: 2_497_293_931, details: { parameter_size: '4.0B', quantization_level: 'Q4_K_M' } },
       { name: 'phi4-mini:3.8b', size: 2_491_876_774, details: { parameter_size: '3.8B', quantization_level: 'Q4_K_M' } },
-      { name: 'qwen2.5-coder:3b', size: 1_929_912_432, details: { parameter_size: '3.1B', quantization_level: 'Q4_K_M' } },
     ],
   },
-  '/api/ps': { models: [{ name: 'phi4-mini:3.8b' }] },
+  '/api/ps': { models: [{ name: 'qwen3:4b' }] },
 };
 
 function startStubOllama(): Promise<http.Server> {

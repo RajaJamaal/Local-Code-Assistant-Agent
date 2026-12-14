@@ -1,0 +1,15 @@
+# What `make evals` and `make evals-quick` measure: the setup the extension
+# ships with (ADR-0012). The model must already be installed in Ollama: the
+# run never downloads one (CLAUDE.md). The comparison that chose it is in
+# evals/comparisons/.
+models:
+  # qwen3:4b (the 2507 release) always reasons, which takes minutes per step
+  # on a laptop CPU. Thinking off with constrained JSON stops that (ADR-0011).
+  - name: qwen3:4b
+    think: false
+strategies: [constrained]
+repeats: 3
+# The extension's default temperature. Repeat r uses seed + r.
+temperature: 0.1
+seed: 1
+max_steps: 8

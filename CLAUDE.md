@@ -38,10 +38,11 @@ Pushing a feature branch and opening its pull request do not need approval.
 
 ## Local environment
 
-- Ollama runs as a system service on `127.0.0.1:11434` with `phi4-mini:3.8b`. Never start a second Ollama server.
+- Ollama runs as a system service on `127.0.0.1:11434` with `qwen3:4b`, the one model the project uses (ADR-0012). Never start a second Ollama server, and do not download other models.
 - The target machine is a laptop CPU at about 12 to 14 prompt tokens per second, so a large prompt takes minutes. Keep prompts small, and use `LCA_MOCK_MODEL=1` or a fake model when the model's answer does not matter.
 - The agent is the `lca` package in `src/lca/`, installed into `.venv` by `uv sync`. Try it with `uv run lca run "…"` in a temporary folder, never in the repository root.
 - With phi4-mini, Ollama's native tool calls fail. JSON output constrained by an `anyOf` schema, one branch per tool, works (audit CORE-2).
 - CI has no Ollama, so tests must not need a real model.
 - `LCA_MOCK_SCRIPT=<file.json>`, with `LCA_MOCK_MODEL=1`, makes the mock model play a list of replies, for example to propose file changes.
+- `make evals` measures the shipped setup with the real model (30 trials, about 30 minutes) and resumes from `docs/evals/results.jsonl`; delete that file to measure new code. `make evals-quick` runs one repeat in a temporary folder (about 10 minutes). Their timings count, so run nothing heavy alongside them, and keep the laptop awake. A prompt or model change is judged against the report, not against a run by hand. `make evals-report` rebuilds the report without a model.
 - `make test-integration` runs the extension inside a real VS Code. Without `xvfb-run`, it opens a test window on the desktop with a temporary profile and workspace. CI runs it on VS Code 1.85.0 and stable.

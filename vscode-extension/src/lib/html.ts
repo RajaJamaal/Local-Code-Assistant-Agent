@@ -152,7 +152,7 @@ export function renderHistory(history: readonly QueryResult[]): string {
 export function renderWebviewHtml(input: WebviewHtmlInput): string {
   const { form } = input;
   const strategy = form.strategy || input.defaultStrategy || 'constrained';
-  const model = form.model || input.defaultModel || 'phi4-mini:3.8b';
+  const model = form.model || input.defaultModel || 'qwen3:4b';
   const temperature = typeof form.temperature === 'number' ? form.temperature : 0.1;
   const tipsVisible = form.tipsVisible !== false;
   const tips = tipsVisible

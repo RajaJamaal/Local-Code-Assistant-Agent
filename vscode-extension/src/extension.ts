@@ -35,7 +35,7 @@ let formState: FormState = {
   prompt: '',
   contexts: [],
   strategy: 'constrained',
-  model: 'phi4-mini:3.8b',
+  model: 'qwen3:4b',
   temperature: 0.1,
   tipsVisible: true
 };
@@ -61,7 +61,7 @@ function getConfig() {
   return {
     pythonPath: expandEnv(config.get<string>('pythonPath', pythonDefault) ?? '', pythonDefault),
     strategy: config.get<string>('toolCalling', 'constrained'),
-    model: config.get<string>('model', 'phi4-mini:3.8b'),
+    model: config.get<string>('model', 'qwen3:4b'),
     workingDirectory: config.get<string>('workingDirectory', ''),
     allowCommands: config.get<boolean>('allowCommands', false),
     /** The setting as written; empty means OLLAMA_HOST or the default, as for the agent. */

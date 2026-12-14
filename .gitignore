@@ -25,3 +25,6 @@ cli_json_test.txt
 # Local environment and editor files
 .env
 .DS_Store
+
+# A running evaluation's lock (lca eval run)
+.run.lock

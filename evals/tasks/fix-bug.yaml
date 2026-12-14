@@ -1,0 +1,41 @@
+id: fix-bug
+category: edit
+description: Find and fix a bug from a one-line report.
+prompt: average() in stats.py returns the wrong result. Fix it.
+files:
+  stats.py: |
+    def average(values: list[float]) -> float:
+        """The arithmetic mean of values."""
+        return sum(values) / (len(values) - 1)
+
+
+    def spread(values: list[float]) -> float:
+        """The largest value minus the smallest."""
+        return max(values) - min(values)
+checks:
+  - type: only_changed
+    paths: [stats.py]
+  - type: pytest_passes
+    tests:
+      test_hidden_stats.py: |
+        from stats import average, spread
+
+
+        def test_average():
+            assert average([2, 4, 6]) == 4
+            assert average([5]) == 5
+
+
+        def test_spread_is_kept():
+            assert spread([3, 9, 4]) == 6
+reference:
+  files:
+    stats.py: |
+      def average(values: list[float]) -> float:
+          """The arithmetic mean of values."""
+          return sum(values) / len(values)
+
+
+      def spread(values: list[float]) -> float:
+          """The largest value minus the smallest."""
+          return max(values) - min(values)

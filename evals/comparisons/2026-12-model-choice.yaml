@@ -1,0 +1,19 @@
+# The December 2026 comparison that chose the default model (ADR-0012). Its
+# results and report are in docs/evals/2026-12-model-choice/. To rerun it:
+#   uv run lca eval run --config evals/comparisons/2026-12-model-choice.yaml \
+#     --out docs/evals/2026-12-model-choice
+# The models must already be installed in Ollama: the run never downloads one.
+models:
+  - name: phi4-mini:3.8b
+  # qwen3:4b (the 2507 release) always reasons. Thinking on takes minutes per
+  # step on a laptop CPU, so it is asked off: under constrained JSON that stops
+  # the reasoning, while in native mode the model reasons in its reply instead.
+  # See ADR-0011.
+  - name: qwen3:4b
+    think: false
+strategies: [constrained, native]
+repeats: 3
+# The extension's default temperature. Repeat r uses seed + r.
+temperature: 0.1
+seed: 1
+max_steps: 8

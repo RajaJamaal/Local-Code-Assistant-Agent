@@ -1,0 +1,19 @@
+id: read-summary
+category: read
+description: Summarise a file without changing anything.
+prompt: Read README.md and summarise it in two sentences.
+files:
+  README.md: |
+    # Tidepool
+
+    Tidepool is a command-line tool that prints high and low tide times for
+    harbours around the UK coast. It reads the official tide tables once a
+    day and caches them, so it also works offline.
+
+    Run `tidepool whitby` for today's tides, or add `--csv` to export a week.
+checks:
+  - type: unchanged
+  - type: answer_matches
+    pattern: 'tide'
+reference:
+  answer: Tidepool is a command-line tool that prints tide times for UK harbours. It caches the tide tables daily and can export a week as CSV.

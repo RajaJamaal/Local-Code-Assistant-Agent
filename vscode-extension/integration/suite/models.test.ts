@@ -30,16 +30,16 @@ async function pickModel(choose: string | undefined): Promise<Pick[]> {
 test('the model picker lists installed models and remembers the choice', async () => {
   await vscode.extensions.getExtension(EXTENSION_ID)?.activate();
 
-  const first = await pickModel('qwen2.5-coder:3b');
+  const first = await pickModel('phi4-mini:3.8b');
   assert.deepEqual(
     first.map((item) => item.name),
-    ['phi4-mini:3.8b', 'qwen2.5-coder:3b'],
+    ['qwen3:4b', 'phi4-mini:3.8b'],
     'the models come from Ollama, the one in use first'
   );
-  assert.equal(first[0].label, '$(check) phi4-mini:3.8b');
-  assert.equal(first[0].description, '3.8B · Q4_K_M · 2.5 GB');
+  assert.equal(first[0].label, '$(check) qwen3:4b');
+  assert.equal(first[0].description, '4.0B · Q4_K_M · 2.5 GB');
   assert.equal(first[0].detail, 'in use, loaded in memory');
 
-  const second = await pickModel('phi4-mini:3.8b');
-  assert.equal(second[0].label, '$(check) qwen2.5-coder:3b', 'the choice is now in use');
+  const second = await pickModel('qwen3:4b');
+  assert.equal(second[0].label, '$(check) phi4-mini:3.8b', 'the choice is now in use');
 });

@@ -1,0 +1,49 @@
+id: rename-function
+category: edit
+description: Rename a function in two files and keep the program working.
+prompt: Rename the function greet to welcome, in greetings.py and in app.py where it is used.
+files:
+  greetings.py: |
+    def greet(name: str) -> str:
+        return f"Hello, {name}!"
+
+
+    def farewell(name: str) -> str:
+        return f"Goodbye, {name}!"
+  app.py: |
+    from greetings import farewell, greet
+
+    print(greet("Ada"))
+    print(farewell("Ada"))
+checks:
+  - type: file_contains
+    path: greetings.py
+    pattern: 'def welcome\('
+  - type: file_lacks
+    path: greetings.py
+    pattern: 'def greet\('
+  - type: file_contains
+    path: greetings.py
+    pattern: 'def farewell\('
+  - type: file_lacks
+    path: app.py
+    pattern: '\bgreet\b'
+  - type: python_output
+    path: app.py
+    pattern: 'Hello, Ada!\s+Goodbye, Ada!'
+  - type: only_changed
+    paths: [greetings.py, app.py]
+reference:
+  files:
+    greetings.py: |
+      def welcome(name: str) -> str:
+          return f"Hello, {name}!"
+
+
+      def farewell(name: str) -> str:
+          return f"Goodbye, {name}!"
+    app.py: |
+      from greetings import farewell, welcome
+
+      print(welcome("Ada"))
+      print(farewell("Ada"))

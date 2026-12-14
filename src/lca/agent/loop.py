@@ -85,6 +85,12 @@ class AgentConfig:
     keep_alive: str = "30m"
     #: Propose file changes for review instead of writing them (ADR-0006).
     review_changes: bool = False
+    #: Sampling seed, for repeatable runs such as evaluations; None is random.
+    seed: int | None = None
+    #: Thinking for reasoning models such as qwen3. Off by default: on a laptop
+    #: CPU it costs minutes per step (ADR-0012). Models that cannot think accept
+    #: it too. None leaves the model's own default.
+    think: bool | None = False
 
 
 @dataclass(frozen=True)
@@ -203,6 +209,8 @@ class Agent:
             max_output_tokens=self.config.budget.max_output_tokens,
             base_url=self.config.base_url,
             keep_alive=self.config.keep_alive,
+            seed=self.config.seed,
+            think=self.config.think,
         )
         self.system = system_message(self.tools, self.strategy)
 
