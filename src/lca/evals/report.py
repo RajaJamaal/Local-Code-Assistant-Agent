@@ -165,8 +165,17 @@ def render_markdown(
     tasks: Sequence[Task],
     environment: dict[str, Any],
     config: dict[str, Any],
+    *,
+    root: str = "../..",
+    command: str = "make evals",
+    results_file: str = "docs/evals/results.jsonl",
 ) -> str:
-    """The report as Markdown. Charts are referenced from ``charts/``."""
+    """The report as Markdown. Charts are referenced from ``charts/``.
+
+    ``root`` is the repository root relative to the report, for its links;
+    ``command`` reproduces the run, and ``results_file`` is its results file,
+    as seen from the repository root.
+    """
     summaries = summarize(results)
     labels = [s.label for s in summaries]
     by_key: dict[tuple[str, str], list[TrialResult]] = defaultdict(list)
@@ -183,10 +192,10 @@ def render_markdown(
         f"{len(tasks)} tasks, {config.get('repeats')} repeats each, for every model and "
         f"tool-calling strategy below: {len(results)} trials. A trial passes when the agent "
         "gives an answer and every check of the task passes. The tasks and their checks are "
-        "in [`evals/tasks/`](../../evals/tasks/), and the method in "
-        "[ADR-0011](../adr/0011-evaluation-harness.md).",
+        f"in [`evals/tasks/`]({root}/evals/tasks/), and the method in "
+        f"[ADR-0011]({root}/docs/adr/0011-evaluation-harness.md).",
         "",
-        "To reproduce it, run `make evals` (see [Reproducing](#reproducing)).",
+        f"To reproduce it, run `{command}` (see [Reproducing](#reproducing)).",
         "",
         "## Results",
         "",
@@ -285,13 +294,13 @@ def render_markdown(
         "## Reproducing",
         "",
         "```bash",
-        "make evals          # run every trial not yet in results.jsonl, then rebuild this report",
-        "make evals-report   # rebuild the report from results.jsonl only",
+        f"{command}",
         "```",
         "",
-        "Start again from scratch by deleting `docs/evals/results.jsonl`. The models must be "
-        "installed in Ollama; the run never downloads one. See "
-        "[`evals/README.md`](../../evals/README.md).",
+        f"It runs every trial not yet in `{results_file}`, then rebuilds this report. To "
+        "measure the code as it is now, delete that file first; otherwise the recorded "
+        "trials are kept. The models must be installed in Ollama; the run never downloads "
+        f"one. See [`evals/README.md`]({root}/evals/README.md).",
         "",
     ]
     return "\n".join(out)
@@ -303,14 +312,20 @@ def write_report(
     tasks: Sequence[Task],
     environment: dict[str, Any],
     config: dict[str, Any],
+    **links: str,
 ) -> Path:
-    """Write ``README.md`` and its charts into ``out_dir``; returns the report's path."""
+    """Write ``README.md`` and its charts into ``out_dir``; returns the report's path.
+
+    ``links`` are passed to :func:`render_markdown`.
+    """
     charts = out_dir / "charts"
     charts.mkdir(parents=True, exist_ok=True)
     for name, svg in _charts(summarize(results)).items():
         (charts / name).write_text(svg, encoding="utf-8")
     report = out_dir / "README.md"
-    report.write_text(render_markdown(results, tasks, environment, config), encoding="utf-8")
+    report.write_text(
+        render_markdown(results, tasks, environment, config, **links), encoding="utf-8"
+    )
     return report
 
 

@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -217,14 +218,37 @@ def _doctor(args: argparse.Namespace) -> int:
     return EXIT_OK if report.ok else EXIT_FAILED
 
 
+def _report_links(out: Path, config_file: str | None) -> dict[str, str]:
+    """Where the report sits relative to the repository root, and how to rerun it.
+
+    The command is run from the repository root, so paths are relative to it.
+    """
+    here = Path.cwd().resolve()
+    target = out.resolve()
+    shown = Path(os.path.relpath(target, here)).as_posix()
+    config = config_file or "evals/config.yaml"
+    if shown == "docs/evals" and config == "evals/config.yaml":
+        command = "make evals"
+    else:
+        command = f"uv run lca eval run --config {config} --out {shown}"
+    return {
+        "root": Path(os.path.relpath(here, target)).as_posix(),
+        "command": command,
+        "results_file": f"{shown}/results.jsonl",
+    }
+
+
 def _eval(args: argparse.Namespace) -> int:
     from lca.evals.report import load_environment, write_report
     from lca.evals.runner import (
         EvalAborted,
         EvalConfig,
+        EvalLocked,
         TrialResult,
         describe_environment,
+        plan,
         read_results,
+        results_lock,
         run,
     )
     from lca.evals.tasks import TaskError, load_tasks
@@ -245,12 +269,44 @@ def _eval(args: argparse.Namespace) -> int:
                 update={"models": [m for m in config.models if m.name in args.models]}
             )
         args.out.mkdir(parents=True, exist_ok=True)
+        wanted = json.loads(json.dumps(config.model_dump()))
+        recorded_run = load_environment(run_path)
+        done = {r.key for r in read_results(results_path)}
+        if done and recorded_run.get("config") not in (None, wanted):
+            print(
+                f"Error: {results_path} holds results of another configuration. Delete it, "
+                "or choose another folder with --out.",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
         environment = describe_environment(config)
-        run_path.write_text(
-            json.dumps({"environment": environment, "config": config.model_dump()}, indent=2)
-            + "\n",
-            encoding="utf-8",
-        )
+        if done and recorded_run:
+            planned = {trial.key for trial in plan(config, tasks)}
+            then = recorded_run.get("environment", {}).get("commit") or "unknown"
+            print(
+                f"{len(done & planned)} of {len(planned)} trials are already recorded in "
+                f"{results_path}, at commit {then}; only the rest run.",
+                file=sys.stderr,
+            )
+            if then != environment.get("commit"):
+                print(
+                    f"The code is now at commit {environment.get('commit')}. To measure it, "
+                    f"delete {results_path} and run again.",
+                    file=sys.stderr,
+                )
+        else:
+            run_path.write_text(
+                json.dumps(
+                    {
+                        "environment": environment,
+                        "config": wanted,
+                        "config_file": args.config.as_posix(),
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
 
         def progress(number: int, total: int, result: TrialResult) -> None:
             verdict = "pass" if result.passed else "FAIL"
@@ -262,9 +318,10 @@ def _eval(args: argparse.Namespace) -> int:
             )
 
         try:
-            for _ in run(config, tasks, results_path, progress=progress):
-                pass
-        except EvalAborted as exc:
+            with results_lock(args.out):
+                for _ in run(config, tasks, results_path, progress=progress):
+                    pass
+        except (EvalAborted, EvalLocked) as exc:
             print(f"Stopped: {exc}", file=sys.stderr)
             return EXIT_FAILED
         except KeyboardInterrupt:
@@ -282,6 +339,7 @@ def _eval(args: argparse.Namespace) -> int:
         tasks,
         recorded.get("environment", {}),
         recorded.get("config", {}),
+        **_report_links(args.out, recorded.get("config_file")),
     )
     print(f"Report: {report}", file=sys.stderr)
     return EXIT_OK

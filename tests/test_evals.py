@@ -22,12 +22,15 @@ from lca.evals.charts import Bar, bar_chart
 from lca.evals.checks import changed_paths, run_checks, snapshot
 from lca.evals.report import configuration, render_markdown, summarize, wilson, write_report
 from lca.evals.runner import (
+    LOCK_NAME,
     EvalAborted,
     EvalConfig,
+    EvalLocked,
     ModelSpec,
     Trial,
     plan,
     read_results,
+    results_lock,
     run,
     run_trial,
 )
@@ -435,3 +438,75 @@ def test_lca_eval_runs_and_reports_with_the_mock_model(tmp_path: Path):
         check=False,
     )
     assert rebuilt.returncode == 0, rebuilt.stderr
+
+
+def _lca_eval(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "lca", "eval", *args],
+        cwd=tmp_path,
+        env={**os.environ, "LCA_MOCK_MODEL": "1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def test_a_resumed_run_keeps_its_record_and_refuses_another_configuration(tmp_path: Path):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    (tasks / "greeting.yaml").write_text((TASKS / "greeting.yaml").read_text())
+    config = tmp_path / "config.yaml"
+    config.write_text("models: [{name: mock}]\nstrategies: [constrained]\nrepeats: 1\n")
+    common = ["--tasks", "tasks", "--out", "out"]
+    first = _lca_eval(tmp_path, "run", "--config", "config.yaml", *common)
+    assert first.returncode == 0, first.stderr
+    recorded = (tmp_path / "out" / "run.json").read_text()
+
+    again = _lca_eval(tmp_path, "run", "--config", "config.yaml", *common)
+    assert again.returncode == 0, again.stderr
+    assert "1 of 1 trials are already recorded" in again.stderr
+    assert (tmp_path / "out" / "run.json").read_text() == recorded
+    assert len((tmp_path / "out" / "results.jsonl").read_text().splitlines()) == 1
+
+    other = _lca_eval(tmp_path, "run", "--config", "config.yaml", "--repeats", "2", *common)
+    assert other.returncode == 1
+    assert "another configuration" in other.stderr
+    assert not (tmp_path / "out" / LOCK_NAME).exists()
+
+
+def test_the_report_links_work_from_any_folder(tmp_path: Path):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    (tasks / "greeting.yaml").write_text((TASKS / "greeting.yaml").read_text())
+    config = tmp_path / "comparison.yaml"
+    config.write_text("models: [{name: mock}]\nstrategies: [constrained]\nrepeats: 1\n")
+    done = _lca_eval(
+        tmp_path, "run", "--config", "comparison.yaml", "--tasks", "tasks", "--out", "a/b/c"
+    )
+    assert done.returncode == 0, done.stderr
+    report = (tmp_path / "a" / "b" / "c" / "README.md").read_text()
+    assert "(../../../docs/adr/0011-evaluation-harness.md)" in report
+    assert "uv run lca eval run --config comparison.yaml --out a/b/c" in report
+    assert "`a/b/c/results.jsonl`" in report
+
+
+def test_a_run_refuses_a_results_file_another_run_holds(tmp_path: Path):
+    with results_lock(tmp_path):
+        assert (tmp_path / LOCK_NAME).read_text() == str(os.getpid())
+        with pytest.raises(EvalLocked, match="Another run"), results_lock(tmp_path):
+            pass
+    assert not (tmp_path / LOCK_NAME).exists()
+
+
+def test_a_lock_left_by_a_dead_run_is_taken_over(tmp_path: Path):
+    finished = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    (tmp_path / LOCK_NAME).write_text(finished.stdout.strip())
+    with results_lock(tmp_path):
+        assert (tmp_path / LOCK_NAME).read_text() == str(os.getpid())
+    assert not (tmp_path / LOCK_NAME).exists()

@@ -12,11 +12,13 @@ Ollama samples the same tokens for the same model, prompt and seed.
 from __future__ import annotations
 
 import json
+import os
 import platform
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -128,6 +130,58 @@ def _now() -> str:
 
 class EvalAborted(RuntimeError):
     """Ollama is unreachable or a model is missing: no trial can be meaningful."""
+
+
+class EvalLocked(RuntimeError):
+    """Another run is writing the same results file."""
+
+
+#: Held by a run in its report folder, so that two runs never share a results file.
+LOCK_NAME = ".run.lock"
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+@contextmanager
+def results_lock(out_dir: Path) -> Iterator[None]:
+    """Hold ``out_dir``'s lock for one run.
+
+    Two runs on one results file would repeat trials and share the CPU, which
+    spoils every timing. A lock left by a process that has died is taken over.
+
+    Raises:
+        EvalLocked: a live process holds the lock.
+    """
+    lock = out_dir / LOCK_NAME
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            text = lock.read_text(encoding="utf-8").strip()
+            pid = int(text) if text.isdigit() else 0
+            if pid and _alive(pid):
+                raise EvalLocked(
+                    f"Another run (process {pid}) is writing {out_dir}. Wait for it to "
+                    f"finish, or stop it; delete {lock} only if no run is going."
+                ) from None
+            lock.unlink(missing_ok=True)
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        try:
+            yield
+        finally:
+            lock.unlink(missing_ok=True)
+        return
+    raise EvalLocked(f"Could not take {lock}.")
 
 
 #: Builds the chat model for a trial; tests pass a fake, the default is Ollama.
