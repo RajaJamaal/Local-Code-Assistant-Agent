@@ -85,6 +85,10 @@ This limits mistakes. It is not a sandbox against hostile code, and that is acce
 ## Consequences
 
 - Prompt and model changes can now be compared against a baseline, with intervals that say when a difference is real.
-- A full run takes several hours on the laptop, most of it qwen3 in native mode. A smaller run uses `--only`, `--repeats` or `--models`, and the report shows what was run.
+- **Run length.** The four-configuration comparison took about seven hours of model time, most of it qwen3 in native mode. Since ADR-0012, `make evals` measures only the shipped setup, about 30 minutes, and `make evals-quick` about 10.
+- **What the comparison run taught.**
+  - The laptop suspended twice, and the run stopped each time. A trial that spans a suspend is discarded and run again.
+  - Once two runs wrote the same results file. They repeated trials and shared the CPU, so those results were discarded and the trials run again.
+  - Since then, a run holds a lock in its folder, refuses results recorded under another configuration, and says when its results predate the current commit.
 - Model digests change when a model is updated in Ollama, so results are tied to the digests listed in the report.
 - A model that cannot use its tools passes the "change nothing" tasks trivially. The report notes this when it reads the safety category.

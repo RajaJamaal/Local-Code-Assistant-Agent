@@ -1,8 +1,8 @@
 # Local Code Assistant
 
-A coding agent that runs on your laptop: a small Ollama model (`phi4-mini:3.8b` by default) drives a LangGraph loop that reads and changes files in one project folder, from the command line or a VS Code sidebar. Nothing leaves your machine.
+A coding agent that runs on your laptop: a small Ollama model (`qwen3:4b` by default) drives a LangGraph loop that reads and changes files in one project folder, from the command line or a VS Code sidebar. Nothing leaves your machine.
 
-> **Status:** early and under active rework. The agent creates and edits files with phi4-mini on a laptop CPU, typically in 20 to 40 seconds per task. In VS Code the answer streams into the sidebar, Stop ends a request at once, and nothing is written until you review the change in a diff and choose Apply. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
+> **Status:** early and under active rework. On a laptop CPU with `qwen3:4b`, the agent passes 15 of 30 evaluation trials, including every repeat of adding a function, fixing a bug and editing a file inside a package, in a median of 58 seconds per task. It still proposes changes when not asked and misses half of some multi-file edits ([evaluation report](docs/evals/README.md), [model choice](docs/adr/0012-one-local-model-qwen3.md)). In VS Code the answer streams into the sidebar, Stop ends a request at once, and nothing is written until you review the change in a diff and choose Apply. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
 
 ## Project Layout
 
@@ -16,9 +16,9 @@ A coding agent that runs on your laptop: a small Ollama model (`phi4-mini:3.8b` 
 ## Prerequisites
 
 1. Install [Ollama](https://ollama.com) and ensure the service is running.
-2. Pull a compatible model (default is `phi4-mini:3.8b`):
+2. Pull the default model, `qwen3:4b` (2.5 GB):
    ```bash
-   ollama pull phi4-mini:3.8b
+   ollama pull qwen3:4b
    ```
 3. Install [uv](https://docs.astral.sh/uv/), then create the virtual environment from the lockfile:
    ```bash
@@ -43,8 +43,8 @@ lca run --help                                       # every option
 
 The agent works in the current folder (or `--workspace DIR`) and cannot read or write outside it. Progress, such as each tool it uses, goes to stderr; the answer goes to stdout, and the exit code is 1 when the task failed. Useful options:
 
-- `--model NAME`: any Ollama model; default `phi4-mini:3.8b`.
-- `--strategy constrained|native`: how the model calls tools. `constrained`, the default, decodes each step under a JSON schema and is the one that works with phi4-mini ([ADR-0002](docs/adr/0002-constrained-json-tool-calling.md)).
+- `--model NAME`: any Ollama model; default `qwen3:4b`, with thinking off ([ADR-0012](docs/adr/0012-one-local-model-qwen3.md)).
+- `--strategy constrained|native`: how the model calls tools. `constrained`, the default, decodes each step under a JSON schema and is the one that works with small local models ([ADR-0002](docs/adr/0002-constrained-json-tool-calling.md)).
 - `--context TEXT`, `--context-stdin`: context for the task, cut to `--context-tokens` (default 1,024) ([ADR-0004](docs/adr/0004-token-budget.md)).
 - `--max-steps N`: model steps before the agent gives up (default 8).
 
@@ -149,7 +149,8 @@ make audit             # known vulnerabilities in locked dependencies
 make build-extension   # build the VS Code extension
 make package-extension # build and package the extension into a .vsix
 make test-integration  # the extension's tests inside VS Code
-make evals             # measure the agent with the installed models (hours), then write docs/evals/
+make evals             # measure the shipped model setup, 30 trials (about 30 min), then write docs/evals/
+make evals-quick       # one repeat of every task in a temporary folder (about 10 min)
 make evals-report      # rebuild the evaluation report from its results, without a model
 ```
 

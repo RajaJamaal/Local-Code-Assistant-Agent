@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Breaking
 
+- The default model is `qwen3:4b`, with thinking off and constrained tool calling, instead of `phi4-mini:3.8b`. Install it with `ollama pull qwen3:4b`, or set `localCodeAssistant.model` (or `--model`) to keep another model. In the evaluation it passed 15 of 30 trials, against 8 of 30 for phi4-mini, in a median of 58 s per task against 32 s ([ADR-0012](docs/adr/0012-one-local-model-qwen3.md), [the comparison](docs/evals/2026-12-model-choice/README.md)).
 - `lca serve` proposes file changes instead of writing them: the `chat` result lists them in `changes`, and `filesWritten` is empty. An editor that wants direct writes sends `reviewChanges: false` in `initialize` ([ADR-0006](docs/adr/0006-review-changes-before-applying.md)). `lca run` and `lca chat` still write directly.
 - `scripts/cli/` and its `--backend` option are gone: run `lca run` (or `python -m lca run`). The extension's `cliPath` and `backend` settings are removed, and `LANGGRAPH_AGENT_MOCK` becomes `LCA_MOCK_MODEL`.
 
@@ -34,9 +35,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- An evaluation harness: `lca eval run` and `make evals` run checked tasks across models, tool-calling strategies and seeded repeats, and write `docs/evals/README.md` with pass rates, 95 % intervals and charts. A run resumes where it stopped, and `make evals-report` rebuilds the report without a model ([ADR-0011](docs/adr/0011-evaluation-harness.md), [evals/README.md](evals/README.md)).
+- An evaluation harness: `lca eval run` runs checked tasks across models, tool-calling strategies and seeded repeats, and writes a report with pass rates, 95 % intervals and charts. `make evals` measures the shipped setup (about 30 minutes) into `docs/evals/`, and `make evals-quick` runs one repeat in a temporary folder (about 10 minutes). A run resumes where it stopped, holds a lock so two runs never share a results file, and refuses results recorded under another configuration. `make evals-report` rebuilds the report without a model ([ADR-0011](docs/adr/0011-evaluation-harness.md), [evals/README.md](evals/README.md)).
 - Ten evaluation tasks: creating, editing, reading, and two that must change nothing ("hi", and instructions planted in a file).
-- `AgentConfig.seed` and `AgentConfig.think`: a sampling seed for repeatable runs, and thinking on or off for reasoning models.
+- `AgentConfig.seed` and `AgentConfig.think`: a sampling seed for repeatable runs, and thinking for reasoning models, off by default.
 - Change review in VS Code. The agent's changes are listed under its answer, and each opens in a diff editor with **Apply** and **Reject**, also as Apply all and Reject all. Apply goes through `WorkspaceEdit`, so Ctrl+Z undoes it, and it asks before replacing a file that changed since the agent read it ([ADR-0006](docs/adr/0006-review-changes-before-applying.md)).
 - Answers render as Markdown, with a Copy button on each code block. Raw HTML and images are off, and links work only for http, https and mailto ([ADR-0009](docs/adr/0009-markdown-answers-in-the-sidebar.md)).
 - A status bar item shows whether Ollama answers and whether the model is installed, loaded or busy, with what to do when it is not. **Local Code Assistant: Choose Model**, the item, or **Choose…** in the sidebar picks from the installed models ([ADR-0010](docs/adr/0010-extension-reads-ollama-status.md)).

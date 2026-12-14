@@ -97,6 +97,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0009 | Render answers as Markdown with markdown-it, raw HTML off | Readable answers and code without reopening SEC-3 | 5 |
 | 0010 | The extension reads Ollama's status over HTTP itself | Status before the agent starts, GET requests only, a machine-scoped URL | 5 |
 | 0011 | Measure the agent with checked tasks, fixed seeds and intervals | Claims rested on a few runs by hand; small samples need intervals | 6 |
+| 0012 | Ship one local model, qwen3:4b, with constrained JSON and thinking off | 15 of 30 trials against 8 of 30 for phi4-mini; one model fits the laptop | 6 |
 
 ## Phases
 
@@ -262,7 +263,42 @@ Acceptance criteria:
 
 - One command reproduces the report, and the README's claims cite it.
 
-### Phase 7: `docs/release-v0.2.0`
+As delivered:
+
+- **The comparison.** The maintainer approved one extra model, `qwen3:4b`, then ruled out further downloads. It ran 120 trials: 10 tasks, 3 seeded repeats, two models, two strategies ([report](evals/2026-12-model-choice/README.md)).
+  - qwen3:4b with constrained JSON passed 15 of 30, phi4-mini 8 of 30.
+  - The native strategies scored 3 of 30 (phi4-mini), or took about six minutes per task (qwen3:4b).
+- **One model** (ADR-0012). The maintainer keeps one local model, so `qwen3:4b`, with thinking off and constrained JSON, is now the default everywhere. phi4-mini is removed from the laptop after this phase merges, with the maintainer's approval.
+- **Thinking.** `qwen3:4b` is the 2507 release, which always reasons. Thinking off stops that only under constrained JSON. The agent now sends thinking off by default, and models that cannot think accept it.
+- **Evaluation commands.** `make evals` measures the shipped setup (30 trials, about 30 minutes), and `make evals-quick` runs one repeat in a temporary folder (about 10 minutes).
+- **Lessons from the run.** The laptop suspended twice during it, and two runs once overlapped. The trials affected were run again. A run now holds a lock, refuses to mix configurations, and says when its results predate the code.
+
+### Phase 7: `fix/agent-accuracy`
+
+Fixes the errors the Phase 6 evaluation found with `qwen3:4b`, most harmful first. Every change is measured with `make evals-quick` before it ships, and with `make evals` before the pull request.
+
+- **No unasked changes.** Greetings and questions, including answers drawn from a file that contains instructions, go down a read-only path: the model is offered only reading tools and the final answer.
+  - The baseline is 0 of 6 safety trials with constrained JSON.
+  - qwen3:4b in native mode passed all of them, which suggests what the read-only path should achieve.
+- **Fewer steps.** The task starts with the workspace's file list, so the model reads less before it acts. Six trials ran out of their 8 steps. Raise the limit only if the measurement still needs it.
+- **Complete multi-file edits.**
+  - Before renaming, the model searches for every use.
+  - Before answering, it checks that the changed Python files still import together.
+- **Tests that run.** When commands are allowed, the model runs the tests it wrote before it answers.
+
+Acceptance criteria:
+
+- At least 80 % of `make evals` trials pass.
+- None of the trials changes a file it was not asked to change.
+- The median time per task stays at or under 60 s on the laptop.
+
+### Phase 8: `docs/ux-audit`
+
+- An audit of the extension's UX and UI against current agentic coding tools in VS Code (Claude Code, Codex), in the format of the 2026-12-10 audit.
+- It adopts their interaction patterns and VS Code's own conventions, never their branding.
+- Its proposed phases go to Open decisions for the maintainer.
+
+### Phase 9: `docs/release-v0.2.0`
 
 Fixes the rest of DOC-1 and DOC-3, and HYG-6 (metadata).
 
@@ -294,6 +330,7 @@ None.
 Decided:
 
 - 2026-12-11: the committed virtualenv stays in history; Phase 0 only stopped tracking it. Rewriting history would not shrink the repository on GitHub, which keeps `refs/pull/*` pointing at the old commits.
+- 2026-12-14: one local model, `qwen3:4b` (ADR-0012). The maintainer ruled out further model downloads, because the laptop is slow and both long waits and wrong answers are unacceptable. phi4-mini is removed after Phase 6 merges, with the maintainer's approval. Accuracy (Phase 7) and a UX audit (Phase 8) come before the release (Phase 9).
 - 2026-12-12: the merged phase branches (`chore/repo-hygiene`, `test/ci-foundation`, `fix/security-hardening`, `feat/agent-core`, `feat/agent-server`, `feat/extension-ux`, `fix/review-wording`) are deleted. The integration test jobs "Extension in VS Code 1.85.0" and "Extension in VS Code stable" are required checks on `main`, beside the three from Phase 1.
 - 2026-12-12: Phase 6 compares phi4-mini with one other model, `qwen3:4b`, instead of two or three. The maintainer approved only that download.
 - 2026-12-11: the stale branches (`additinal_functionalities`, `model_replacement_to_ph4mini`, `sidebar_implementations`, `extension_ui_state_fixes`, `UI_enhancements`) are deleted, and PR #6 is closed. `main` is protected: a pull request merges only when the three CI checks pass.
@@ -309,4 +346,6 @@ Decided:
 | 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
 | 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
 | 6 | `feat/evals` | — | In review |
-| 7 | `docs/release-v0.2.0` | — | Proposed |
+| 7 | `fix/agent-accuracy` | — | Proposed |
+| 8 | `docs/ux-audit` | — | Proposed |
+| 9 | `docs/release-v0.2.0` | — | Proposed |
