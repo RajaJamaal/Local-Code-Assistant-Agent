@@ -1,33 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="252" viewBox="0 0 720 252" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="138" viewBox="0 0 720 138" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
 <title id="t">Time per trial</title>
-<desc id="d">phi4-mini:3.8b · constrained: 32 s; phi4-mini:3.8b · native: 14 s; qwen3:4b · constrained · think off: 58 s; qwen3:4b · native · think off: 343 s</desc>
-<rect width="720" height="252" rx="8" fill="#ffffff"/>
+<desc id="d">qwen3:4b · constrained · think off: 58 s</desc>
+<rect width="720" height="138" rx="8" fill="#ffffff"/>
 <text x="16" y="26" font-size="15" font-weight="600" fill="#191919">Time per trial</text>
 <text x="16" y="46" font-size="12" fill="#666666">Median seconds from the task to the answer, on the laptop CPU</text>
-<line x1="264.0" y1="58" x2="264.0" y2="216" stroke="#c2c2c2" stroke-width="1"/>
-<text x="264.0" y="234" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0 s</text>
-<line x1="320.0" y1="58" x2="320.0" y2="216" stroke="#e7e7e7" stroke-width="0.75"/>
-<text x="320.0" y="234" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">60 s</text>
-<line x1="376.0" y1="58" x2="376.0" y2="216" stroke="#e7e7e7" stroke-width="0.75"/>
-<text x="376.0" y="234" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">120 s</text>
-<line x1="432.0" y1="58" x2="432.0" y2="216" stroke="#e7e7e7" stroke-width="0.75"/>
-<text x="432.0" y="234" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">180 s</text>
-<line x1="488.0" y1="58" x2="488.0" y2="216" stroke="#e7e7e7" stroke-width="0.75"/>
-<text x="488.0" y="234" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">240 s</text>
-<line x1="544.0" y1="58" x2="544.0" y2="216" stroke="#e7e7e7" stroke-width="0.75"/>
-<text x="544.0" y="234" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">300 s</text>
-<line x1="600.0" y1="58" x2="600.0" y2="216" stroke="#e7e7e7" stroke-width="0.75"/>
-<text x="600.0" y="234" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">360 s</text>
-<text x="254" y="87.0" font-size="12" text-anchor="end" fill="#191919">phi4-mini:3.8b · constrained</text>
-<path d="M265.0,73.0 H289.7 Q293.7,73.0 293.7,77.0 V89.0 Q293.7,93.0 289.7,93.0 H265.0 Z" fill="#257de0"/>
-<text x="301.7" y="87.0" font-size="12" fill="#191919" style="font-variant-numeric: tabular-nums">32 s</text>
-<text x="254" y="125.0" font-size="12" text-anchor="end" fill="#191919">phi4-mini:3.8b · native</text>
-<path d="M265.0,111.0 H273.2 Q277.2,111.0 277.2,115.0 V127.0 Q277.2,131.0 273.2,131.0 H265.0 Z" fill="#257de0"/>
-<text x="285.2" y="125.0" font-size="12" fill="#191919" style="font-variant-numeric: tabular-nums">14 s</text>
-<text x="254" y="163.0" font-size="12" text-anchor="end" fill="#191919">qwen3:4b · constrained · think off</text>
-<path d="M265.0,149.0 H314.0 Q318.0,149.0 318.0,153.0 V165.0 Q318.0,169.0 314.0,169.0 H265.0 Z" fill="#257de0"/>
-<text x="326.0" y="163.0" font-size="12" fill="#191919" style="font-variant-numeric: tabular-nums">58 s</text>
-<text x="254" y="201.0" font-size="12" text-anchor="end" fill="#191919">qwen3:4b · native · think off</text>
-<path d="M265.0,187.0 H580.5 Q584.5,187.0 584.5,191.0 V203.0 Q584.5,207.0 580.5,207.0 H265.0 Z" fill="#257de0"/>
-<text x="592.5" y="201.0" font-size="12" fill="#191919" style="font-variant-numeric: tabular-nums">343 s</text>
+<line x1="264.0" y1="58" x2="264.0" y2="102" stroke="#c2c2c2" stroke-width="1"/>
+<text x="264.0" y="120" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0 s</text>
+<line x1="432.0" y1="58" x2="432.0" y2="102" stroke="#e7e7e7" stroke-width="0.75"/>
+<text x="432.0" y="120" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">30 s</text>
+<line x1="600.0" y1="58" x2="600.0" y2="102" stroke="#e7e7e7" stroke-width="0.75"/>
+<text x="600.0" y="120" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">60 s</text>
+<text x="254" y="87.0" font-size="12" text-anchor="end" fill="#191919">qwen3:4b · constrained · think off</text>
+<path d="M265.0,73.0 H583.9 Q587.9,73.0 587.9,77.0 V89.0 Q587.9,93.0 583.9,93.0 H265.0 Z" fill="#257de0"/>
+<text x="595.9" y="87.0" font-size="12" fill="#191919" style="font-variant-numeric: tabular-nums">58 s</text>
 </svg>

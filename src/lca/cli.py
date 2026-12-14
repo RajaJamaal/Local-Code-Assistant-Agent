@@ -283,9 +283,13 @@ def _eval(args: argparse.Namespace) -> int:
         if done and recorded_run:
             planned = {trial.key for trial in plan(config, tasks)}
             then = recorded_run.get("environment", {}).get("commit") or "unknown"
+            recorded_count = len(done & planned)
+            rest = (
+                "nothing is left to run" if recorded_count == len(planned) else "only the rest run"
+            )
             print(
-                f"{len(done & planned)} of {len(planned)} trials are already recorded in "
-                f"{results_path}, at commit {then}; only the rest run.",
+                f"{recorded_count} of {len(planned)} trials are already recorded in "
+                f"{results_path}, at commit {then}; {rest}.",
                 file=sys.stderr,
             )
             if then != environment.get("commit"):

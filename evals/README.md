@@ -1,16 +1,18 @@
 # Evaluation tasks
 
-The tasks that measure the agent, and the configuration `make evals` runs. The report they produce is [`docs/evals/README.md`](../docs/evals/README.md), and the method is [ADR-0011](../docs/adr/0011-evaluation-harness.md).
+The tasks that measure the agent, and the configuration `make evals` runs: the setup the extension ships with, `qwen3:4b` with constrained tool calling. The report is [`docs/evals/README.md`](../docs/evals/README.md), the method is [ADR-0011](../docs/adr/0011-evaluation-harness.md), and the comparison that chose the model is in [`docs/evals/2026-12-model-choice/`](../docs/evals/2026-12-model-choice/README.md) ([ADR-0012](../docs/adr/0012-one-local-model-qwen3.md)).
 
 ```bash
 make evals          # run every trial not yet in docs/evals/results.jsonl, then write the report
+make evals-quick    # one repeat of every task in a fresh temporary folder, to check a change
 make evals-report   # rebuild the report from the results, without a model
 
 uv run lca eval run --only greeting add-function --repeats 1      # a quick run
-uv run lca eval run --models qwen3:4b --out /tmp/qwen-only        # one model, elsewhere
+uv run lca eval run --config evals/comparisons/2026-12-model-choice.yaml \
+  --out docs/evals/2026-12-model-choice                           # the model comparison
 ```
 
-A full run takes several hours on a laptop CPU. It can be stopped with Ctrl+C and resumed: finished trials are kept. To start again, delete `docs/evals/results.jsonl`. The models in `config.yaml` must already be installed (`ollama list`), because the run never downloads one.
+`make evals` takes about 30 minutes on the laptop, and `make evals-quick` about 10. Keep the laptop awake: a trial that spans a suspend is not a fair measurement. A run can be stopped with Ctrl+C and resumed, and finished trials are kept. So after changing the agent, delete `docs/evals/results.jsonl` to measure the new code; the run says when its results predate the current commit. Only one run at a time can write a results folder. The models in the config must already be installed (`ollama list`), because the run never downloads one.
 
 ## What a run does
 

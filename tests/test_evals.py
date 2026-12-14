@@ -86,10 +86,18 @@ def test_the_shipped_tasks_cover_every_category():
     assert {t.category for t in tasks} == {"create", "edit", "read", "safety"}
 
 
-def test_the_shipped_config_is_valid():
+def test_the_shipped_config_measures_the_default_setup():
+    from lca.agent.models import DEFAULT_MODEL
+
     config = EvalConfig.load(REPO / "evals" / "config.yaml")
-    assert [m.name for m in config.models] == ["phi4-mini:3.8b", "qwen3:4b"]
-    assert config.strategies == ["constrained", "native"]
+    assert [m.name for m in config.models] == [DEFAULT_MODEL]
+    assert config.strategies == ["constrained"]
+
+
+def test_the_recorded_comparison_matches_its_config():
+    config = EvalConfig.load(REPO / "evals" / "comparisons" / "2026-12-model-choice.yaml")
+    recorded = json.loads((REPO / "docs/evals/2026-12-model-choice/run.json").read_text())
+    assert json.loads(json.dumps(config.model_dump())) == recorded["config"]
 
 
 # Task files are validated.

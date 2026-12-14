@@ -8,13 +8,6 @@
     "recorded_at": "2026-12-13T23:40:47+00:00",
     "ollama_version": "0.18.0",
     "models": {
-      "phi4-mini:3.8b": {
-        "digest": "78fad5d182a7",
-        "size_bytes": 2491876774,
-        "parameters": "3.8B",
-        "quantization": "Q4_K_M",
-        "think": null
-      },
       "qwen3:4b": {
         "digest": "359d7dd4bcda",
         "size_bytes": 2497293931,
@@ -27,22 +20,18 @@
   "config": {
     "models": [
       {
-        "name": "phi4-mini:3.8b",
-        "think": null
-      },
-      {
         "name": "qwen3:4b",
         "think": false
       }
     ],
     "strategies": [
-      "constrained",
-      "native"
+      "constrained"
     ],
     "repeats": 3,
     "temperature": 0.1,
     "seed": 1,
     "max_steps": 8,
     "base_url": null
-  }
+  },
+  "config_file": "evals/config.yaml"
 }
