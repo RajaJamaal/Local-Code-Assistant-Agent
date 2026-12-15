@@ -28,6 +28,7 @@ from pathlib import Path
 from langchain_core.tools import BaseTool, StructuredTool
 
 from lca.sandbox import SandboxError, Workspace
+from lca.tools.diagnostics import format_problems, python_problems
 
 
 @dataclass(frozen=True)
@@ -154,11 +155,14 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         state.seen.add(workspace.resolve(file_path))
         return content
 
-    def done(written: str, proposed: str) -> str:
-        """What the model hears after a change: in review mode, that it is only proposed."""
+    def done(target: Path, written: str, proposed: str) -> str:
+        """What the model hears after a change: whether it is only proposed, and any
+        problems the change leaves in Python code (lca.tools.diagnostics)."""
         if state.review:
-            return f"{proposed} The user reviews it before anything is written."
-        return written
+            message = f"{proposed} The user reviews it before anything is written."
+        else:
+            message = written
+        return message + format_problems(python_problems(workspace, state, target))
 
     def write_file(file_path: str, content: str) -> str:
         """Create a new text file, or replace a whole file you have read, with the content given."""
@@ -175,7 +179,9 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error writing '{file_path}': {exc}"
         return done(
-            f"Successfully wrote to '{file_path}'", f"Proposed new content for '{file_path}'."
+            target,
+            f"Successfully wrote to '{file_path}'",
+            f"Proposed new content for '{file_path}'.",
         )
 
     def edit_file(file_path: str, old_text: str, new_text: str) -> str:
@@ -188,6 +194,7 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
                 existing = state.read(workspace, target) if state.exists(target) else ""
                 state.write(workspace, target, _append(existing, new_text, target.suffix))
                 return done(
+                    target,
                     f"Successfully added to the end of '{file_path}'",
                     f"Proposed an addition to the end of '{file_path}'.",
                 )
@@ -210,7 +217,9 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             return f"Error: File '{file_path}' not found."
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error editing '{file_path}': {exc}"
-        return done(f"Successfully edited '{file_path}'", f"Proposed an edit to '{file_path}'.")
+        return done(
+            target, f"Successfully edited '{file_path}'", f"Proposed an edit to '{file_path}'."
+        )
 
     functions = (list_directory, read_file, write_file, edit_file)
     return [StructuredTool.from_function(f) for f in functions]
@@ -223,3 +232,4 @@ def _append(existing: str, addition: str, suffix: str) -> str:
         return addition
     separator = "\n\n\n" if suffix == ".py" else "\n\n"
     return existing.rstrip("\n") + separator + addition
+
