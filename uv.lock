@@ -758,6 +758,7 @@ dependencies = [
     { name = "langgraph" },
     { name = "ollama" },
     { name = "pydantic" },
+    { name = "pyflakes" },
     { name = "pyyaml" },
 ]
 
@@ -768,6 +769,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "types-pyflakes" },
     { name = "types-pyyaml" },
 ]
 
@@ -779,6 +781,7 @@ requires-dist = [
     { name = "langgraph", specifier = ">=1.0.3" },
     { name = "ollama", specifier = ">=0.6" },
     { name = "pydantic", specifier = ">=2.11" },
+    { name = "pyflakes", specifier = ">=3.2" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
 
@@ -789,6 +792,7 @@ dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.17.7" },
+    { name = "types-pyflakes", specifier = ">=3.2" },
     { name = "types-pyyaml", specifier = ">=6.0" },
 ]
 
@@ -1154,6 +1158,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pyflakes"
+version = "4.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/43/f4566b992ab97abd18426aeba516a83c7a833230614a2c3f4d3e9d8ff0f0/pyflakes-4.1.0.tar.gz", hash = "sha256:592beb57058eb82eb190fb7514f2081c555c51000b029ff71286a681e6cf2f83", size = 67243 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/52/98c9a0e4718abe887121279457bc7140115df22d714b7183880eb61e359f/pyflakes-4.1.0-py2.py3-none-any.whl", hash = "sha256:b2e05e6bac8e49b67be2a6ffa63422c60f7193fc72e8180255907b41ec997dc1", size = 66258 },
+]
+
+[[package]]
 name = "pygments"
 version = "2.21.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1345,6 +1358,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ee/9f/c5201d42a484c061e528825fc8e2d565f5abd50a4ced6fb7d29c4ec99b2b/truststore-0.10.5.tar.gz", hash = "sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd", size = 28091 }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl", hash = "sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c", size = 19017 },
+]
+
+[[package]]
+name = "types-pyflakes"
+version = "3.4.0.20261117"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f5/fa/cb7356983a3684c84894eebac99af23adb28e0ae285023f49a60e6c389a9/types_pyflakes-3.4.0.20261117.tar.gz", hash = "sha256:aa1907179ac4783f8b0f2fb0803875f80bababb74ca1b992b585cbff7a0a0762", size = 14085 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/a5/675578c8c3d055c1d7666e4cf7c5f6fa1ce7e7b263270ddee38c2e9aa599/types_pyflakes-3.4.0.20261117-py3-none-any.whl", hash = "sha256:65eef5aa18c9df17e75898f4978411fd61c22cf65d3b863b1f5fb8adf5aa7bcf", size = 13626 },
 ]
 
 [[package]]
