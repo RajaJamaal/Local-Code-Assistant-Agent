@@ -75,7 +75,7 @@ class AgentConfig:
     temperature: float = 0.1
     #: Model steps per task, each one model call. A task such as "add a
     #: function to a file" needs three: read, write, answer.
-    max_steps: int = 8
+    max_steps: int = 10
     #: Failed actions tolerated per task; one more ends the task.
     max_tool_errors: int = 3
     #: Token limits for the prompt, the context, tool results and the reply.
