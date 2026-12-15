@@ -96,7 +96,7 @@ def test_ollama_unreachable_is_a_clear_failure(run_cli):
 
 
 def test_failure_without_json_goes_to_stderr(fake_llm, workspace, capsys):
-    fake_llm(*[action("read_file", file_path="nope") for _ in range(4)])
+    fake_llm(*[action("read_file", file_path=f"nope{i}") for i in range(4)])
     assert cli.main(["run", "Read nope"]) == 1
     out = capsys.readouterr()
     assert out.out == ""

@@ -73,8 +73,14 @@ class ToolCallingStrategy(Protocol):
         """Pseudo-actions to list next to the tools, as (signature, description)."""
         ...
 
-    def bind(self, model: BaseChatModel) -> Runnable[LanguageModelInput, BaseMessage]:
-        """The model, prepared to reply in this strategy's format."""
+    def bind(
+        self, model: BaseChatModel, exclude: frozenset[str] = frozenset()
+    ) -> Runnable[LanguageModelInput, BaseMessage]:
+        """The model, prepared to reply in this strategy's format.
+
+        Tools named in ``exclude`` are not offered for this reply: the agent
+        withdraws an action that would only repeat itself.
+        """
         ...
 
     def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
@@ -156,8 +162,14 @@ class ConstrainedJson:
     def actions(self) -> list[tuple[str, str]]:
         return [(f"{FINAL_ANSWER}(answer)", "Answer the user and stop.")]
 
-    def bind(self, model: BaseChatModel) -> Runnable[LanguageModelInput, BaseMessage]:
-        return model.bind(format=self.schema)
+    def bind(
+        self, model: BaseChatModel, exclude: frozenset[str] = frozenset()
+    ) -> Runnable[LanguageModelInput, BaseMessage]:
+        """Constrained decoding: a withdrawn tool is not in the grammar, so it cannot be chosen."""
+        if not exclude:
+            return model.bind(format=self.schema)
+        offered = [tool for tool in self.tools if tool.name not in exclude]
+        return model.bind(format=action_schema(offered))
 
     def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
         """Tool calls become the JSON the model wrote; results become user turns.
@@ -223,8 +235,10 @@ class NativeToolCalls:
     def actions(self) -> list[tuple[str, str]]:
         return []
 
-    def bind(self, model: BaseChatModel) -> Runnable[LanguageModelInput, BaseMessage]:
-        return model.bind_tools(self.tools)
+    def bind(
+        self, model: BaseChatModel, exclude: frozenset[str] = frozenset()
+    ) -> Runnable[LanguageModelInput, BaseMessage]:
+        return model.bind_tools([tool for tool in self.tools if tool.name not in exclude])
 
     def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
         return list(messages)
