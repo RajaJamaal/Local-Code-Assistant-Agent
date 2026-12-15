@@ -41,6 +41,7 @@ from langchain_ollama import ChatOllama
 from langgraph.graph import END, StateGraph
 from pydantic import ValidationError
 
+from lca.agent import gate
 from lca.agent.budget import TokenBudget, estimate_tokens
 from lca.agent.models import DEFAULT_MODEL, create_chat_model, describe_model_error, warm_up
 from lca.agent.prompt import system_message, task_message
@@ -92,6 +93,9 @@ class AgentConfig:
     #: CPU it costs minutes per step (ADR-0012). Models that cannot think accept
     #: it too. None leaves the model's own default.
     think: bool | None = False
+    #: Ask the model first whether the request asks for file changes, and
+    #: withdraw the tools that change files when it does not (lca.agent.gate).
+    gate: bool = True
 
 
 @dataclass(frozen=True)
@@ -269,7 +273,12 @@ class Agent:
             "outcome": None,
             "answer": None,
         }
-        graph = self._graph(run)
+        try:
+            locked = await self._gate(task, run)
+        except asyncio.CancelledError:
+            run.emit("failure", 0, error=STOPPED, cancelled=True)
+            return self._result(run, started, success=False, cancelled=True, error=STOPPED)
+        graph = self._graph(run, locked)
         try:
             final = await graph.ainvoke(initial, {"recursion_limit": 2 * self.config.max_steps + 4})
         except asyncio.CancelledError:
@@ -305,7 +314,26 @@ class Agent:
             **fields,
         )
 
-    def _graph(self, run: _Run) -> Any:
+    async def _gate(self, task: str, run: _Run) -> frozenset[str]:
+        """The tools withdrawn for the whole task: those that change files, unless
+        the user's request asks for changes (lca.agent.gate)."""
+        changing = CHANGE_TOOLS.intersection(tool.name for tool in self.tools)
+        if not self.config.gate or not changing:
+            return frozenset()
+        started = time.monotonic()
+        decision = await gate.decide(self.model, self.system, task)
+        run.input_tokens += decision.input_tokens
+        run.output_tokens += decision.output_tokens
+        run.emit(
+            "model_step",
+            0,
+            seconds=round(time.monotonic() - started, 2),
+            input_tokens=decision.input_tokens or None,
+            output_tokens=decision.output_tokens or None,
+        )
+        return frozenset() if decision.changes_files else frozenset(changing)
+
+    def _graph(self, run: _Run, locked: frozenset[str] = frozenset()) -> Any:
         config = self.config
         strategy = self.strategy
         tools = {tool.name: tool for tool in self.tools}
@@ -326,7 +354,7 @@ class Agent:
                 return {"outcome": "step_limit"}
             step = state["steps"] + 1
             started = time.monotonic()
-            bound = strategy.bind(self.model, exclude=frozenset(withdrawn))
+            bound = strategy.bind(self.model, exclude=locked | withdrawn)
             reply = await _stream_reply(
                 bound, strategy.render(config.budget.trim(state["messages"])), strategy, run
             )

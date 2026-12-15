@@ -11,6 +11,8 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from pydantic import Field
 
+from lca.agent.gate import is_gate_call
+
 
 class FakeChatModel(BaseChatModel):
     """A chat model that replays scripted replies and records what it was sent.
@@ -33,6 +35,10 @@ class FakeChatModel(BaseChatModel):
     bound_tools: list[Any] = Field(default_factory=list)
     init_kwargs: dict[str, Any] = Field(default_factory=dict)
     call_kwargs: list[dict[str, Any]] = Field(default_factory=list)
+    #: What the request gate (lca.agent.gate) hears; it is answered here, not
+    #: from ``responses``, and its calls are kept apart in ``gate_calls``.
+    gate_allows_changes: bool = True
+    gate_calls: list[list[BaseMessage]] = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
@@ -76,6 +82,9 @@ class FakeChatModel(BaseChatModel):
             yield ChatGenerationChunk(message=AIMessageChunk(content=piece, usage_metadata=usage))
 
     def _next(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> AIMessage:
+        if is_gate_call(messages):
+            self.gate_calls.append(list(messages))
+            return AIMessage(content=json.dumps({"changes_files": self.gate_allows_changes}))
         self.calls.append(list(messages))
         self.call_kwargs.append(dict(kwargs))
         if not self.responses:

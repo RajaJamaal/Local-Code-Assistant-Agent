@@ -151,7 +151,15 @@ def test_a_chat_streams_text_and_events_then_returns_its_result(workspace: Path)
         assert len(text) > 1 and all(t["chatId"] == 7 for t in text)
         assert "".join(t["delta"] for t in text) == "Wrote a.txt for you."
         kinds = [e["kind"] for e in h.notifications("chat/event")]
-        assert kinds == ["model_step", "tool_call", "tool_result", "model_step", "answer"]
+        # The first model_step is the request gate's (lca.agent.gate), at step 0.
+        assert kinds == [
+            "model_step",
+            "model_step",
+            "tool_call",
+            "tool_result",
+            "model_step",
+            "answer",
+        ]
         step = h.notifications("chat/event")[0]["data"]
         assert set(step) == {"seconds", "inputTokens", "outputTokens"}
         assert h.configs[-1].temperature == 0.5

@@ -193,10 +193,17 @@ def test_events_report_progress(make_agent):
     model = script(action("list_directory", directory_path="."), final("Empty."))
     seen: list[AgentEvent] = []
     result = make_agent(model).run("List", on_event=seen.append)
-    kinds = [e.kind for e in seen]
-    assert kinds == ["model_step", "tool_call", "tool_result", "model_step", "answer"]
+    kinds = [(e.kind, e.step) for e in seen]
+    assert kinds == [
+        ("model_step", 0),  # the request gate
+        ("model_step", 1),
+        ("tool_call", 1),
+        ("tool_result", 1),
+        ("model_step", 2),
+        ("answer", 2),
+    ]
     assert seen == result.events
-    assert seen[1].data == {"name": "list_directory", "args": {"directory_path": "."}}
+    assert seen[2].data == {"name": "list_directory", "args": {"directory_path": "."}}
 
 
 def test_token_usage_is_summed_over_steps(make_agent):
