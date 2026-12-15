@@ -296,3 +296,31 @@ def test_review_mode_keeps_the_rules(workspace: Path):
     huge = tools["write_file"].invoke({"file_path": "big.txt", "content": "x" * 300_000})
     assert huge.startswith("Error:") and "limit" in huge
     assert state.changes == []
+
+
+# edit_file tolerates spacing differences, once and unambiguously (Phase 7).
+
+
+def _edit(tools: dict[str, BaseTool], old: str, new: str) -> str:
+    return tools["edit_file"].invoke({"file_path": "stats.py", "old_text": old, "new_text": new})
+
+
+def test_an_edit_matches_apart_from_spacing_and_keeps_the_indentation(tools, workspace: Path):
+    """qwen3:4b copied a line with a doubled space and without its indentation."""
+    (workspace / "stats.py").write_text("def average(v):\n    return sum(v) / (len(v) - 1)\n")
+    reply = _edit(tools, "return sum(v) / (len(v) -  1)", "return sum(v) / len(v)")
+    assert reply == "Successfully edited 'stats.py' (old_text matched apart from spacing)"
+    assert (workspace / "stats.py").read_text() == "def average(v):\n    return sum(v) / len(v)\n"
+
+
+def test_a_loose_match_must_be_whole_lines_and_unique(tools, workspace: Path):
+    (workspace / "stats.py").write_text("a = 1\na = 1\nb = (2 -  1)\n")
+    assert _edit(tools, "a  = 1", "a = 2").startswith("Error: old_text was not found")
+    assert _edit(tools, "(2 - 1)", "1").startswith("Error: old_text was not found")
+    assert (workspace / "stats.py").read_text() == "a = 1\na = 1\nb = (2 -  1)\n"
+
+
+def test_an_indented_old_text_keeps_the_new_text_as_written(tools, workspace: Path):
+    (workspace / "stats.py").write_text("if x:\n    y  = 1\n")
+    _edit(tools, "    y = 1", "    y = 2\n    z = 3")
+    assert (workspace / "stats.py").read_text() == "if x:\n    y = 2\n    z = 3\n"

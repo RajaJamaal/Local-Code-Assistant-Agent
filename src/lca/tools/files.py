@@ -200,6 +200,14 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
                 )
             existing = state.read(workspace, target)
             count = existing.count(old_text)
+            loose = _loose_replace(existing, old_text, new_text) if count == 0 else None
+            if loose is not None:
+                state.write(workspace, target, loose)
+                return done(
+                    target,
+                    f"Successfully edited '{file_path}' (old_text matched apart from spacing)",
+                    f"Proposed an edit to '{file_path}' (old_text matched apart from spacing).",
+                )
             if count == 0:
                 return (
                     f"Error: old_text was not found in '{file_path}'. "
@@ -233,3 +241,34 @@ def _append(existing: str, addition: str, suffix: str) -> str:
     separator = "\n\n\n" if suffix == ".py" else "\n\n"
     return existing.rstrip("\n") + separator + addition
 
+
+def _squash(line: str) -> str:
+    """A line with its runs of spaces and tabs made single, and its ends trimmed."""
+    return " ".join(line.split())
+
+
+def _loose_replace(existing: str, old_text: str, new_text: str) -> str | None:
+    """``existing`` with ``old_text`` replaced, ignoring differences in spacing.
+
+    A small model copies text with a doubled space, or without the line's
+    indentation, so an exact match fails and steps are wasted (Phase 7).
+    This matches whole lines only, and only when exactly one block of lines
+    matches. If ``old_text`` came without the indentation, ``new_text`` gets
+    the file's. Returns None when there is no single match.
+    """
+    wanted = [_squash(line) for line in old_text.strip("\n").split("\n")]
+    if not any(wanted):
+        return None
+    lines = existing.split("\n")
+    squashed = [_squash(line) for line in lines]
+    size = len(wanted)
+    hits = [i for i in range(len(lines) - size + 1) if squashed[i : i + size] == wanted]
+    if len(hits) != 1:
+        return None
+    start = hits[0]
+    replacement = new_text.strip("\n").split("\n") if new_text.strip("\n") else []
+    first = lines[start]
+    indent = first[: len(first) - len(first.lstrip())]
+    if indent and not old_text.lstrip("\n")[:1].isspace():
+        replacement = [indent + line if line.strip() else line for line in replacement]
+    return "\n".join(lines[:start] + replacement + lines[start + size :])
