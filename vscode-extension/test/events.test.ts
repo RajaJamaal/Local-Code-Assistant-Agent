@@ -12,6 +12,7 @@ const event = (kind: ChatEventParams['kind'], data: Record<string, unknown>, ste
 
 test('each kind of event reads as one line', () => {
   assert.equal(describeEvent(event('model_step', { seconds: 9.5 })), 'Step 2: the model replied in 9.5 s');
+  assert.equal(describeEvent(event('model_step', { seconds: 4.6 }, 0)), 'Read the request in 4.6 s');
   assert.equal(describeEvent(event('tool_call', { name: 'read_file', args: { file_path: 'src/a.py' } })), 'Step 2: read_file src/a.py');
   assert.equal(
     describeEvent(event('tool_call', { name: 'run_command', args: { program: 'pytest', arguments: ['-q', 'tests'] } })),
