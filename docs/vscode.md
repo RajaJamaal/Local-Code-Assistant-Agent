@@ -37,7 +37,7 @@ Its colours come from your VS Code theme, so light, dark and high-contrast theme
 
 **`@` references.** Type `@` in the Context field to search every file and folder in the workspace. The search is fuzzy: `@extts` finds `src/extension.ts`, and matches in the file name rank first. The matched characters are highlighted. Use the arrow keys and Enter or Tab to pick, and Escape to close the list. The file list is built on the first search and follows files as they are created and deleted. It skips `.git`, `.vscode`, `.venv` and `node_modules`, and holds at most 50,000 files.
 
-**While a request runs**, the sidebar shows a line for each step, such as `Step 1: read_file README.md`, and the answer as the model writes it. **Stop** in the sidebar, or **Cancel** on the progress notification, ends the request within a second. There is no time limit. One request runs at a time.
+**While a request runs**, the sidebar shows a line for each step, such as `Step 1: read_file README.md`, and the answer as the model writes it. The first line, `Read the request in 5 s`, is a short call that decides whether you asked for files to change. If you did not, for example on a greeting or a question, the agent cannot propose a change during that request (ADR-0013). **Stop** in the sidebar, or **Cancel** on the progress notification, ends the request within a second. There is no time limit. One request runs at a time.
 
 **Answers** are rendered as Markdown, and each code block has a **Copy** button. Under each answer is a line with:
 

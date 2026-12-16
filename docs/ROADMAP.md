@@ -98,6 +98,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0010 | The extension reads Ollama's status over HTTP itself | Status before the agent starts, GET requests only, a machine-scoped URL | 5 |
 | 0011 | Measure the agent with checked tasks, fixed seeds and intervals | Claims rested on a few runs by hand; small samples need intervals | 6 |
 | 0012 | Ship one local model, qwen3:4b, with constrained JSON and thinking off | 15 of 30 trials against 8 of 30 for phi4-mini; one model fits the laptop | 6 |
+| 0013 | Guard the agent by what the grammar offers, and check its Python | Prompt rules made the model worse (2 of 10); a request gate and withdrawn tools did not | 7 |
 
 ## Phases
 
@@ -292,6 +293,20 @@ Acceptance criteria:
 - None of the trials changes a file it was not asked to change.
 - The median time per task stays at or under 60 s on the laptop.
 
+As delivered ([ADR-0013](adr/0013-guard-the-agent-in-the-grammar.md)):
+
+- **Result.** `make evals` passed 30 of 30 trials (95 % interval 89–100 %), against 15 of 30, with no unasked change. The median time per task is 76 s, so the third criterion is not met:
+  - The request gate costs about 13 s per task.
+  - Tasks that used to fail early now finish: writing tests takes about 230 s, renaming about 160 s.
+  - A browser tab kept the CPU busy during the run.
+- **Guards in the grammar, not the prompt.** Stricter prompt rules made the model worse (2 of 10 in `make evals-quick`), so the prompt is unchanged. Instead:
+  - a request gate decides from the request alone whether it asks for changes, and if not, the file-changing tools leave the JSON grammar for the task;
+  - an action that would only repeat itself is not run, and its tool leaves the grammar for the next reply.
+- **Python checks.** After each change to a Python file, the tool reports syntax errors, undefined names and broken imports, also in the files that import it, and names the import that fixes a missing name. This replaced "search before renaming" and "run the tests it wrote": commands are off by default.
+- **Tolerant edits.** `edit_file` matches `old_text` apart from spacing when one place matches.
+- **10 steps.** Renaming across files needs all 10. The file list at the start was not needed.
+- **Open decision for the maintainer:** how to meet the 60 s median. Options: the gate's decision as a field of the agent's first reply (almost free, but it would see the editor's context), or a revised target.
+
 ### Phase 8: `docs/ux-audit`
 
 - An audit of the extension's UX and UI against current agentic coding tools in VS Code (Claude Code, Codex), in the format of the 2026-12-10 audit.
@@ -345,7 +360,7 @@ Decided:
 | 3 | `feat/agent-core` | [#13](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/13) | Merged |
 | 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
 | 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
-| 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | In review |
-| 7 | `fix/agent-accuracy` | — | Proposed |
+| 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | Merged |
+| 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19) | In review |
 | 8 | `docs/ux-audit` | — | Proposed |
 | 9 | `docs/release-v0.2.0` | — | Proposed |

@@ -2,7 +2,7 @@
 
 A coding agent that runs on your laptop: a small Ollama model (`qwen3:4b` by default) drives a LangGraph loop that reads and changes files in one project folder, from the command line or a VS Code sidebar. Nothing leaves your machine.
 
-> **Status:** early and under active rework. On a laptop CPU with `qwen3:4b`, the agent passes 15 of 30 evaluation trials, including every repeat of adding a function, fixing a bug and editing a file inside a package, in a median of 58 seconds per task. It still proposes changes when not asked and misses half of some multi-file edits ([evaluation report](docs/evals/README.md), [model choice](docs/adr/0012-one-local-model-qwen3.md)). In VS Code the answer streams into the sidebar, Stop ends a request at once, and nothing is written until you review the change in a diff and choose Apply. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
+> **Status:** early and under active rework. On a laptop CPU with `qwen3:4b`, the agent passes 30 of 30 evaluation trials (95 % interval 89–100 %): it creates, edits and reads files, renames across files, writes tests that run, and changes nothing on a greeting, a question or instructions planted in a file. A task takes a median of 76 seconds, and writing tests about four minutes ([evaluation report](docs/evals/README.md), [model choice](docs/adr/0012-one-local-model-qwen3.md), [guards](docs/adr/0013-guard-the-agent-in-the-grammar.md)). In VS Code the answer streams into the sidebar, Stop ends a request at once, and nothing is written until you review the change in a diff and choose Apply. [docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next, and [docs/audit/2026-12-10-audit.md](docs/audit/2026-12-10-audit.md) the issues it answers.
 
 ## Project Layout
 
@@ -46,7 +46,7 @@ The agent works in the current folder (or `--workspace DIR`) and cannot read or 
 - `--model NAME`: any Ollama model; default `qwen3:4b`, with thinking off ([ADR-0012](docs/adr/0012-one-local-model-qwen3.md)).
 - `--strategy constrained|native`: how the model calls tools. `constrained`, the default, decodes each step under a JSON schema and is the one that works with small local models ([ADR-0002](docs/adr/0002-constrained-json-tool-calling.md)).
 - `--context TEXT`, `--context-stdin`: context for the task, cut to `--context-tokens` (default 1,024) ([ADR-0004](docs/adr/0004-token-budget.md)).
-- `--max-steps N`: model steps before the agent gives up (default 8).
+- `--max-steps N`: model steps before the agent gives up (default 10).
 
 The agent's tools are `list_directory`, `read_file`, `write_file` and `edit_file`. `edit_file` replaces an exact piece of text, or adds text at the end of a file; `write_file` replaces an existing file only after the agent has read it. In VS Code, the `allowCommands` setting adds `run_command`, which runs an allowlisted program only after you approve it in a dialog ([ADR-0008](docs/adr/0008-run-commands-allowlist-approval.md)). `lca run` and `lca chat` have no command tool.
 

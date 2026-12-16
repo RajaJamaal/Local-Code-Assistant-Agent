@@ -12,4 +12,4 @@ repeats: 3
 # The extension's default temperature. Repeat r uses seed + r.
 temperature: 0.1
 seed: 1
-max_steps: 8
+max_steps: 10

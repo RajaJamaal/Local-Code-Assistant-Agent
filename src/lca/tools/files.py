@@ -28,6 +28,7 @@ from pathlib import Path
 from langchain_core.tools import BaseTool, StructuredTool
 
 from lca.sandbox import SandboxError, Workspace
+from lca.tools.diagnostics import format_problems, python_problems
 
 
 @dataclass(frozen=True)
@@ -154,11 +155,14 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         state.seen.add(workspace.resolve(file_path))
         return content
 
-    def done(written: str, proposed: str) -> str:
-        """What the model hears after a change: in review mode, that it is only proposed."""
+    def done(target: Path, written: str, proposed: str) -> str:
+        """What the model hears after a change: whether it is only proposed, and any
+        problems the change leaves in Python code (lca.tools.diagnostics)."""
         if state.review:
-            return f"{proposed} The user reviews it before anything is written."
-        return written
+            message = f"{proposed} The user reviews it before anything is written."
+        else:
+            message = written
+        return message + format_problems(python_problems(workspace, state, target))
 
     def write_file(file_path: str, content: str) -> str:
         """Create a new text file, or replace a whole file you have read, with the content given."""
@@ -175,7 +179,9 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error writing '{file_path}': {exc}"
         return done(
-            f"Successfully wrote to '{file_path}'", f"Proposed new content for '{file_path}'."
+            target,
+            f"Successfully wrote to '{file_path}'",
+            f"Proposed new content for '{file_path}'.",
         )
 
     def edit_file(file_path: str, old_text: str, new_text: str) -> str:
@@ -188,11 +194,20 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
                 existing = state.read(workspace, target) if state.exists(target) else ""
                 state.write(workspace, target, _append(existing, new_text, target.suffix))
                 return done(
+                    target,
                     f"Successfully added to the end of '{file_path}'",
                     f"Proposed an addition to the end of '{file_path}'.",
                 )
             existing = state.read(workspace, target)
             count = existing.count(old_text)
+            loose = _loose_replace(existing, old_text, new_text) if count == 0 else None
+            if loose is not None:
+                state.write(workspace, target, loose)
+                return done(
+                    target,
+                    f"Successfully edited '{file_path}' (old_text matched apart from spacing)",
+                    f"Proposed an edit to '{file_path}' (old_text matched apart from spacing).",
+                )
             if count == 0:
                 return (
                     f"Error: old_text was not found in '{file_path}'. "
@@ -210,7 +225,9 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             return f"Error: File '{file_path}' not found."
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error editing '{file_path}': {exc}"
-        return done(f"Successfully edited '{file_path}'", f"Proposed an edit to '{file_path}'.")
+        return done(
+            target, f"Successfully edited '{file_path}'", f"Proposed an edit to '{file_path}'."
+        )
 
     functions = (list_directory, read_file, write_file, edit_file)
     return [StructuredTool.from_function(f) for f in functions]
@@ -223,3 +240,35 @@ def _append(existing: str, addition: str, suffix: str) -> str:
         return addition
     separator = "\n\n\n" if suffix == ".py" else "\n\n"
     return existing.rstrip("\n") + separator + addition
+
+
+def _squash(line: str) -> str:
+    """A line with its runs of spaces and tabs made single, and its ends trimmed."""
+    return " ".join(line.split())
+
+
+def _loose_replace(existing: str, old_text: str, new_text: str) -> str | None:
+    """``existing`` with ``old_text`` replaced, ignoring differences in spacing.
+
+    A small model copies text with a doubled space, or without the line's
+    indentation, so an exact match fails and steps are wasted (Phase 7).
+    This matches whole lines only, and only when exactly one block of lines
+    matches. If ``old_text`` came without the indentation, ``new_text`` gets
+    the file's. Returns None when there is no single match.
+    """
+    wanted = [_squash(line) for line in old_text.strip("\n").split("\n")]
+    if not any(wanted):
+        return None
+    lines = existing.split("\n")
+    squashed = [_squash(line) for line in lines]
+    size = len(wanted)
+    hits = [i for i in range(len(lines) - size + 1) if squashed[i : i + size] == wanted]
+    if len(hits) != 1:
+        return None
+    start = hits[0]
+    replacement = new_text.strip("\n").split("\n") if new_text.strip("\n") else []
+    first = lines[start]
+    indent = first[: len(first) - len(first.lstrip())]
+    if indent and not old_text.lstrip("\n")[:1].isspace():
+        replacement = [indent + line if line.strip() else line for line in replacement]
+    return "\n".join(lines[:start] + replacement + lines[start + size :])

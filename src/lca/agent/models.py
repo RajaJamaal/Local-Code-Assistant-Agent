@@ -17,6 +17,8 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Huma
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_ollama import ChatOllama
 
+from lca.agent.gate import is_gate_call
+
 DEFAULT_MODEL = "qwen3:4b"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 
@@ -141,6 +143,8 @@ class EchoChatModel(BaseChatModel):
             yield ChatGenerationChunk(message=AIMessageChunk(content=content[start : start + 24]))
 
     def _reply(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
+        if is_gate_call(messages):
+            return json.dumps({"changes_files": True})  # the mock keeps every tool
         task = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
         answer = f"[mock] {task}"
         if "format" in kwargs:
@@ -172,6 +176,8 @@ class ScriptedChatModel(EchoChatModel):
         return cls(replies=[i if isinstance(i, str) else json.dumps(i) for i in items])
 
     def _reply(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
+        if is_gate_call(messages):
+            return super()._reply(messages, kwargs)  # the script plays the agent's steps only
         if self.position < len(self.replies):
             self.position += 1
             return self.replies[self.position - 1]

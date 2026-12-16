@@ -63,7 +63,7 @@ Kinds of `chat/event`, and their `data`:
 | `kind` | `data` |
 | --- | --- |
 | `context_cut` | `tokens`, `limit`: the context was cut to fit the budget (ADR-0004) |
-| `model_step` | `seconds`, `inputTokens`, `outputTokens`: one model call finished |
+| `model_step` | `seconds`, `inputTokens`, `outputTokens`: one model call finished. Step 0 is the request gate, which decides whether the request asks for file changes (ADR-0013). |
 | `tool_call` | `name`, `args` |
 | `tool_result` | `name`, `ok`, `output` (the first 500 characters) |
 | `invalid_reply` | `reason`, `reply`: the model's reply was not a valid action; it is asked again |

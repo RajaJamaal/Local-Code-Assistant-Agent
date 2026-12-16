@@ -19,6 +19,7 @@ the run returns ``cancelled=True`` (audit PERF-2).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import operator
 import time
@@ -40,6 +41,7 @@ from langchain_ollama import ChatOllama
 from langgraph.graph import END, StateGraph
 from pydantic import ValidationError
 
+from lca.agent import gate
 from lca.agent.budget import TokenBudget, estimate_tokens
 from lca.agent.models import DEFAULT_MODEL, create_chat_model, describe_model_error, warm_up
 from lca.agent.prompt import system_message, task_message
@@ -73,7 +75,7 @@ class AgentConfig:
     temperature: float = 0.1
     #: Model steps per task, each one model call. A task such as "add a
     #: function to a file" needs three: read, write, answer.
-    max_steps: int = 8
+    max_steps: int = 10
     #: Failed actions tolerated per task; one more ends the task.
     max_tool_errors: int = 3
     #: Token limits for the prompt, the context, tool results and the reply.
@@ -91,6 +93,9 @@ class AgentConfig:
     #: CPU it costs minutes per step (ADR-0012). Models that cannot think accept
     #: it too. None leaves the model's own default.
     think: bool | None = False
+    #: Ask the model first whether the request asks for file changes, and
+    #: withdraw the tools that change files when it does not (lca.agent.gate).
+    gate: bool = True
 
 
 @dataclass(frozen=True)
@@ -268,7 +273,12 @@ class Agent:
             "outcome": None,
             "answer": None,
         }
-        graph = self._graph(run)
+        try:
+            locked = await self._gate(task, run)
+        except asyncio.CancelledError:
+            run.emit("failure", 0, error=STOPPED, cancelled=True)
+            return self._result(run, started, success=False, cancelled=True, error=STOPPED)
+        graph = self._graph(run, locked)
         try:
             final = await graph.ainvoke(initial, {"recursion_limit": 2 * self.config.max_steps + 4})
         except asyncio.CancelledError:
@@ -304,11 +314,37 @@ class Agent:
             **fields,
         )
 
-    def _graph(self, run: _Run) -> Any:
+    async def _gate(self, task: str, run: _Run) -> frozenset[str]:
+        """The tools withdrawn for the whole task: those that change files, unless
+        the user's request asks for changes (lca.agent.gate)."""
+        changing = CHANGE_TOOLS.intersection(tool.name for tool in self.tools)
+        if not self.config.gate or not changing:
+            return frozenset()
+        started = time.monotonic()
+        decision = await gate.decide(self.model, self.system, task)
+        run.input_tokens += decision.input_tokens
+        run.output_tokens += decision.output_tokens
+        run.emit(
+            "model_step",
+            0,
+            seconds=round(time.monotonic() - started, 2),
+            input_tokens=decision.input_tokens or None,
+            output_tokens=decision.output_tokens or None,
+        )
+        return frozenset() if decision.changes_files else frozenset(changing)
+
+    def _graph(self, run: _Run, locked: frozenset[str] = frozenset()) -> Any:
         config = self.config
         strategy = self.strategy
-        bound = strategy.bind(self.model)
         tools = {tool.name: tool for tool in self.tools}
+        # A small model that has repeated an action tends to copy its own reply
+        # until it runs out of steps, whatever it is told. So a repeat is not
+        # run, and its tool is withdrawn from the grammar until something
+        # changes (Phase 7). A read repeats if nothing changed since; a file
+        # change repeats if it was ever tried with the same arguments.
+        taken: set[str] = set()
+        tried: set[str] = set()
+        withdrawn: set[str] = set()
 
         def over_budget(errors: int) -> Outcome | None:
             return "error_budget" if errors > config.max_tool_errors else None
@@ -318,6 +354,7 @@ class Agent:
                 return {"outcome": "step_limit"}
             step = state["steps"] + 1
             started = time.monotonic()
+            bound = strategy.bind(self.model, exclude=locked | withdrawn)
             reply = await _stream_reply(
                 bound, strategy.render(config.budget.trim(state["messages"])), strategy, run
             )
@@ -370,9 +407,25 @@ class Agent:
             for call in request.tool_calls:
                 req = ToolRequest(call["name"], call["args"], call["id"] or f"call_{step}")
                 run.emit("tool_call", step, name=req.name, args=req.args)
+                key = json.dumps([req.name, req.args], sort_keys=True, default=str)
+                if key in taken or key in tried:
+                    output = REPEATED_ACTION.format(name=req.name)
+                    withdrawn.add(req.name)
+                    run.emit("tool_result", step, name=req.name, ok=True, output=output)
+                    results.append(ToolMessage(content=output, name=req.name, tool_call_id=req.id))
+                    continue
                 # In a thread: run_command can wait for the user's approval.
                 output = await asyncio.to_thread(_execute, tools, req)
                 ok = not output.startswith("Error")
+                if req.name in READ_ONLY_TOOLS:
+                    taken.add(key)
+                else:
+                    if req.name in CHANGE_TOOLS:
+                        tried.add(key)
+                    if ok:
+                        # A change, or a command, can change what a read returns.
+                        taken.clear()
+                        withdrawn.clear()
                 if not ok:
                     errors += 1
                     run.last_error = output
@@ -424,6 +477,17 @@ async def _stream_reply(
         return AIMessage(content="")
     message = message_chunk_to_message(reply)
     return message if isinstance(message, AIMessage) else AIMessage(content=message.content)
+
+
+#: Tools that only read: taking one again with the same arguments, with no
+#: change in between, returns what the model already has.
+READ_ONLY_TOOLS = frozenset({"read_file", "list_directory"})
+#: Tools that change files: the same change is never tried twice.
+CHANGE_TOOLS = frozenset({"write_file", "edit_file"})
+REPEATED_ACTION = (
+    "You already took exactly this {name} action: its result is above, and taking it "
+    "again would give the same. {name} is not offered again until something changes."
+)
 
 
 def _execute(tools: dict[str, BaseTool], request: ToolRequest) -> str:

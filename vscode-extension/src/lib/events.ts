@@ -31,7 +31,10 @@ export function describeEvent(event: ChatEventParams): string | undefined {
     case 'context_cut':
       return `Context cut to about ${Number(data.limit)} tokens (it had about ${Number(data.tokens)})`;
     case 'model_step':
-      return `${step}: the model replied in ${Number(data.seconds)} s`;
+      // Step 0 is the request gate, which decides whether the request asks for file changes.
+      return event.step === 0
+        ? `Read the request in ${Number(data.seconds)} s`
+        : `${step}: the model replied in ${Number(data.seconds)} s`;
     case 'tool_call': {
       const argument = mainArgument(data.args);
       return `${step}: ${String(data.name)}${argument ? ` ${argument}` : ''}`;
