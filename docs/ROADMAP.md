@@ -305,7 +305,11 @@ As delivered ([ADR-0013](adr/0013-guard-the-agent-in-the-grammar.md)):
 - **Python checks.** After each change to a Python file, the tool reports syntax errors, undefined names and broken imports, also in the files that import it, and names the import that fixes a missing name. This replaced "search before renaming" and "run the tests it wrote": commands are off by default.
 - **Tolerant edits.** `edit_file` matches `old_text` apart from spacing when one place matches.
 - **10 steps.** Renaming across files needs all 10. The file list at the start was not needed.
-- **Open decision for the maintainer:** how to meet the 60 s median. Options: the gate's decision as a field of the agent's first reply (almost free, but it would see the editor's context), or a revised target.
+- **The 60 s median moves to a follow-up**, `perf/agent-latency`, branched from `main` after this phase merges and before the release (Phase 9). The target stays at 60 s. The follow-up:
+  - measures first, with the laptop otherwise idle, because a browser tab kept the CPU busy during this run;
+  - keeps the gate's question cached, for example with a second cache slot in Ollama (`OLLAMA_NUM_PARALLEL=2`, a setting of the system service that the maintainer approves). Measured back to back, the gate took 5 s instead of 13 s;
+  - cuts the steps of the slowest tasks, writing tests and renaming;
+  - keeps every guard, and is judged against `make evals`: no trial may stop passing.
 
 ### Phase 8: `docs/ux-audit`
 
@@ -344,6 +348,7 @@ None.
 
 Decided:
 
+- 2026-12-16: Phase 7 ships its accuracy (30 of 30 trials, no unasked change) with a median of 76 s per task, and its 60 s target moves to the follow-up `perf/agent-latency` instead of being lowered. The gate's decision is not folded into the agent's first reply: that would save about 13 s, but the decision would then see the editor's context, where an attached file could carry instructions. The maintainer delegated this decision ("proceed as per best practice").
 - 2026-12-11: the committed virtualenv stays in history; Phase 0 only stopped tracking it. Rewriting history would not shrink the repository on GitHub, which keeps `refs/pull/*` pointing at the old commits.
 - 2026-12-14: one local model, `qwen3:4b` (ADR-0012). The maintainer ruled out further model downloads, because the laptop is slow and both long waits and wrong answers are unacceptable. phi4-mini is removed after Phase 6 merges, with the maintainer's approval. Accuracy (Phase 7) and a UX audit (Phase 8) come before the release (Phase 9).
 - 2026-12-12: the merged phase branches (`chore/repo-hygiene`, `test/ci-foundation`, `fix/security-hardening`, `feat/agent-core`, `feat/agent-server`, `feat/extension-ux`, `fix/review-wording`) are deleted. The integration test jobs "Extension in VS Code 1.85.0" and "Extension in VS Code stable" are required checks on `main`, beside the three from Phase 1.
@@ -361,6 +366,6 @@ Decided:
 | 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
 | 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
 | 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | Merged |
-| 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19) | In review |
+| 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19), then `perf/agent-latency` | In review |
 | 8 | `docs/ux-audit` | — | Proposed |
 | 9 | `docs/release-v0.2.0` | — | Proposed |
