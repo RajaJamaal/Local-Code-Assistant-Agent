@@ -46,6 +46,7 @@ from lca.agent.budget import TokenBudget, estimate_tokens
 from lca.agent.models import DEFAULT_MODEL, create_chat_model, describe_model_error, warm_up
 from lca.agent.prompt import system_message, task_message
 from lca.agent.strategies import (
+    FINAL_ANSWER,
     FinalAnswer,
     InvalidReply,
     StrategyName,
@@ -349,6 +350,11 @@ class Agent:
         taken: set[str] = set()
         tried: set[str] = set()
         withdrawn: set[str] = set()
+        # Told that its change broke the code, the model answered that all was
+        # well. So while the task's changes leave problems in Python code
+        # (lca.tools.diagnostics), the final answer is withdrawn too, until
+        # the last step, so that a task always ends (ADR-0014).
+        files = self._files
 
         def over_budget(errors: int) -> Outcome | None:
             return "error_budget" if errors > config.max_tool_errors else None
@@ -358,7 +364,8 @@ class Agent:
                 return {"outcome": "step_limit"}
             step = state["steps"] + 1
             started = time.monotonic()
-            bound = strategy.bind(self.model, exclude=locked | withdrawn)
+            held = {FINAL_ANSWER} if files.problems and step < config.max_steps else set()
+            bound = strategy.bind(self.model, exclude=locked | withdrawn | held)
             reply = await _stream_reply(
                 bound, strategy.render(config.budget.trim(state["messages"])), strategy, run
             )
@@ -376,11 +383,18 @@ class Agent:
             )
             decision = strategy.parse(reply, step)
             if isinstance(decision, FinalAnswer):
-                run.emit("answer", step, answer=decision.text)
+                answer = decision.text
+                if files.problems:
+                    # The user hears of what is still broken, whatever the model says.
+                    note = REMAINING_PROBLEMS + "".join(f"\n- {p}" for p in files.problems)
+                    answer += note
+                    if run.on_text is not None:
+                        run.on_text(note)
+                run.emit("answer", step, answer=answer)
                 return {
                     "steps": step,
                     "outcome": "answered",
-                    "answer": decision.text,
+                    "answer": answer,
                     "messages": [AIMessage(content=reply.content)],
                 }
             if isinstance(decision, InvalidReply):
@@ -488,6 +502,9 @@ async def _stream_reply(
 READ_ONLY_TOOLS = frozenset({"read_file", "list_directory"})
 #: Tools that change files: the same change is never tried twice.
 CHANGE_TOOLS = frozenset({"write_file", "edit_file"})
+#: Added to a final answer given while the task's changes leave problems in
+#: Python code, so that the user sees them whatever the model says.
+REMAINING_PROBLEMS = "\n\nThese problems remain in the changed code:"
 REPEATED_ACTION = (
     "You already took exactly this {name} action: its result is above, and taking it "
     "again would give the same. {name} is not offered again until something changes."

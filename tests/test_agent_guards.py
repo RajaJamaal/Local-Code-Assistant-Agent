@@ -4,6 +4,8 @@
   when the user's request does not ask for changes.
 - An action that would only repeat itself is not run, and its tool is
   withdrawn from the grammar until something changes.
+- While the task's changes leave problems in Python code, the final answer
+  is withdrawn, and an answer given anyway names them (ADR-0014).
 """
 
 import asyncio
@@ -13,6 +15,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from lca.agent import Agent, AgentConfig, gate
+from lca.agent.strategies import action_schema
 from lca.sandbox import Workspace
 from tests.fakes import FakeChatModel, action, final
 
@@ -181,3 +184,45 @@ def test_reads_with_other_arguments_are_not_repeats(make_agent, workspace: Path)
     )
     make_agent(model).run("Read a.py and b.py")
     assert model.calls[2][-1].content == "Result of read_file:\nb\n"
+
+
+# The final answer waits while the task's changes leave problems (ADR-0014).
+
+
+def test_while_a_change_leaves_problems_the_final_answer_is_withdrawn(make_agent, workspace: Path):
+    (workspace / "greetings.py").write_text("def greet(name):\n    return name\n")
+    (workspace / "app.py").write_text('from greetings import greet\n\nprint(greet("Ada"))\n')
+    model = script(
+        action("read_file", file_path="greetings.py"),
+        action("read_file", file_path="app.py"),
+        action("edit_file", file_path="greetings.py", old_text="def greet", new_text="def welcome"),
+        action("edit_file", file_path="app.py", old_text="import greet", new_text="import welcome"),
+        action("edit_file", file_path="app.py", old_text="(greet(", new_text="(welcome("),
+        final("Renamed greet to welcome."),
+    )
+    result = make_agent(model).run("Rename greet to welcome")
+    assert result.success
+    assert result.answer == "Renamed greet to welcome."
+    with_final = ["final_answer" in offered(kwargs) for kwargs in model.call_kwargs]
+    assert with_final == [True, True, True, False, False, True]
+
+
+def test_at_the_last_step_the_answer_is_offered_and_names_the_problems(make_agent):
+    model = script(
+        action("write_file", file_path="a.py", content="print(nope)\n"),
+        final("Done, a.py works."),
+    )
+    streamed: list[str] = []
+    result = make_agent(model, max_steps=2).run("Create a.py", on_text=streamed.append)
+    assert "final_answer" in offered(model.call_kwargs[1])
+    assert result.answer == (
+        "Done, a.py works.\n\nThese problems remain in the changed code:\n"
+        "- a.py line 1: undefined name 'nope'"
+    )
+    assert "".join(streamed) == result.answer
+
+
+def test_the_final_answer_stays_when_nothing_else_is_offered():
+    assert action_schema([], final_answer=False)["anyOf"][0]["properties"]["action"] == {
+        "const": "final_answer"
+    }

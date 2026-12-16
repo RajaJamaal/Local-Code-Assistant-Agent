@@ -20,15 +20,22 @@ reply lists the problems this module finds:
 The checks read files through :class:`~lca.tools.files.FileToolState`, so in
 review mode they see the proposed content. They never run the code, and they
 never raise: a check that fails is skipped.
+
+The tools report only the problems a task introduced (:func:`task_problems`):
+those also found in the files as they were before the task are left out, so
+the model is not pushed to change code the user did not ask about. While any
+remain, the agent does not offer the final answer (ADR-0014).
 """
 
 from __future__ import annotations
 
 import ast
 import os
-from collections.abc import Iterator
+import re
+from collections import Counter
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from pyflakes import checker
 from pyflakes import messages as flakes
@@ -45,6 +52,70 @@ MAX_PROBLEMS = 8
 #: The pyflakes messages that mean the code fails when it runs.
 _FATAL = (flakes.UndefinedName, flakes.UndefinedLocal, flakes.UndefinedExport)
 _SKIPPED_DIRS = {*DENIED_PARTS, "__pycache__"}
+
+
+class _Files(Protocol):
+    """What the checks read: the task's files as they are, or as they were."""
+
+    @property
+    def pending(self) -> Mapping[Path, object]: ...
+
+    def exists(self, target: Path) -> bool: ...
+
+    def read(self, workspace: Workspace, target: Path) -> str: ...
+
+
+class _Before:
+    """The project as it was before the task: each changed file's original content."""
+
+    pending: Mapping[Path, object] = {}
+
+    def __init__(self, originals: Mapping[Path, str | None]) -> None:
+        self._originals = originals
+
+    def exists(self, target: Path) -> bool:
+        if target in self._originals:
+            return self._originals[target] is not None
+        return target.exists()
+
+    def read(self, workspace: Workspace, target: Path) -> str:
+        if target in self._originals:
+            original = self._originals[target]
+            if original is None:
+                raise FileNotFoundError(target)
+            return original
+        return workspace.read_text(target)
+
+
+def task_problems(workspace: Workspace, state: FileToolState) -> list[str]:
+    """The problems the task's changes introduced in Python code.
+
+    Every Python file the task changed is checked, with the files that import
+    from it, now and as it was before the task. A problem counts only if it
+    was not already there; a problem is the same if only its line moved.
+    """
+    before = _Before(state.originals)
+    found: list[str] = []
+    for target, original in state.originals.items():
+        if target.suffix != ".py":
+            continue
+        try:
+            now = _problems(workspace, state, target)
+            old = _problems(workspace, before, target) if original is not None else []
+        except Exception:  # noqa: BLE001, S112 - a diagnostic must never break the tool
+            continue
+        already = Counter(_same(problem) for problem in old)
+        for problem in now:
+            if already[_same(problem)] > 0:
+                already[_same(problem)] -= 1
+            elif problem not in found:
+                found.append(problem)
+    return found[:MAX_PROBLEMS]
+
+
+def _same(problem: str) -> str:
+    """A problem without its line number and import hint, to match it across versions."""
+    return re.sub(r" line \d+: ", ": ", problem.split("; ")[0])
 
 
 def python_problems(workspace: Workspace, state: FileToolState, target: Path) -> list[str]:
@@ -68,7 +139,7 @@ def format_problems(problems: list[str]) -> str:
     return f"\nProblems found; fix them before you answer:\n{lines}"
 
 
-def _problems(workspace: Workspace, state: FileToolState, target: Path) -> list[str]:
+def _problems(workspace: Workspace, state: _Files, target: Path) -> list[str]:
     shown = workspace.relative(target)
     source = state.read(workspace, target)
     try:
@@ -95,7 +166,7 @@ def _problems(workspace: Workspace, state: FileToolState, target: Path) -> list[
 
 def _undefined_names(
     workspace: Workspace,
-    state: FileToolState,
+    state: _Files,
     target: Path,
     tree: ast.Module,
     modules: dict[str, Path],
@@ -123,7 +194,7 @@ def _undefined_names(
 
 def _import_hint(
     workspace: Workspace,
-    state: FileToolState,
+    state: _Files,
     target: Path,
     name: str,
     modules: dict[str, Path],
@@ -144,7 +215,7 @@ def _import_hint(
 
 def _broken_imports(
     workspace: Workspace,
-    state: FileToolState,
+    state: _Files,
     path: Path,
     tree: ast.Module,
     modules: dict[str, Path],
@@ -236,7 +307,7 @@ def _module_name(workspace: Workspace, path: Path) -> str:
     return ".".join(parts)
 
 
-def _project_modules(workspace: Workspace, state: FileToolState) -> dict[str, Path]:
+def _project_modules(workspace: Workspace, state: _Files) -> dict[str, Path]:
     """The project's Python files by module name, proposed files included."""
     paths: set[Path] = {path for path in state.pending if path.suffix == ".py"}
     for folder, dirs, files in os.walk(workspace.root):
@@ -249,6 +320,6 @@ def _project_modules(workspace: Workspace, state: FileToolState) -> dict[str, Pa
     modules = {}
     for path in sorted(paths)[:MAX_FILES]:
         name = _module_name(workspace, path)
-        if name:
+        if name and state.exists(path):
             modules[name] = path
     return modules
