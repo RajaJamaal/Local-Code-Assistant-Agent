@@ -217,7 +217,7 @@ class Agent:
             seed=self.config.seed,
             think=self.config.think,
         )
-        self.system = system_message(self.tools, self.strategy)
+        self.system = system_message(self.tools, self.strategy, gate=self._gated())
 
     async def warm_up(self) -> None:
         """Load the model and cache the system prompt in Ollama; nothing for other models."""
@@ -314,12 +314,16 @@ class Agent:
             **fields,
         )
 
+    def _gated(self) -> bool:
+        """Whether the request gate runs: it is on and there are tools that change files."""
+        return self.config.gate and any(tool.name in CHANGE_TOOLS for tool in self.tools)
+
     async def _gate(self, task: str, run: _Run) -> frozenset[str]:
         """The tools withdrawn for the whole task: those that change files, unless
         the user's request asks for changes (lca.agent.gate)."""
-        changing = CHANGE_TOOLS.intersection(tool.name for tool in self.tools)
-        if not self.config.gate or not changing:
+        if not self._gated():
             return frozenset()
+        changing = CHANGE_TOOLS.intersection(tool.name for tool in self.tools)
         started = time.monotonic()
         decision = await gate.decide(self.model, self.system, task)
         run.input_tokens += decision.input_tokens

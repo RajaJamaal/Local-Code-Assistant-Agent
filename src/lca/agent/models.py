@@ -143,7 +143,7 @@ class EchoChatModel(BaseChatModel):
             yield ChatGenerationChunk(message=AIMessageChunk(content=content[start : start + 24]))
 
     def _reply(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
-        if is_gate_call(messages):
+        if is_gate_call(kwargs):
             return json.dumps({"changes_files": True})  # the mock keeps every tool
         task = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
         answer = f"[mock] {task}"
@@ -176,7 +176,7 @@ class ScriptedChatModel(EchoChatModel):
         return cls(replies=[i if isinstance(i, str) else json.dumps(i) for i in items])
 
     def _reply(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> str:
-        if is_gate_call(messages):
+        if is_gate_call(kwargs):
             return super()._reply(messages, kwargs)  # the script plays the agent's steps only
         if self.position < len(self.replies):
             self.position += 1

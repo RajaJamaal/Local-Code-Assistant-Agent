@@ -82,7 +82,7 @@ class FakeChatModel(BaseChatModel):
             yield ChatGenerationChunk(message=AIMessageChunk(content=piece, usage_metadata=usage))
 
     def _next(self, messages: list[BaseMessage], kwargs: dict[str, Any]) -> AIMessage:
-        if is_gate_call(messages):
+        if is_gate_call(kwargs):
             self.gate_calls.append(list(messages))
             return AIMessage(content=json.dumps({"changes_files": self.gate_allows_changes}))
         self.calls.append(list(messages))
