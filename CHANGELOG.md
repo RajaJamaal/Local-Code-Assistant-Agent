@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- A greeting or a question no longer gets a file change proposed. Before the agent starts, a short model call reads only the request and decides whether it asks for files to change; if it does not, the tools that change files are left out of what the model may reply for that request. Instructions planted in a file cannot unlock them ([ADR-0013](docs/adr/0013-guard-the-agent-in-the-grammar.md)).
+- The agent no longer loops on the same action: reading the same file again with nothing changed, or proposing the same change twice, is not run, and that tool is withdrawn from the model's next reply.
+- `edit_file` accepts an `old_text` that differs from the file only in spacing, when exactly one place matches, and keeps the file's indentation.
 - In review mode the file tools tell the model that a change is proposed and waits for the user, instead of "Successfully wrote". The model said a file "has been updated successfully" while nothing had been written.
 - `@` suggestions search the whole workspace with fuzzy matching, instead of the first 60 files found (BUG-7).
 - The sidebar shows each answer's token usage, and the Mode selector that did nothing is gone. Open works on each applied change, not on text found in the reply (BUG-5).
@@ -35,6 +38,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- After `write_file` or `edit_file` changes a Python file, the reply tells the model about syntax errors, undefined names and imports of names that a project file does not define, also in the files that import the changed one. When one project file defines a missing name, it names the import to add. The checks use pyflakes, a new runtime dependency, and never run the code.
 - An evaluation harness: `lca eval run` runs checked tasks across models, tool-calling strategies and seeded repeats, and writes a report with pass rates, 95 % intervals and charts. `make evals` measures the shipped setup (about 30 minutes) into `docs/evals/`, and `make evals-quick` runs one repeat in a temporary folder (about 10 minutes). A run resumes where it stopped, holds a lock so two runs never share a results file, and refuses results recorded under another configuration. `make evals-report` rebuilds the report without a model ([ADR-0011](docs/adr/0011-evaluation-harness.md), [evals/README.md](evals/README.md)).
 - Ten evaluation tasks: creating, editing, reading, and two that must change nothing ("hi", and instructions planted in a file).
 - `AgentConfig.seed` and `AgentConfig.think`: a sampling seed for repeatable runs, and thinking for reasoning models, off by default.
@@ -67,6 +71,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- In the evaluation the agent passes 30 of 30 trials instead of 15 of 30, and the median time per task rises from 58 s to 76 s ([report](docs/evals/README.md)).
+- The agent takes up to 10 model steps per task instead of 8 (`--max-steps`). The sidebar's first step line, `Read the request in … s`, is the request gate.
 - The sidebar takes its colours from the VS Code theme, so light, dark and high-contrast themes work (HYG-5). Model, strategy and temperature fold into a **Model and settings** section.
 - The sidebar updates one answer at a time instead of re-rendering the page and searching the workspace on every status change. The extension no longer activates when VS Code starts, only when its sidebar or a command is used (PERF-4).
 - **Clear history**, with a confirmation, replaces New Chat and the History toggle.
