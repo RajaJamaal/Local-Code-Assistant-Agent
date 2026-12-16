@@ -10,9 +10,11 @@ the whole task.
 
 The decision reads only the request: never the editor's context or the
 files, so text planted in a file cannot unlock changes (prompt injection).
-On 26 labelled requests qwen3:4b decided 25 correctly in a median of 5 s.
-Every change request was recognised; the one miss let a question through
-as a change, which review still catches (ADR-0013).
+On 26 labelled requests qwen3:4b decided 24 or 25 correctly in two runs.
+Every change request was recognised; each miss let a question through as a
+change, which review still catches (ADR-0013). The call takes about 13 s on
+the laptop, since the agent's own calls push its question out of Ollama's
+cache. A shorter question saved 4 s but called every change request false.
 
 When the call fails, changes stay allowed, and the agent's own call then
 reports the problem (Ollama not running, for example).
