@@ -75,8 +75,8 @@ def _problems(workspace: Workspace, state: FileToolState, target: Path) -> list[
         tree = ast.parse(source, filename=shown)
     except SyntaxError as exc:
         return [f"{shown} line {exc.lineno}: syntax error: {exc.msg}"]
-    problems = _undefined_names(tree, shown)
     modules = _project_modules(workspace, state)
+    problems = _undefined_names(workspace, state, target, tree, modules)
     problems += _broken_imports(workspace, state, target, tree, modules)
     changed = _module_name(workspace, target)
     for path in modules.values():
@@ -93,13 +93,53 @@ def _problems(workspace: Workspace, state: FileToolState, target: Path) -> list[
     return problems
 
 
-def _undefined_names(tree: ast.Module, shown: str) -> list[str]:
+def _undefined_names(
+    workspace: Workspace,
+    state: FileToolState,
+    target: Path,
+    tree: ast.Module,
+    modules: dict[str, Path],
+) -> list[str]:
+    """pyflakes' undefined names, each with the import that fixes it when one is clear.
+
+    Told only "undefined name 'slugify'", qwen3:4b edited the line that used
+    the name instead of importing it. So when exactly one other project
+    module defines the name, the problem says which, as an editor's quick fix
+    would.
+    """
+    shown = workspace.relative(target)
     found = checker.Checker(tree, filename=shown)
-    return [
-        f"{shown} line {message.lineno}: {message.message % message.message_args}"
-        for message in sorted(found.messages, key=lambda m: m.lineno)
-        if isinstance(message, _FATAL)
-    ]
+    problems = []
+    for message in sorted(found.messages, key=lambda m: m.lineno):
+        if not isinstance(message, _FATAL):
+            continue
+        text = f"{shown} line {message.lineno}: {message.message % message.message_args}"
+        if isinstance(message, flakes.UndefinedName):
+            name = message.message_args[0]
+            text += _import_hint(workspace, state, target, name, modules)
+        problems.append(text)
+    return problems
+
+
+def _import_hint(
+    workspace: Workspace,
+    state: FileToolState,
+    target: Path,
+    name: str,
+    modules: dict[str, Path],
+) -> str:
+    """``; add `from x import name``` when exactly one other project module defines it."""
+    owners = []
+    for module, path in modules.items():
+        if path == target:
+            continue
+        defined = _defined_names(state.read(workspace, path))
+        if defined and name in defined:
+            owners.append((module, path))
+    if len(owners) != 1:
+        return ""
+    module, path = owners[0]
+    return f"; {workspace.relative(path)} defines it: add `from {module} import {name}`"
 
 
 def _broken_imports(

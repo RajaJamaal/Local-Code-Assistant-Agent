@@ -33,7 +33,18 @@ def test_a_name_used_but_not_imported_is_reported(tools, workspace: Path):
     reply = write(tools, "tests/test_text_utils.py", "def test_it():\n    assert slugify('a')\n")
     assert reply.startswith("Successfully wrote")
     assert "Problems found" in reply
-    assert "tests/test_text_utils.py line 2: undefined name 'slugify'" in reply
+    assert (
+        "tests/test_text_utils.py line 2: undefined name 'slugify'; text_utils.py defines it: "
+        "add `from text_utils import slugify`"
+    ) in reply
+
+
+def test_no_import_is_suggested_when_the_name_is_defined_in_two_places(tools, workspace: Path):
+    (workspace / "a.py").write_text("def helper():\n    pass\n")
+    (workspace / "b.py").write_text("def helper():\n    pass\n")
+    reply = write(tools, "c.py", "helper()\n")
+    assert "c.py line 1: undefined name 'helper'" in reply
+    assert "add `from" not in reply
 
 
 def test_a_half_done_rename_is_reported_in_the_file_that_still_imports_the_old_name(
