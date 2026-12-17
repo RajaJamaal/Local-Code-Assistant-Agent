@@ -1,18 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="138" viewBox="0 0 720 138" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
 <title id="t">Time per trial</title>
-<desc id="d">qwen3:4b · constrained · think off: 76 s</desc>
+<desc id="d">qwen3:4b · constrained · think off: 56 s</desc>
 <rect width="720" height="138" rx="8" fill="#191919"/>
 <text x="16" y="26" font-size="15" font-weight="600" fill="#efefef">Time per trial</text>
 <text x="16" y="46" font-size="12" fill="#9c9c9c">Median seconds from the task to the answer, on the laptop CPU</text>
 <line x1="264.0" y1="58" x2="264.0" y2="102" stroke="#474747" stroke-width="1"/>
 <text x="264.0" y="120" font-size="11" text-anchor="middle" fill="#9c9c9c" style="font-variant-numeric: tabular-nums">0 s</text>
-<line x1="376.0" y1="58" x2="376.0" y2="102" stroke="#303030" stroke-width="0.75"/>
-<text x="376.0" y="120" font-size="11" text-anchor="middle" fill="#9c9c9c" style="font-variant-numeric: tabular-nums">30 s</text>
-<line x1="488.0" y1="58" x2="488.0" y2="102" stroke="#303030" stroke-width="0.75"/>
-<text x="488.0" y="120" font-size="11" text-anchor="middle" fill="#9c9c9c" style="font-variant-numeric: tabular-nums">60 s</text>
+<line x1="432.0" y1="58" x2="432.0" y2="102" stroke="#303030" stroke-width="0.75"/>
+<text x="432.0" y="120" font-size="11" text-anchor="middle" fill="#9c9c9c" style="font-variant-numeric: tabular-nums">30 s</text>
 <line x1="600.0" y1="58" x2="600.0" y2="102" stroke="#303030" stroke-width="0.75"/>
-<text x="600.0" y="120" font-size="11" text-anchor="middle" fill="#9c9c9c" style="font-variant-numeric: tabular-nums">90 s</text>
+<text x="600.0" y="120" font-size="11" text-anchor="middle" fill="#9c9c9c" style="font-variant-numeric: tabular-nums">60 s</text>
 <text x="254" y="87.0" font-size="12" text-anchor="end" fill="#efefef">qwen3:4b · constrained · think off</text>
-<path d="M265.0,73.0 H542.5 Q546.5,73.0 546.5,77.0 V89.0 Q546.5,93.0 542.5,93.0 H265.0 Z" fill="#338ced"/>
-<text x="554.5" y="87.0" font-size="12" fill="#efefef" style="font-variant-numeric: tabular-nums">76 s</text>
+<path d="M265.0,73.0 H570.9 Q574.9,73.0 574.9,77.0 V89.0 Q574.9,93.0 570.9,93.0 H265.0 Z" fill="#338ced"/>
+<text x="582.9" y="87.0" font-size="12" fill="#efefef" style="font-variant-numeric: tabular-nums">56 s</text>
 </svg>
