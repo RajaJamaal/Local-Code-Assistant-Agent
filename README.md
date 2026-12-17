@@ -11,7 +11,7 @@ A coding agent that runs on your laptop: a small Ollama model (`qwen3:4b` by def
 - `vscode-extension/`: the VS Code extension.
 - `protocol/examples.json`: one example of every protocol message, checked by the Python and the extension tests.
 - `examples/sample-workspace/`: the folder F5 opens for trying the extension.
-- `docs/`: the roadmap, the audit, decision records (`adr/`) and the extension guide.
+- `docs/`: the roadmap, the audits (technical and UX), decision records (`adr/`) and the extension guide.
 
 ## Prerequisites
 

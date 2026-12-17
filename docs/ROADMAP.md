@@ -323,6 +323,16 @@ As delivered ([ADR-0013](adr/0013-guard-the-agent-in-the-grammar.md)):
 - It adopts their interaction patterns and VS Code's own conventions, never their branding.
 - Its proposed phases go to Open decisions for the maintainer.
 
+As delivered: [docs/audit/2026-12-17-ux-audit.md](audit/2026-12-17-ux-audit.md), with screenshots of every state in `docs/images/ux-audit/`.
+
+- 15 findings: four High, eight Medium and three Low.
+- The Highs:
+  - a failed or stopped run leaves no record (UX-1)
+  - a minute-long run has no clock (UX-2)
+  - proposals expire on reload, and history is shared across workspaces (UX-3)
+  - the live region floods screen readers (UX-4)
+- It proposes four phases, listed under Open decisions.
+
 ### Phase 9: `docs/release-v0.2.0`
 
 Fixes the rest of DOC-1 and DOC-3, and HYG-6 (metadata).
@@ -350,7 +360,26 @@ Acceptance criteria:
 
 ## Open decisions
 
-None.
+Proposed by the [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases), for the maintainer to approve, change or drop. Each phase's acceptance criteria are in the audit.
+
+- **Phase 10: `feat/ux-run-timeline`** (UX-1, UX-2, UX-4, UX-13). The run is shown as a timeline:
+  - step rows and a ticking clock
+  - runs kept in history whether they answer, fail or stop
+  - failure cards with a next step
+  - screen-reader announcements for milestones only
+  - no progress notification while the view is visible
+- **Phase 11: `feat/ux-composer`** (UX-6, UX-7, UX-8, UX-9, UX-10). The composer:
+  - pinned at the bottom, with chips for files and for an explicitly added selection
+  - Enter to send, keybindings and menus
+  - says that each request starts fresh
+  - the model chosen only from installed ones, and developer settings moved to settings.json
+- **Phase 12: `feat/ux-review-and-modes`** (UX-3, UX-5, UX-11, UX-15). Review and modes:
+  - proposals that survive a reload, and history per workspace
+  - a change-set card with diff stats, the remaining problems and an undo
+  - Ask (read-only) and Edit modes, measured with `make evals`
+  - commands kept in the transcript
+- **Phase 13: `feat/ux-onboarding`** (UX-12, UX-14). A setup check, a three-step walkthrough, and a visual pass with icons and one primary button per card.
+- **Order.** Recommended: Phase 10 before the release (Phase 9), so the demo shows the timeline, and Phases 11–13 after it.
 
 Decided:
 
@@ -373,5 +402,5 @@ Decided:
 | 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
 | 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | Merged |
 | 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19), follow-up [#20](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/20) | Merged |
-| 8 | `docs/ux-audit` | — | In progress |
+| 8 | `docs/ux-audit` | — | In review |
 | 9 | `docs/release-v0.2.0` | — | Proposed |

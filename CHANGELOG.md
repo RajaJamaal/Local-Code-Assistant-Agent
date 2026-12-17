@@ -40,6 +40,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- A UX audit of the VS Code extension, compared with the Claude Code and Codex extensions and VS Code's guidelines.
+  - 15 ranked findings, with screenshots of every state, and four proposed phases for the maintainer to decide on.
+  - See [docs/audit/2026-12-17-ux-audit.md](docs/audit/2026-12-17-ux-audit.md).
 - After `write_file` or `edit_file` changes a Python file, the reply tells the model about syntax errors, undefined names and imports of names that a project file does not define, also in the files that import the changed one. When one project file defines a missing name, it names the import to add. The checks use pyflakes, a new runtime dependency, and never run the code.
 - An evaluation harness: `lca eval run` runs checked tasks across models, tool-calling strategies and seeded repeats, and writes a report with pass rates, 95 % intervals and charts. `make evals` measures the shipped setup (about 30 minutes) into `docs/evals/`, and `make evals-quick` runs one repeat in a temporary folder (about 10 minutes). A run resumes where it stopped, holds a lock so two runs never share a results file, and refuses results recorded under another configuration. `make evals-report` rebuilds the report without a model ([ADR-0011](docs/adr/0011-evaluation-harness.md), [evals/README.md](evals/README.md)).
 - Ten evaluation tasks: creating, editing, reading, and two that must change nothing ("hi", and instructions planted in a file).
