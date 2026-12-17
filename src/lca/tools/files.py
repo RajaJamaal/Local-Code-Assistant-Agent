@@ -28,7 +28,7 @@ from pathlib import Path
 from langchain_core.tools import BaseTool, StructuredTool
 
 from lca.sandbox import SandboxError, Workspace
-from lca.tools.diagnostics import format_problems, python_problems
+from lca.tools.diagnostics import format_problems, task_problems
 
 
 @dataclass(frozen=True)
@@ -58,12 +58,21 @@ class FileToolState:
     written: list[str] = field(default_factory=list)
     #: Proposed changes in review mode, by resolved path, in the order first changed.
     pending: dict[Path, Change] = field(default_factory=dict)
+    #: Each changed file's content before the task first changed it, None for
+    #: a new file, in the order first changed. Kept in both modes, so the
+    #: checks can tell the problems a task introduced from those already there.
+    originals: dict[Path, str | None] = field(default_factory=dict)
+    #: The problems the task's changes have introduced, as the last change
+    #: reported them (lca.tools.diagnostics); empty when there are none.
+    problems: list[str] = field(default_factory=list)
 
     def reset(self) -> None:
         """Forget everything, at the start of a new task."""
         self.seen.clear()
         self.written.clear()
         self.pending.clear()
+        self.originals.clear()
+        self.problems.clear()
 
     @property
     def changes(self) -> list[Change]:
@@ -92,16 +101,14 @@ class FileToolState:
 
     def write(self, workspace: Workspace, target: Path, content: str) -> None:
         """Write ``content``, or in review mode propose it."""
+        workspace.encode(content)  # the size limit, checked before anything is recorded
+        if target not in self.originals:
+            self.originals[target] = workspace.read_text(target) if target.exists() else None
         if not self.review:
             workspace.write_text(target, content)
         else:
-            workspace.encode(content)  # the same size limit as a real write
-            if target in self.pending:
-                original = self.pending[target].original
-            else:
-                original = workspace.read_text(target) if target.exists() else None
             relative = workspace.relative(target)
-            self.pending[target] = Change(relative, original, content)
+            self.pending[target] = Change(relative, self.originals[target], content)
         self.record_write(workspace, target)
 
     def list_dir(self, workspace: Workspace, directory: str) -> list[str]:
@@ -155,14 +162,16 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         state.seen.add(workspace.resolve(file_path))
         return content
 
-    def done(target: Path, written: str, proposed: str) -> str:
-        """What the model hears after a change: whether it is only proposed, and any
-        problems the change leaves in Python code (lca.tools.diagnostics)."""
+    def done(written: str, proposed: str) -> str:
+        """What the model hears after a change: whether it is only proposed, and the
+        problems the task's changes have introduced in Python code, which
+        lca.tools.diagnostics finds and :attr:`FileToolState.problems` keeps."""
         if state.review:
             message = f"{proposed} The user reviews it before anything is written."
         else:
             message = written
-        return message + format_problems(python_problems(workspace, state, target))
+        state.problems = task_problems(workspace, state)
+        return message + format_problems(state.problems)
 
     def write_file(file_path: str, content: str) -> str:
         """Create a new text file, or replace a whole file you have read, with the content given."""
@@ -179,7 +188,6 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error writing '{file_path}': {exc}"
         return done(
-            target,
             f"Successfully wrote to '{file_path}'",
             f"Proposed new content for '{file_path}'.",
         )
@@ -194,7 +202,6 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
                 existing = state.read(workspace, target) if state.exists(target) else ""
                 state.write(workspace, target, _append(existing, new_text, target.suffix))
                 return done(
-                    target,
                     f"Successfully added to the end of '{file_path}'",
                     f"Proposed an addition to the end of '{file_path}'.",
                 )
@@ -204,7 +211,6 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             if loose is not None:
                 state.write(workspace, target, loose)
                 return done(
-                    target,
                     f"Successfully edited '{file_path}' (old_text matched apart from spacing)",
                     f"Proposed an edit to '{file_path}' (old_text matched apart from spacing).",
                 )
@@ -225,9 +231,7 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             return f"Error: File '{file_path}' not found."
         except (OSError, UnicodeDecodeError) as exc:
             return f"Error editing '{file_path}': {exc}"
-        return done(
-            target, f"Successfully edited '{file_path}'", f"Proposed an edit to '{file_path}'."
-        )
+        return done(f"Successfully edited '{file_path}'", f"Proposed an edit to '{file_path}'.")
 
     functions = (list_directory, read_file, write_file, edit_file)
     return [StructuredTool.from_function(f) for f in functions]

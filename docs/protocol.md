@@ -54,7 +54,7 @@ Notes:
 
 | Method | Parameters | When |
 | --- | --- | --- |
-| `chat/text` | `chatId`, `delta` | The next piece of the final answer, as the model writes it. Joined, the deltas are the answer. |
+| `chat/text` | `chatId`, `delta` | The next piece of the final answer, as the model writes it. Joined, the deltas are the answer. When the agent's changes leave problems in Python code, the last delta lists them, after "These problems remain in the changed code:" (ADR-0014). |
 | `chat/event` | `chatId`, `kind`, `step`, `data` | Progress; see below. |
 | `approval/requested` | `chatId`, `approvalId`, `kind` (`command`), `command` (program and arguments), `cwd` | The agent wants to run a command and waits for `approval/respond`. |
 

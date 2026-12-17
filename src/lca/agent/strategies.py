@@ -79,7 +79,8 @@ class ToolCallingStrategy(Protocol):
         """The model, prepared to reply in this strategy's format.
 
         Tools named in ``exclude`` are not offered for this reply: the agent
-        withdraws an action that would only repeat itself.
+        withdraws an action that would only repeat itself. ``final_answer`` in
+        ``exclude`` withdraws the final answer where the format allows it.
         """
         ...
 
@@ -104,10 +105,11 @@ def _argument_schema(spec: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in spec.items() if key not in {"title", "default"}}
 
 
-def action_schema(tools: Sequence[BaseTool]) -> dict[str, Any]:
+def action_schema(tools: Sequence[BaseTool], *, final_answer: bool = True) -> dict[str, Any]:
     """The JSON schema a constrained reply must match.
 
-    One ``anyOf`` branch per tool plus one for the final answer. ``action``
+    One ``anyOf`` branch per tool plus one for the final answer, unless
+    ``final_answer`` is false. ``action``
     comes first and is a constant, so the model commits to an action before
     writing its arguments, and every argument is required, because the model
     otherwise ends the object early (CORE-2).
@@ -125,14 +127,15 @@ def action_schema(tools: Sequence[BaseTool]) -> dict[str, Any]:
                 "additionalProperties": False,
             }
         )
-    branches.append(
-        {
-            "type": "object",
-            "properties": {"action": {"const": FINAL_ANSWER}, "answer": {"type": "string"}},
-            "required": ["action", "answer"],
-            "additionalProperties": False,
-        }
-    )
+    if final_answer or not branches:
+        branches.append(
+            {
+                "type": "object",
+                "properties": {"action": {"const": FINAL_ANSWER}, "answer": {"type": "string"}},
+                "required": ["action", "answer"],
+                "additionalProperties": False,
+            }
+        )
     return {"anyOf": branches}
 
 
@@ -165,11 +168,14 @@ class ConstrainedJson:
     def bind(
         self, model: BaseChatModel, exclude: frozenset[str] = frozenset()
     ) -> Runnable[LanguageModelInput, BaseMessage]:
-        """Constrained decoding: a withdrawn tool is not in the grammar, so it cannot be chosen."""
+        """Constrained decoding: a withdrawn tool is not in the grammar, so it cannot be chosen.
+
+        The final answer is withdrawn only while some tool is still offered.
+        """
         if not exclude:
             return model.bind(format=self.schema)
         offered = [tool for tool in self.tools if tool.name not in exclude]
-        return model.bind(format=action_schema(offered))
+        return model.bind(format=action_schema(offered, final_answer=FINAL_ANSWER not in exclude))
 
     def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
         """Tool calls become the JSON the model wrote; results become user turns.
@@ -238,6 +244,8 @@ class NativeToolCalls:
     def bind(
         self, model: BaseChatModel, exclude: frozenset[str] = frozenset()
     ) -> Runnable[LanguageModelInput, BaseMessage]:
+        """Native tool calls: a withdrawn tool is not offered. The final answer is
+        plain text, so it cannot be withdrawn."""
         return model.bind_tools([tool for tool in self.tools if tool.name not in exclude])
 
     def render(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:

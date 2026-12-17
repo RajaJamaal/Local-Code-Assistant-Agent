@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
+from lca.agent.gate import GATE_INSTRUCTIONS
 from lca.agent.strategies import ToolCallingStrategy
 
 SYSTEM_TEMPLATE = """\
@@ -37,17 +38,22 @@ def _summary(text: str) -> str:
     return " ".join(text.strip().split("\n\n")[0].split())
 
 
-def system_message(tools: Sequence[BaseTool], strategy: ToolCallingStrategy) -> SystemMessage:
-    """The fixed system message, listing every action the model can take."""
+def system_message(
+    tools: Sequence[BaseTool], strategy: ToolCallingStrategy, *, gate: bool = False
+) -> SystemMessage:
+    """The fixed system message, listing every action the model can take.
+
+    With ``gate``, it ends with the request gate's instructions
+    (lca.agent.gate), so that Ollama keeps them cached with the rest.
+    """
     lines = [
         f"- {tool.name}({', '.join(tool.args)}): {_summary(tool.description)}" for tool in tools
     ]
     lines += [f"- {signature}: {description}" for signature, description in strategy.actions()]
-    return SystemMessage(
-        content=SYSTEM_TEMPLATE.format(
-            actions="\n".join(lines), format_rule=strategy.instructions()
-        )
-    )
+    content = SYSTEM_TEMPLATE.format(actions="\n".join(lines), format_rule=strategy.instructions())
+    if gate:
+        content += "\n\n" + GATE_INSTRUCTIONS
+    return SystemMessage(content=content)
 
 
 def task_message(task: str, context: str | None = None) -> HumanMessage:

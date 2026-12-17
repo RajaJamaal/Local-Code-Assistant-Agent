@@ -1,6 +1,6 @@
 # ADR-0013: Guard the agent by what the grammar offers, and check its Python
 
-- Status: Accepted
+- Status: Accepted; the gate's place in the prompt, and its cost, are revised by [ADR-0014](0014-cache-the-gate-and-hold-the-answer.md)
 - Date: 2026-12-16
 - Phase: 7 (`fix/agent-accuracy`)
 - Findings: the failures the Phase 6 evaluation found with `qwen3:4b` (ADR-0012); CORE-2
@@ -52,7 +52,7 @@ The agent's guards work through what the JSON grammar offers the model, and thro
 - **A read-only mode chosen by keywords.** Keyword routing misread requests before (BUG-1, ADR-0003), and the gate's model call costs about 5 s.
 - **A gate with its own short prompt.** Measured as step 4: the same accuracy, but every task about 25 s slower.
 - **A shorter gate question**, about half the length. It took 9 s instead of 13 s, but called all 13 change requests false.
-- **The decision as a field of the agent's first reply.** It would cost almost nothing, because the first step's prompt is cached anyway. But the decision would then see the editor's context, where an attached file could carry instructions. It is left as a follow-up for the maintainer to decide.
+- **The decision as a field of the agent's first reply.** It would cost almost nothing, because the first step's prompt is cached anyway. But the decision would then see the editor's context, where an attached file could carry instructions. Rejected: the gate's protection against planted instructions is worth more than about 13 s.
 - **Running the tests the model writes.** Commands need the user's approval and are off by default (ADR-0008), so most tasks could not use it. The static checks cover the failures seen without running code.
 - **Raising the step limit further.** Each step costs about 15 s on the laptop. 10 covers the measured tasks, and loops are now cut short.
 
@@ -67,7 +67,7 @@ The agent's guards work through what the JSON grammar offers the model, and thro
 - **A user who wants a change must ask for one.** "The tests fail" is read as a statement; "make the tests pass" asks for a change. The gate leans towards allowing changes when the request names an action.
 - **Tests.** The fake model and the mock model answer gate calls without using up their scripted replies, so tests that script the agent did not change.
 - **Follow-ups.**
-  - Meeting the 60 s median: the gate as a field of the first reply, or a revised target. This is the maintainer's decision.
+  - Meeting the 60 s median, in the follow-up `perf/agent-latency`. It measures on an idle laptop, keeps the gate's question in Ollama's cache (a second cache slot, measured at 5 s instead of 13 s), and keeps every guard. See the roadmap's Phase 7.
   - The renaming task takes about 160 s, and writing tests about 230 s.
   - The system prompt's example path, `utils/math_ops.py`, is still there, and could still be copied (Phase 6).
   - The evaluation harness could notice when the laptop suspends during a trial.

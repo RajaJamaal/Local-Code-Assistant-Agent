@@ -123,3 +123,68 @@ def test_the_list_of_problems_is_kept_short(tools, workspace: Path):
     body = "\n".join(f"print(name_{i})" for i in range(20))
     reply = write(tools, "many.py", body + "\n")
     assert reply.count("undefined name") == diagnostics.MAX_PROBLEMS
+
+
+# Only the problems a task introduced are reported (ADR-0014).
+
+
+def tools_and_state(workspace: Path, *, review: bool = False):
+    state = FileToolState(review=review)
+    tools = {tool.name: tool for tool in make_file_tools(Workspace(workspace), state)}
+    return tools, state
+
+
+def edit(tools: dict[str, BaseTool], path: str, old: str, new: str) -> str:
+    return tools["edit_file"].invoke({"file_path": path, "old_text": old, "new_text": new})
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_a_problem_that_was_there_before_the_task_is_not_reported(workspace: Path, review: bool):
+    (workspace / "a.py").write_text("print(missing)\nx = 1\n")
+    tools, state = tools_and_state(workspace, review=review)
+    tools["read_file"].invoke({"file_path": "a.py"})
+    reply = edit(tools, "a.py", "x = 1", "x = 2")
+    assert "Problems found" not in reply
+    assert state.problems == []
+
+
+def test_a_problem_the_task_introduced_is_reported_even_when_old_ones_move(workspace: Path):
+    (workspace / "a.py").write_text("print(missing)\n")
+    tools, state = tools_and_state(workspace)
+    tools["read_file"].invoke({"file_path": "a.py"})
+    reply = edit(tools, "a.py", "print(missing)", "import os\n\nprint(other)\nprint(missing)")
+    assert state.problems == ["a.py line 3: undefined name 'other'"]
+    assert "missing" not in reply
+
+
+def test_a_half_done_rename_is_reported_until_every_use_is_changed(workspace: Path):
+    # The Phase 7 follow-up's failure: the import was fixed, the call was not.
+    (workspace / "greetings.py").write_text("def greet(name):\n    return name\n")
+    (workspace / "app.py").write_text('from greetings import greet\n\nprint(greet("Ada"))\n')
+    tools, state = tools_and_state(workspace, review=True)
+    for path in ("greetings.py", "app.py"):
+        tools["read_file"].invoke({"file_path": path})
+    assert "app.py line 1: imports greet" in edit(tools, "greetings.py", "def greet", "def welcome")
+    reply = edit(tools, "app.py", "import greet", "import welcome")
+    assert "app.py line 3: undefined name 'greet'" in reply
+    assert edit(tools, "app.py", 'print(greet("Ada"))', 'print(welcome("Ada"))').endswith(
+        "The user reviews it before anything is written."
+    )
+    assert state.problems == []
+
+
+def test_every_problem_in_a_new_file_is_the_tasks(workspace: Path):
+    tools, state = tools_and_state(workspace)
+    write(tools, "new.py", "print(nope)\n")
+    assert state.originals == {(workspace / "new.py").resolve(): None}
+    assert state.problems == ["new.py line 1: undefined name 'nope'"]
+
+
+def test_the_original_is_kept_in_both_modes(workspace: Path):
+    for review in (False, True):
+        (workspace / "a.py").write_text("x = 1\n")
+        tools, state = tools_and_state(workspace, review=review)
+        tools["read_file"].invoke({"file_path": "a.py"})
+        edit(tools, "a.py", "x = 1", "x = 2")
+        edit(tools, "a.py", "x = 2", "x = 3")
+        assert state.originals == {(workspace / "a.py").resolve(): "x = 1\n"}

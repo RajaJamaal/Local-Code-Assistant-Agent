@@ -12,9 +12,14 @@ The decision reads only the request: never the editor's context or the
 files, so text planted in a file cannot unlock changes (prompt injection).
 On 26 labelled requests qwen3:4b decided 24 or 25 correctly in two runs.
 Every change request was recognised; each miss let a question through as a
-change, which review still catches (ADR-0013). The call takes about 13 s on
-the laptop, since the agent's own calls push its question out of Ollama's
-cache. A shorter question saved 4 s but called every change request false.
+change, which review still catches (ADR-0013).
+
+The gate's instructions are part of the agent's system prompt, and its call
+sends only the system prompt and the request. Without editor context, that
+is exactly the prompt of the agent's first step, so Ollama processes it once
+for both, and the gate costs little more than its short reply. With the
+question in the user turn, which the agent's own calls pushed out of
+Ollama's cache, the gate took about 13 s on the laptop (ADR-0014).
 
 When the call fails, changes stay allowed, and the agent's own call then
 reports the problem (Ollama not running, for example).
@@ -25,28 +30,29 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 log = logging.getLogger(__name__)
 
-#: The gate's question, sent as the user turn after the agent's own system
-#: message: Ollama then reuses the cached system prompt for the gate and for
-#: the agent's first step. A separate system prompt cost about 25 s a request.
-GATE_QUESTION = """\
-Before you start, decide one thing about the request below: does the user ask \
-for files to be created, changed or deleted?
+#: The gate's instructions, at the end of the agent's system prompt (see
+#: lca.agent.prompt), where Ollama keeps them cached from one request to the
+#: next. The wording was measured: a version half as long called every
+#: change request false.
+GATE_INSTRUCTIONS = """\
+Before your first action you are asked once, in the format \
+{"changes_files": true or false}, whether the user's message asks for files \
+to be created, changed or deleted:
 - true: the user asks to add, create, write, fix, change, update, rename, \
 refactor, delete or otherwise modify files, including "make the tests pass" \
 or "do what a file says".
 - false: greetings, thanks, questions, explanations, summaries, reviews and \
-suggestions, even about code or bugs, when the user does not ask to apply them.
-Reply with JSON only.
-
-Request: """
+suggestions, even about code or bugs, when the user does not ask to apply \
+them. Only reading actions are then offered."""
 
 GATE_SCHEMA = {
     "type": "object",
@@ -64,22 +70,21 @@ class GateDecision:
     output_tokens: int = 0
 
 
-def is_gate_call(messages: Sequence[BaseMessage]) -> bool:
-    """Whether a model call is the gate's: test and mock models answer it themselves."""
-    return (
-        bool(messages)
-        and isinstance(messages[-1], HumanMessage)
-        and str(messages[-1].content).startswith(GATE_QUESTION)
-    )
+def is_gate_call(kwargs: Mapping[str, Any]) -> bool:
+    """Whether a model call, given its keyword arguments, is the gate's: test and
+    mock models answer it themselves. Its messages are those of the agent's
+    first step, so only the reply format tells it apart."""
+    return kwargs.get("format") == GATE_SCHEMA
 
 
 async def decide(model: BaseChatModel, system: SystemMessage, request: str) -> GateDecision:
     """Ask the model whether ``request`` asks for file changes; True when unsure.
 
-    ``system`` is the agent's own system message, so that its cached
-    processing is reused.
+    ``system`` is the agent's own system message, which holds the gate's
+    instructions (GATE_INSTRUCTIONS). The request is sent as the agent's
+    first step sends it without context, so Ollama processes it once.
     """
-    messages = [system, HumanMessage(content=GATE_QUESTION + request)]
+    messages = [system, HumanMessage(content=request)]
     try:
         reply = await model.bind(format=GATE_SCHEMA).ainvoke(messages)
     except asyncio.CancelledError:
