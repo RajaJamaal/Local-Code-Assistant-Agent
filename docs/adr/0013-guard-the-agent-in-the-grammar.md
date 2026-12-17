@@ -1,6 +1,6 @@
 # ADR-0013: Guard the agent by what the grammar offers, and check its Python
 
-- Status: Accepted
+- Status: Accepted; the gate's place in the prompt, and its cost, are revised by [ADR-0014](0014-cache-the-gate-and-hold-the-answer.md)
 - Date: 2026-12-16
 - Phase: 7 (`fix/agent-accuracy`)
 - Findings: the failures the Phase 6 evaluation found with `qwen3:4b` (ADR-0012); CORE-2

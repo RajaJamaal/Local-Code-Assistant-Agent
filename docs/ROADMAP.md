@@ -99,6 +99,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0011 | Measure the agent with checked tasks, fixed seeds and intervals | Claims rested on a few runs by hand; small samples need intervals | 6 |
 | 0012 | Ship one local model, qwen3:4b, with constrained JSON and thinking off | 15 of 30 trials against 8 of 30 for phi4-mini; one model fits the laptop | 6 |
 | 0013 | Guard the agent by what the grammar offers, and check its Python | Prompt rules made the model worse (2 of 10); a request gate and withdrawn tools did not | 7 |
+| 0014 | Keep the request gate in the cached prompt, and hold back the answer while changed Python is broken | The gate's question cost 13 s per task; the model claimed done over a reported error | 7 follow-up |
 
 ## Phases
 
@@ -311,6 +312,11 @@ As delivered ([ADR-0013](adr/0013-guard-the-agent-in-the-grammar.md)):
   - cuts the steps of the slowest tasks, writing tests and renaming;
   - keeps every guard, and is judged against `make evals`: no trial may stop passing.
 
+  As delivered ([ADR-0014](adr/0014-cache-the-gate-and-hold-the-answer.md)): `make evals` passed 30 of 30 trials in a median of 56 s, so all three criteria are met.
+  - The gate's instructions moved into the cached system prompt, and its call sends only the request: about 4 s instead of 13 s. A second cache slot was not needed.
+  - The faster run showed the model claiming a rename was done after being told it was not. While the task's changes leave problems in Python code, the final answer now waits, up to the last step, and an answer given anyway lists them. The checks count only problems the task introduced.
+  - Writing tests now takes about 2 minutes instead of 4, and renaming about 1.5 minutes instead of 3.
+
 ### Phase 8: `docs/ux-audit`
 
 - An audit of the extension's UX and UI against current agentic coding tools in VS Code (Claude Code, Codex), in the format of the 2026-12-10 audit.
@@ -366,6 +372,6 @@ Decided:
 | 4 | `feat/agent-server` | [#15](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/15) | Merged |
 | 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
 | 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | Merged |
-| 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19), follow-up `perf/agent-latency` | #19 merged; follow-up in progress |
+| 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19), follow-up `perf/agent-latency` | #19 merged; follow-up in review |
 | 8 | `docs/ux-audit` | — | Proposed |
 | 9 | `docs/release-v0.2.0` | — | Proposed |

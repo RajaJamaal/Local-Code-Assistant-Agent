@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- The agent no longer says a task is done while its changes leave Python code broken. While the problems its own changes introduced remain, the model cannot give its final answer, up to the last step; an answer given anyway ends with the list of problems ([ADR-0014](docs/adr/0014-cache-the-gate-and-hold-the-answer.md)).
+- The Python checks report only the problems a task introduced, not those the code already had, so the model is not pushed to change code nobody asked about.
 - A greeting or a question no longer gets a file change proposed. Before the agent starts, a short model call reads only the request and decides whether it asks for files to change; if it does not, the tools that change files are left out of what the model may reply for that request. Instructions planted in a file cannot unlock them ([ADR-0013](docs/adr/0013-guard-the-agent-in-the-grammar.md)).
 - The agent no longer loops on the same action: reading the same file again with nothing changed, or proposing the same change twice, is not run, and that tool is withdrawn from the model's next reply.
 - `edit_file` accepts an `old_text` that differs from the file only in spacing, when exactly one place matches, and keeps the file's indentation.
@@ -71,7 +73,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- In the evaluation the agent passes 30 of 30 trials instead of 15 of 30, and the median time per task rises from 58 s to 76 s ([report](docs/evals/README.md)).
+- The request gate takes about 4 s instead of 13 s per task: its instructions are part of the cached system prompt, and its call sends only the request ([ADR-0014](docs/adr/0014-cache-the-gate-and-hold-the-answer.md)).
+- In the evaluation the agent passes 30 of 30 trials instead of 15 of 30, in a median of 56 s per task instead of 58 s ([report](docs/evals/README.md)).
 - The agent takes up to 10 model steps per task instead of 8 (`--max-steps`). The sidebar's first step line, `Read the request in … s`, is the request gate.
 - The sidebar takes its colours from the VS Code theme, so light, dark and high-contrast themes work (HYG-5). Model, strategy and temperature fold into a **Model and settings** section.
 - The sidebar updates one answer at a time instead of re-rendering the page and searching the workspace on every status change. The extension no longer activates when VS Code starts, only when its sidebar or a command is used (PERF-4).
