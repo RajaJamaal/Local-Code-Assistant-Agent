@@ -99,7 +99,7 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 
 ### Key Files
 - `src/extension.ts`
-  - Registers the webview view (`localCodeAssistant.history`), manages form state, persists history to `globalState`, runs requests through the agent client with a cancellable notification, and asks for approval before a command runs.
+  - Registers the webview view (`localCodeAssistant.history`), manages form state, keeps the history per workspace and the settings for every window (`src/lib/state.ts`, ADR-0015), runs requests through the agent client with a cancellable notification, and asks for approval before a command runs.
 - `src/review.ts`: proposed changes in the diff editor, Apply through `WorkspaceEdit`, Reject, conflict checks.
 - `src/workspaceFiles.ts`: the `@` file index, kept current by a file system watcher.
 - `src/ollamaStatus.ts`: the status bar item.

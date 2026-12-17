@@ -12,6 +12,7 @@ import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, Strategy } from './lib/protocol';
 import { formatCommand } from './lib/quote';
+import { loadState as readState, saveState } from './lib/state';
 import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
 import { OllamaStatusBar } from './ollamaStatus';
 import { ChangeReview } from './review';
@@ -22,11 +23,6 @@ interface QueryOverrides {
   model?: string;
   contexts?: string[];
   temperature?: number;
-}
-
-interface PersistedState {
-  form: FormState;
-  history: QueryResult[];
 }
 
 const responseHistory: QueryResult[] = [];
@@ -40,7 +36,6 @@ let formState: FormState = {
   tipsVisible: true
 };
 const MAX_HISTORY = 20;
-const STORAGE_KEY = 'localCodeAssistant.state';
 let extContext: vscode.ExtensionContext;
 const statusMessage = 'Ready';
 
@@ -114,23 +109,14 @@ function setModel(model: string, fromPicker: boolean): void {
 
 function persistState() {
   if (!extContext) return;
-  const payload: PersistedState = { form: formState, history: responseHistory };
-  extContext.globalState.update(STORAGE_KEY, payload);
+  void saveState(extContext.globalState, extContext.workspaceState, formState, responseHistory);
 }
 
 function loadState() {
   if (!extContext) return;
-  const data = extContext.globalState.get<PersistedState>(STORAGE_KEY);
-  if (data) {
-    formState = { ...formState, ...data.form, prompt: '', contexts: [] };
-    responseHistory.splice(0, responseHistory.length, ...data.history.slice(-MAX_HISTORY));
-    // Proposed content lives in memory only: after a reload it is gone.
-    for (const entry of responseHistory) {
-      for (const change of entry.changes ?? []) {
-        if (change.status === 'pending') change.status = 'expired';
-      }
-    }
-  }
+  const saved = readState(extContext.globalState, extContext.workspaceState, MAX_HISTORY);
+  formState = { ...formState, ...saved.form, prompt: '', contexts: [] };
+  responseHistory.splice(0, responseHistory.length, ...saved.history);
 }
 
 function errorMessage(error: unknown): string {
