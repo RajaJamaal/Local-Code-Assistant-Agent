@@ -411,6 +411,6 @@ Decided:
 | 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | Merged |
 | 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19), follow-up [#20](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/20) | Merged |
 | 8 | `docs/ux-audit` | [#21](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/21) | Merged |
-| 8 follow-up | `fix/history-per-workspace` | — | In progress |
+| 8 follow-up | `fix/history-per-workspace` | [#22](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/22) | In review |
 | 10 | `feat/ux-run-timeline` | — | Approved, before Phase 9 |
 | 9 | `docs/release-v0.2.0` | — | Proposed |
