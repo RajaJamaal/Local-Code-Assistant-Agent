@@ -100,6 +100,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0012 | Ship one local model, qwen3:4b, with constrained JSON and thinking off | 15 of 30 trials against 8 of 30 for phi4-mini; one model fits the laptop | 6 |
 | 0013 | Guard the agent by what the grammar offers, and check its Python | Prompt rules made the model worse (2 of 10); a request gate and withdrawn tools did not | 7 |
 | 0014 | Keep the request gate in the cached prompt, and hold back the answer while changed Python is broken | The gate's question cost 13 s per task; the model claimed done over a reported error | 7 follow-up |
+| 0015 | Keep the history per workspace, and the settings for every window | Every window showed one shared history, so one project's prompts showed in another's (UX-3) | 8 follow-up |
 
 ## Phases
 
@@ -331,7 +332,19 @@ As delivered: [docs/audit/2026-12-17-ux-audit.md](audit/2026-12-17-ux-audit.md),
   - a minute-long run has no clock (UX-2)
   - proposals expire on reload, and history is shared across workspaces (UX-3)
   - the live region floods screen readers (UX-4)
-- It proposes four phases, listed under Open decisions.
+- It proposes four phases, 10 to 13. Phase 10 is approved; the others are under Open decisions.
+- Follow-up `fix/history-per-workspace` (part of UX-3): the history is kept per workspace, so one project's prompts and answers never show in another's sidebar. A public release should not ship that leak, and Phase 10 should not grow to carry it ([ADR-0015](adr/0015-history-per-workspace.md)).
+
+### Phase 10: `feat/ux-run-timeline`
+
+Runs before Phase 9, so the release's demo shows it. Fixes UX-1, UX-2, UX-4 and UX-13 from the [UX audit](audit/2026-12-17-ux-audit.md#phase-10-featux-run-timeline-ux-1-ux-2-ux-4-ux-13).
+
+- The run is shown as a timeline: step rows and a clock that ticks each second.
+- Answered, failed and stopped runs all stay in the history, each failure with its next step.
+- Screen readers hear milestones only, and the change rows' buttons name their file.
+- No progress notification while the view is visible.
+
+Acceptance criteria: those in the audit. It changes no prompt or agent behaviour, and `make evals-quick` confirms the median time did not move.
 
 ### Phase 9: `docs/release-v0.2.0`
 
@@ -360,14 +373,8 @@ Acceptance criteria:
 
 ## Open decisions
 
-Proposed by the [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases), for the maintainer to approve, change or drop. Each phase's acceptance criteria are in the audit.
+Proposed by the [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases), for the maintainer to approve, change or drop after the release (Phase 9). Each phase's acceptance criteria are in the audit.
 
-- **Phase 10: `feat/ux-run-timeline`** (UX-1, UX-2, UX-4, UX-13). The run is shown as a timeline:
-  - step rows and a ticking clock
-  - runs kept in history whether they answer, fail or stop
-  - failure cards with a next step
-  - screen-reader announcements for milestones only
-  - no progress notification while the view is visible
 - **Phase 11: `feat/ux-composer`** (UX-6, UX-7, UX-8, UX-9, UX-10). The composer:
   - pinned at the bottom, with chips for files and for an explicitly added selection
   - Enter to send, keybindings and menus
@@ -379,10 +386,11 @@ Proposed by the [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases), for th
   - Ask (read-only) and Edit modes, measured with `make evals`
   - commands kept in the transcript
 - **Phase 13: `feat/ux-onboarding`** (UX-12, UX-14). A setup check, a three-step walkthrough, and a visual pass with icons and one primary button per card.
-- **Order.** Recommended: Phase 10 before the release (Phase 9), so the demo shows the timeline, and Phases 11–13 after it.
+- **Recommended after the release:** Phase 12 before Phase 11, since it holds the last High finding (proposals expire on reload). What is left of Phase 13 folds into them; its setup check moves into Phase 9 if the clean-environment quick start shows a new user a raw error.
 
 Decided:
 
+- 2026-12-17: after the UX audit, the order is `fix/history-per-workspace`, then Phase 10, then the release (Phase 9). The history leak is fixed first in a small pull request of its own, so Phase 10 stays at its scope. The setup check (UX-12) joins Phase 9 only if its clean-environment quick start shows a new user a raw error. Phases 11 to 13 are decided after the release. The history saved before this fix cannot be split by workspace, so it is no longer shown but is not deleted. The maintainer approved the order.
 - 2026-12-16: Phase 7 ships its accuracy (30 of 30 trials, no unasked change) with a median of 76 s per task, and its 60 s target moves to the follow-up `perf/agent-latency` instead of being lowered. The gate's decision is not folded into the agent's first reply: that would save about 13 s, but the decision would then see the editor's context, where an attached file could carry instructions. The maintainer delegated this decision ("proceed as per best practice").
 - 2026-12-11: the committed virtualenv stays in history; Phase 0 only stopped tracking it. Rewriting history would not shrink the repository on GitHub, which keeps `refs/pull/*` pointing at the old commits.
 - 2026-12-14: one local model, `qwen3:4b` (ADR-0012). The maintainer ruled out further model downloads, because the laptop is slow and both long waits and wrong answers are unacceptable. phi4-mini is removed after Phase 6 merges, with the maintainer's approval. Accuracy (Phase 7) and a UX audit (Phase 8) come before the release (Phase 9).
@@ -402,5 +410,7 @@ Decided:
 | 5 | `feat/extension-ux` | [#16](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/16), fix [#17](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/17) | Merged |
 | 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | Merged |
 | 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19), follow-up [#20](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/20) | Merged |
-| 8 | `docs/ux-audit` | [#21](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/21) | In review |
+| 8 | `docs/ux-audit` | [#21](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/21) | Merged |
+| 8 follow-up | `fix/history-per-workspace` | — | In progress |
+| 10 | `feat/ux-run-timeline` | — | Approved, before Phase 9 |
 | 9 | `docs/release-v0.2.0` | — | Proposed |
