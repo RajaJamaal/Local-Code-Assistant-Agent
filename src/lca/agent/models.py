@@ -7,7 +7,7 @@ import json
 import os
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import ollama
@@ -86,6 +86,18 @@ async def warm_up(
         options={"num_ctx": context_window, "num_predict": 1},
         keep_alive=keep_alive,
     )
+
+
+def model_error_code(exc: BaseException) -> Literal["ollama_unreachable", "model_missing"] | None:
+    """What kind of model failure ``exc`` is, for an editor to offer the right next step.
+
+    None when it is neither of the two the user can fix from the editor.
+    """
+    if isinstance(exc, httpx.ConnectError | ConnectionError):
+        return "ollama_unreachable"
+    if isinstance(exc, ollama.ResponseError) and exc.status_code == 404:
+        return "model_missing"
+    return None
 
 
 def describe_model_error(exc: BaseException, model: str, base_url: str | None = None) -> str:

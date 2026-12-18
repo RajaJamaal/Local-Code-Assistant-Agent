@@ -67,10 +67,19 @@ export interface FileChange {
   content: string;
 }
 
+/** Why a chat failed, when the editor can offer a next step for it (docs/protocol.md). */
+export const FAILURE_CODES = ['ollama_unreachable', 'model_missing', 'step_limit', 'tool_errors', 'stopped'] as const;
+export type FailureCode = (typeof FAILURE_CODES)[number];
+
 export interface ChatResult {
   success: boolean;
   response?: string;
   error?: string;
+  /**
+   * One of {@link FAILURE_CODES} from this server version; a newer server may send others,
+   * and older ones send none, so the extension falls back to the `error` text.
+   */
+  errorCode?: string;
   cancelled: boolean;
   steps: number;
   toolErrors: number;
@@ -182,6 +191,7 @@ export const SHAPES = {
     success: required(isBoolean),
     response: optional(isString),
     error: optional(isString),
+    errorCode: optional(isString),
     cancelled: required(isBoolean),
     steps: required(isInteger),
     toolErrors: required(isInteger),

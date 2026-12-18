@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from langchain_core.messages import AIMessage
 
@@ -168,6 +169,23 @@ def test_a_chat_streams_text_and_events_then_returns_its_result(workspace: Path)
     run(scenario)
 
 
+def test_a_failed_chat_says_why_in_its_result_and_its_failure_event(workspace: Path):
+    async def scenario():
+        refused = httpx.ConnectError("[Errno 111] Connection refused")
+        h = Harness(refused, refused)  # the request gate's call, then the agent's
+        await h.initialize(workspace)
+        h.send(1, "chat", {"prompt": "Write a.txt"})
+        result = (await h.reply(1))["result"]
+        ChatResult.model_validate(result)
+        assert result["success"] is False
+        assert result["errorCode"] == "ollama_unreachable"
+        failure = h.notifications("chat/event")[-1]
+        assert failure["kind"] == "failure"
+        assert failure["data"]["code"] == "ollama_unreachable"
+
+    run(scenario)
+
+
 def test_an_editor_can_ask_for_direct_writes(workspace: Path):
     async def scenario():
         h = Harness(action("write_file", file_path="a.txt", content="A"), final("Done."))
@@ -193,6 +211,7 @@ def test_cancel_stops_a_chat_within_a_second(workspace: Path):
         result = (await h.reply(1))["result"]
         assert time.monotonic() - started < 1.0
         assert result["cancelled"] is True and result["success"] is False
+        assert result["errorCode"] == "stopped"
         assert (await h.reply(2))["result"] == {"cancelled": True}
         h.send(3, "cancel", {"id": 1})
         assert (await h.reply(3))["result"] == {"cancelled": False}
