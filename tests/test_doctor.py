@@ -1,6 +1,7 @@
 """lca doctor (lca/doctor.py) against a fake Ollama: no network."""
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -50,9 +51,10 @@ def test_a_ready_setup_passes():
     report = diagnose(MODEL, base_url="http://ollama:1", transport=ollama())
     assert report.ok
     assert statuses(report) == dict.fromkeys(
-        ["Ollama", "Model", "Capabilities", "Context", "Loaded"], "ok"
+        ["Python", "Ollama", "Model", "Capabilities", "Context", "Loaded"], "ok"
     )
     details = {check.name: check.detail for check in report.checks}
+    assert details["Python"] == f"{sys.executable} (localCodeAssistant.pythonPath in VS Code)"
     assert details["Ollama"] == "0.18.0 at http://ollama:1"
     assert details["Model"] == "phi4-mini:3.8b (3.8B parameters, Q4_K_M)"
     assert details["Context"] == "131,072 tokens; lca uses 4,096"
@@ -72,8 +74,8 @@ def test_ollama_down_fails_with_a_hint():
 
     report = diagnose(MODEL, transport=httpx.MockTransport(refuse))
     assert not report.ok
-    assert [c.name for c in report.checks] == ["Ollama"]
-    assert "systemctl start ollama" in (report.checks[0].hint or "")
+    assert [c.name for c in report.checks] == ["Python", "Ollama"], "the Python path shows anyway"
+    assert "systemctl start ollama" in (report.checks[1].hint or "")
 
 
 def test_a_missing_model_is_not_downloaded_but_named():
@@ -108,9 +110,10 @@ def test_a_smaller_budget_accepts_a_smaller_window():
 def test_render_puts_hints_under_problems():
     report = diagnose(MODEL, transport=ollama(installed=False))
     lines = render(report).splitlines()
-    assert lines[0].startswith("ok    Ollama")
-    assert lines[1].startswith("fail  Model")
-    assert lines[2].strip() == f"-> Run `ollama pull {MODEL}`."
+    assert lines[0].startswith("ok    Python")
+    assert lines[1].startswith("ok    Ollama")
+    assert lines[2].startswith("fail  Model")
+    assert lines[3].strip() == f"-> Run `ollama pull {MODEL}`."
 
 
 def test_cli_exit_codes_and_json(monkeypatch, capsys):

@@ -321,7 +321,7 @@ test('a missing interpreter or lca package gets an actionable message', async ()
   await until(() => noLca.received.length > 0, 'initialize');
   noLca.stderr.write("/venv/bin/python: No module named lca\n");
   setImmediate(() => noLca.exit(1));
-  await assert.rejects(second, /lca package is not installed.*uv sync/);
+  await assert.rejects(second, /lca package is not installed.*the Python that `lca doctor` shows/);
 });
 
 test('JSON-RPC errors become AgentErrors with their code', async () => {

@@ -41,6 +41,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `lca doctor` shows the Python that runs it, which is the `localCodeAssistant.pythonPath` VS Code needs. When that setting names a Python without the `lca` package, the sidebar's card now says to set it to that path, instead of describing a repository checkout.
 - The sidebar shows a request as a timeline ([ADR-0016](docs/adr/0016-show-a-run-as-a-timeline.md)): a clock and the current action ("Working · 0:42 · Reading math_ops.py"), a row per action that expands to the tool's output, and failed actions marked (UX-2).
 - Every request stays in the history, not only answered ones. A failed one ends with a card that says what went wrong and offers the next step, such as **Check again** when Ollama does not answer, **Choose a model** when it is missing, or **Open setting** when Python cannot start; a stopped one offers **Run again** and **Edit prompt** (UX-1).
 - The agent's chat result has an optional `errorCode`, and its failure event a `code`: `ollama_unreachable`, `model_missing`, `step_limit`, `tool_errors` or `stopped`. The protocol version stays 1 ([protocol](docs/protocol.md)).

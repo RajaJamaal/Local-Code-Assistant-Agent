@@ -103,7 +103,7 @@
         "localCodeAssistant.pythonPath": {
           "type": "string",
           "default": "${env:LOCAL_CODE_ASSISTANT_PYTHON|python3}",
-          "description": "Python with the lca package installed (the repository's .venv/bin/python after `uv sync`). Machine scope: a workspace cannot set it. Supports ${env:NAME|fallback}.",
+          "description": "Python with the lca package installed: the path `lca doctor` shows, such as the repository's .venv/bin/python after `uv sync`. Machine scope: a workspace cannot set it. Supports ${env:NAME|fallback}.",
           "scope": "machine"
         },
         "localCodeAssistant.toolCalling": {

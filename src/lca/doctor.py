@@ -7,6 +7,7 @@ reported with the ``ollama pull`` command to run.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -66,6 +67,7 @@ def diagnose(
     """
     budget = budget or TokenBudget()
     report = Report(ollama_url=ollama_url(base_url), model=model)
+    report.checks.append(_python())
     with httpx.Client(base_url=report.ollama_url, timeout=TIMEOUT, transport=transport) as http:
         server = _server(http)
         report.checks.append(server)
@@ -84,6 +86,11 @@ def diagnose(
             ]
         )
     return report
+
+
+def _python() -> Check:
+    """The Python running lca: the one VS Code's ``localCodeAssistant.pythonPath`` needs."""
+    return Check("Python", "ok", f"{sys.executable} (localCodeAssistant.pythonPath in VS Code)")
 
 
 def _server(http: httpx.Client) -> Check:
