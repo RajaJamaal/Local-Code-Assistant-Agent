@@ -63,6 +63,9 @@ class EvalConfig(BaseModel):
     seed: int = 1
     max_steps: int = Field(default=8, ge=1, le=50)
     base_url: str | None = None
+    #: Run as the extension does: the agent proposes its changes (ADR-0006), and
+    #: the trial applies all of them before the checks, as Apply all would.
+    review_changes: bool = False
 
     @classmethod
     def load(cls, path: Path) -> EvalConfig:
@@ -110,6 +113,8 @@ class TrialResult:
     checks: list[dict[str, Any]]
     answer: str | None
     think: bool | None = None
+    #: The changes were proposed and then applied, as in the extension.
+    review: bool = False
     lca_version: str = __version__
     finished_at: str = field(default_factory=lambda: _now())
 
@@ -216,6 +221,7 @@ def run_trial(
             base_url=config.base_url,
             seed=trial.seed,
             think=trial.model.think,
+            review_changes=config.review_changes,
         )
         model = model_factory(trial) if model_factory else None
         agent = Agent(Workspace(root), agent_config, model=model)
@@ -224,6 +230,11 @@ def run_trial(
         seconds = time.monotonic() - started
         if result.error and result.error.startswith(FATAL_ERRORS):
             raise EvalAborted(result.error)
+        for change in result.changes:
+            # Review mode: the user applies every proposal, so every one is checked.
+            target = root / change.path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(change.content, encoding="utf-8")
         changed = changed_paths(before, snapshot(root))
         checks: list[CheckResult] = run_checks(trial.task.checks, root, changed, result.answer)
     tools = [str(e.data["name"]) for e in result.events if e.kind == "tool_call"]
@@ -236,6 +247,7 @@ def run_trial(
         repeat=trial.repeat,
         seed=trial.seed,
         think=trial.model.think,
+        review=config.review_changes,
         passed=result.success and all(c.passed for c in checks),
         answered=result.success,
         error=result.error,
