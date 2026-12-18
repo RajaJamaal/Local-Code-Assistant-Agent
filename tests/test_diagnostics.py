@@ -34,8 +34,9 @@ def test_a_name_used_but_not_imported_is_reported(tools, workspace: Path):
     assert reply.startswith("Successfully wrote")
     assert "Problems found" in reply
     assert (
-        "tests/test_text_utils.py line 2: undefined name 'slugify'; text_utils.py defines it: "
-        "add `from text_utils import slugify`"
+        "tests/test_text_utils.py line 2: undefined name 'slugify'; "
+        "the line is `assert slugify('a')`; "
+        "text_utils.py defines it: add `from text_utils import slugify`"
     ) in reply
 
 
@@ -153,7 +154,7 @@ def test_a_problem_the_task_introduced_is_reported_even_when_old_ones_move(works
     tools, state = tools_and_state(workspace)
     tools["read_file"].invoke({"file_path": "a.py"})
     reply = edit(tools, "a.py", "print(missing)", "import os\n\nprint(other)\nprint(missing)")
-    assert state.problems == ["a.py line 3: undefined name 'other'"]
+    assert state.problems == ["a.py line 3: undefined name 'other'; the line is `print(other)`"]
     assert "missing" not in reply
 
 
@@ -166,7 +167,7 @@ def test_a_half_done_rename_is_reported_until_every_use_is_changed(workspace: Pa
         tools["read_file"].invoke({"file_path": path})
     assert "app.py line 1: imports greet" in edit(tools, "greetings.py", "def greet", "def welcome")
     reply = edit(tools, "app.py", "import greet", "import welcome")
-    assert "app.py line 3: undefined name 'greet'" in reply
+    assert "app.py line 3: undefined name 'greet'; the line is `print(greet(\"Ada\"))`" in reply
     assert edit(tools, "app.py", 'print(greet("Ada"))', 'print(welcome("Ada"))').endswith(
         "The user reviews it before anything is written."
     )
@@ -177,7 +178,7 @@ def test_every_problem_in_a_new_file_is_the_tasks(workspace: Path):
     tools, state = tools_and_state(workspace)
     write(tools, "new.py", "print(nope)\n")
     assert state.originals == {(workspace / "new.py").resolve(): None}
-    assert state.problems == ["new.py line 1: undefined name 'nope'"]
+    assert state.problems == ["new.py line 1: undefined name 'nope'; the line is `print(nope)`"]
 
 
 def test_the_original_is_kept_in_both_modes(workspace: Path):
@@ -188,3 +189,44 @@ def test_the_original_is_kept_in_both_modes(workspace: Path):
         edit(tools, "a.py", "x = 1", "x = 2")
         edit(tools, "a.py", "x = 2", "x = 3")
         assert state.originals == {(workspace / "a.py").resolve(): "x = 1\n"}
+
+
+def test_a_problem_quotes_its_line_for_the_model_to_copy(workspace: Path):
+    # Review mode's rename failure (ADR-0017): told only the line number, the
+    # model kept editing the lines it had already changed.
+    (workspace / "greetings.py").write_text("def greet(name):\n    return name\n")
+    (workspace / "app.py").write_text("from greetings import greet\n\nprint(greet('Ada'))\n")
+    tools, _ = tools_and_state(workspace, review=True)
+    for path in ("greetings.py", "app.py"):
+        tools["read_file"].invoke({"file_path": path})
+    reply = edit(tools, "greetings.py", "def greet", "def welcome")
+    assert (
+        "app.py line 1: imports greet from greetings, which does not define greet; "
+        "the line is `from greetings import greet`"
+    ) in reply
+
+
+def test_a_syntax_error_quotes_its_line(tools, workspace: Path):
+    reply = write(tools, "broken.py", "x = (1,\n")
+    assert "broken.py line 1: syntax error" in reply
+    assert "the line is `x = (1,`" in reply
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [("print(nope)  # " + "x" * 120, "too long"), ("print(nope)  # `code`", "a backtick")],
+)
+def test_a_line_that_cannot_be_quoted_whole_is_left_out(workspace: Path, line: str, why: str):
+    tools, state = tools_and_state(workspace)
+    write(tools, "new.py", line + "\n")
+    assert state.problems == ["new.py line 1: undefined name 'nope'"], why
+
+
+def test_a_quoted_line_does_not_make_an_old_problem_new(workspace: Path):
+    # Problems are matched across versions without the quote: an old problem
+    # whose line was reindented is still old.
+    (workspace / "a.py").write_text("print(missing)\n")
+    tools, state = tools_and_state(workspace)
+    tools["read_file"].invoke({"file_path": "a.py"})
+    edit(tools, "a.py", "print(missing)", "if True:\n    print(missing) or 1")
+    assert state.problems == []

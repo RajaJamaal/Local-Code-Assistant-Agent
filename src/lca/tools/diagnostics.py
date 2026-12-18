@@ -17,6 +17,9 @@ reply lists the problems this module finds:
   that does not define ``name``, both in the changed file and in the files
   that import from it.
 
+Each problem quotes the line it is on, so the model can copy it into an edit
+(ADR-0017).
+
 The checks read files through :class:`~lca.tools.files.FileToolState`, so in
 review mode they see the proposed content. They never run the code, and they
 never raise: a check that fails is skipped.
@@ -49,6 +52,8 @@ if TYPE_CHECKING:
 MAX_FILES = 200
 #: Problems reported at most, so that the reply stays short.
 MAX_PROBLEMS = 8
+#: A problem quotes its line only up to this length, so that the reply stays short.
+MAX_QUOTE = 120
 #: The pyflakes messages that mean the code fails when it runs.
 _FATAL = (flakes.UndefinedName, flakes.UndefinedLocal, flakes.UndefinedExport)
 _SKIPPED_DIRS = {*DENIED_PARTS, "__pycache__"}
@@ -114,7 +119,8 @@ def task_problems(workspace: Workspace, state: FileToolState) -> list[str]:
 
 
 def _same(problem: str) -> str:
-    """A problem without its line number and import hint, to match it across versions."""
+    """A problem without its line number, quoted line and import hint, to match it
+    across versions."""
     return re.sub(r" line \d+: ", ": ", problem.split("; ")[0])
 
 
@@ -145,10 +151,10 @@ def _problems(workspace: Workspace, state: _Files, target: Path) -> list[str]:
     try:
         tree = ast.parse(source, filename=shown)
     except SyntaxError as exc:
-        return [f"{shown} line {exc.lineno}: syntax error: {exc.msg}"]
+        return [f"{shown} line {exc.lineno}: syntax error: {exc.msg}{_quote(source, exc.lineno)}"]
     modules = _project_modules(workspace, state)
-    problems = _undefined_names(workspace, state, target, tree, modules)
-    problems += _broken_imports(workspace, state, target, tree, modules)
+    problems = _undefined_names(workspace, state, target, source, tree, modules)
+    problems += _broken_imports(workspace, state, target, source, tree, modules)
     changed = _module_name(workspace, target)
     for path in modules.values():
         if path == target:
@@ -160,14 +166,33 @@ def _problems(workspace: Workspace, state: _Files, target: Path) -> list[str]:
             other = ast.parse(text)
         except SyntaxError:
             continue
-        problems += _broken_imports(workspace, state, path, other, modules, only=changed)
+        problems += _broken_imports(workspace, state, path, text, other, modules, only=changed)
     return problems
+
+
+def _quote(source: str, lineno: int | None) -> str:
+    """``; the line is `...```: the line a problem is on, for the model to copy.
+
+    Told "app.py line 3: undefined name 'greet'" in review mode, qwen3:4b went
+    on editing the lines it had already changed and never the call on line 3
+    (ADR-0017). With the line's text, the edit's ``old_text`` is a copy, as an
+    editor shows the line under the squiggle. A line too long, empty, or with a
+    backtick in it is not quoted.
+    """
+    lines = source.splitlines()
+    if lineno is None or not 1 <= lineno <= len(lines):
+        return ""
+    text = lines[lineno - 1].strip()
+    if not text or len(text) > MAX_QUOTE or "`" in text:
+        return ""
+    return f"; the line is `{text}`"
 
 
 def _undefined_names(
     workspace: Workspace,
     state: _Files,
     target: Path,
+    source: str,
     tree: ast.Module,
     modules: dict[str, Path],
 ) -> list[str]:
@@ -185,6 +210,7 @@ def _undefined_names(
         if not isinstance(message, _FATAL):
             continue
         text = f"{shown} line {message.lineno}: {message.message % message.message_args}"
+        text += _quote(source, message.lineno)
         if isinstance(message, flakes.UndefinedName):
             name = message.message_args[0]
             text += _import_hint(workspace, state, target, name, modules)
@@ -217,6 +243,7 @@ def _broken_imports(
     workspace: Workspace,
     state: _Files,
     path: Path,
+    source: str,
     tree: ast.Module,
     modules: dict[str, Path],
     only: str | None = None,
@@ -238,7 +265,7 @@ def _broken_imports(
             if name != "*" and name not in defined and f"{module}.{name}" not in modules:
                 problems.append(
                     f"{shown} line {node.lineno}: imports {name} from {module}, "
-                    f"which does not define {name}"
+                    f"which does not define {name}{_quote(source, node.lineno)}"
                 )
     return problems
 
