@@ -64,6 +64,7 @@ def chat_result(result: AgentResult) -> ChatResult:
         success=result.success,
         response=result.answer if result.success else None,
         error=result.error,
+        error_code=result.error_code,
         cancelled=result.cancelled,
         steps=result.steps,
         tool_errors=result.tool_errors,
@@ -270,7 +271,7 @@ class Server:
             if not task.cancelled():
                 raise
             # Cancelled before it started: arun never ran to report it.
-            result = AgentResult(success=False, cancelled=True, error=STOPPED)
+            result = AgentResult(success=False, cancelled=True, error=STOPPED, error_code="stopped")
         finally:
             self._chat = None
         return chat_result(result)

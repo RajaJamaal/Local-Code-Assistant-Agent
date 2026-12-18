@@ -101,6 +101,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0013 | Guard the agent by what the grammar offers, and check its Python | Prompt rules made the model worse (2 of 10); a request gate and withdrawn tools did not | 7 |
 | 0014 | Keep the request gate in the cached prompt, and hold back the answer while changed Python is broken | The gate's question cost 13 s per task; the model claimed done over a reported error | 7 follow-up |
 | 0015 | Keep the history per workspace, and the settings for every window | Every window showed one shared history, so one project's prompts showed in another's (UX-3) | 8 follow-up |
+| 0016 | Show a run as a timeline, and keep every run in the history | A minute-long run had no clock; failed runs vanished; screen readers heard every fragment (UX-1, 2, 4, 13) | 10 |
 
 ## Phases
 
@@ -346,6 +347,16 @@ Runs before Phase 9, so the release's demo shows it. Fixes UX-1, UX-2, UX-4 and 
 
 Acceptance criteria: those in the audit. It changes no prompt or agent behaviour, and `make evals-quick` confirms the median time did not move.
 
+As delivered ([ADR-0016](adr/0016-show-a-run-as-a-timeline.md)):
+
+- The header reads "Working · 0:42 · Reading math_ops.py"; rows expand to the tool's output, and failed actions are marked.
+- Every run is a history entry. Failed and stopped runs end with a card whose buttons fit the failure: Check again, Choose a model, Open setting, Run again, Edit prompt, Show output. Each kind has a jsdom test.
+- The agent sends an optional `errorCode` (protocol version still 1); without one, the extension matches the text.
+- One hidden `role="status"` element announces milestones; a test checks that the streamed answer is outside any live region. Change buttons are named "Apply math_ops.py".
+- Progress shows on the view while it is visible; notifications only when it is hidden.
+- `make evals-quick` on 2026-12-18: 10 of 10, median 59 s, against 56 s for the last full run, within run-to-run variation.
+- Left for later: a "Focus Last Answer" command and a view badge while the sidebar is hidden.
+
 ### Phase 9: `docs/release-v0.2.0`
 
 Fixes the rest of DOC-1 and DOC-3, and HYG-6 (metadata).
@@ -411,6 +422,6 @@ Decided:
 | 6 | `feat/evals` | [#18](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/18) | Merged |
 | 7 | `fix/agent-accuracy` | [#19](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/19), follow-up [#20](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/20) | Merged |
 | 8 | `docs/ux-audit` | [#21](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/21) | Merged |
-| 8 follow-up | `fix/history-per-workspace` | [#22](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/22) | In review |
-| 10 | `feat/ux-run-timeline` | — | Approved, before Phase 9 |
+| 8 follow-up | `fix/history-per-workspace` | [#22](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/22) | Merged |
+| 10 | `feat/ux-run-timeline` | [#23](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/23) | In review |
 | 9 | `docs/release-v0.2.0` | — | Proposed |

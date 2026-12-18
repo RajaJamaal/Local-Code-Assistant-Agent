@@ -1,27 +1,7 @@
-/** One line of progress for each `chat/event`, for the sidebar and the progress notification. */
+/** One line for each `chat/event`, for the Local Code Assistant output channel. */
 
 import { ChatEventParams } from './protocol';
-
-const MAX_ARGUMENT_CHARS = 60;
-
-function shorten(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > MAX_ARGUMENT_CHARS ? `${line.slice(0, MAX_ARGUMENT_CHARS - 1)}…` : line;
-}
-
-/** The argument that says most about a tool call: the file, or the program and its arguments. */
-function mainArgument(args: unknown): string {
-  if (typeof args !== 'object' || args === null) return '';
-  const values = args as Record<string, unknown>;
-  if (typeof values.program === 'string') {
-    const rest = Array.isArray(values.arguments) ? values.arguments.filter((a) => typeof a === 'string') : [];
-    return shorten([values.program, ...rest].join(' '));
-  }
-  for (const key of ['file_path', 'directory_path']) {
-    if (typeof values[key] === 'string') return shorten(values[key] as string);
-  }
-  return '';
-}
+import { mainArgument } from './timeline';
 
 /** A short description of the event, or undefined for events not worth a line. */
 export function describeEvent(event: ChatEventParams): string | undefined {

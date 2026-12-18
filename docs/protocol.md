@@ -37,7 +37,7 @@ editor                                   lca serve --stdio
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `initialize` | `workspace` (an existing folder; required), `model` (default `qwen3:4b`), `strategy` (`constrained` or `native`), `temperature` (0 to 2, default 0.1), `allowCommands` (default false), `ollamaUrl`, `warmUp` (default true), `reviewChanges` (default true) | `protocolVersion`, `serverVersion`, `workspace` (resolved), `tools` |
-| `chat` | `prompt` (required, not empty), `context`, and optionally `model`, `strategy` and `temperature` to override the `initialize` values for this chat | `success`, `response`, `error`, `cancelled`, `steps`, `toolErrors`, `filesWritten`, `changes`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`), `elapsedSeconds` |
+| `chat` | `prompt` (required, not empty), `context`, and optionally `model`, `strategy` and `temperature` to override the `initialize` values for this chat | `success`, `response`, `error`, `errorCode`, `cancelled`, `steps`, `toolErrors`, `filesWritten`, `changes`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`), `elapsedSeconds` |
 | `cancel` | `id`: the request id of the chat to stop | `cancelled`: false if no chat with that id is running |
 | `approval/respond` | `approvalId`, `approved` | `{}` |
 | `shutdown` | none | `null` |
@@ -49,6 +49,15 @@ Notes:
 - **`allowCommands`** adds `run_command` to the tools (ADR-0008). Every command still needs the user's approval through `approval/requested`.
 - **A cancelled chat** still answers its `chat` request: `success` false, `cancelled` true and `error` "Stopped by the user.". The model request is aborted, and Ollama stops generating.
 - **A failed chat** (the model is unreachable, or the step limit is reached) is a normal result with `success` false and an `error`, not a JSON-RPC error. JSON-RPC errors are for messages the server cannot act on.
+- **`errorCode`** says why a chat failed, when the editor can offer a next step for it. It is absent for other failures, so an editor shows the `error` text alone. It was added without a version change, because clients ignore fields they do not know.
+
+  | `errorCode` | Meaning |
+  | --- | --- |
+  | `ollama_unreachable` | Ollama does not answer at its URL. |
+  | `model_missing` | Ollama has no model with that name. |
+  | `step_limit` | The step limit was reached without a final answer. |
+  | `tool_errors` | Too many actions failed. |
+  | `stopped` | The user stopped the chat; `cancelled` is true. |
 
 ## Notifications (server to editor)
 
@@ -68,7 +77,7 @@ Kinds of `chat/event`, and their `data`:
 | `tool_result` | `name`, `ok`, `output` (the first 500 characters) |
 | `invalid_reply` | `reason`, `reply`: the model's reply was not a valid action; it is asked again |
 | `answer` | `answer` |
-| `failure` | `error`, and `cancelled` true when the user stopped the chat |
+| `failure` | `error`; `code`, the chat result's `errorCode`, when there is one; and `cancelled` true when the user stopped the chat |
 
 ## Errors
 

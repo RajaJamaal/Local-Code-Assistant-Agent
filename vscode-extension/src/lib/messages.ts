@@ -7,6 +7,7 @@
  */
 
 import { CHANGE_ID, SET_ID } from './changes';
+import { OUTCOME_ACTIONS, OutcomeAction } from './outcome';
 import { FormMessage, STRATEGIES } from './types';
 
 export type WebviewMessage =
@@ -17,6 +18,7 @@ export type WebviewMessage =
   | { command: 'applyAll' | 'rejectAll'; setId: string }
   | { command: 'copy'; index: number }
   | { command: 'openFile'; index: number }
+  | { command: 'outcomeAction'; action: OutcomeAction; index: number }
   | { command: 'searchFiles'; query: string; requestId: number }
   | { command: 'selectModel' }
   | { command: 'setModel'; model: string };
@@ -114,6 +116,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'copy':
     case 'openFile':
       return isIndex(raw.index) ? { command: raw.command, index: raw.index } : undefined;
+    case 'outcomeAction':
+      return isOneOf(OUTCOME_ACTIONS)(raw.action) && isIndex(raw.index)
+        ? { command: 'outcomeAction', action: raw.action, index: raw.index }
+        : undefined;
     case 'searchFiles':
       return typeof raw.query === 'string' && raw.query.length <= LIMITS.searchChars && isIndex(raw.requestId)
         ? { command: 'searchFiles', query: raw.query, requestId: raw.requestId }

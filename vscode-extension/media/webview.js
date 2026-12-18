@@ -25,6 +25,9 @@
   const livePromptEl = byId('live-prompt');
   const liveStepsEl = byId('live-steps');
   const liveTextEl = byId('live-text');
+  const liveClockEl = byId('live-clock');
+  const liveActionEl = byId('live-action');
+  const announcerEl = byId('announcer');
   const stopBtn = byId('stop');
   const runBtn = byId('run');
   const chooseModelBtn = byId('choose-model');
@@ -289,8 +292,81 @@
     });
   }
 
-  // The request in progress: its prompt, a line per step and the answer as
-  // it streams.
+  // The request in progress (ADR-0016): a header with a clock and the current
+  // action, a row per action, and the answer as it streams. Nothing here is a
+  // live region: screen readers hear only the milestones put in #announcer (UX-4).
+
+  const STEP_KINDS = ['list', 'read', 'edit', 'write', 'command', 'tool', 'retry', 'context'];
+  const ACTION_ANNOUNCE_MS = 5000;
+  let clockTimer;
+  let startedAt = 0;
+  let lastAnnounced = 0;
+
+  function announce(text) {
+    if (!announcerEl || typeof text !== 'string' || !text) return;
+    announcerEl.textContent = text;
+    lastAnnounced = Date.now();
+  }
+
+  function formatClock(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  }
+
+  // Updates one text node each second; the transcript is never re-rendered.
+  function tick() {
+    if (liveClockEl) liveClockEl.textContent = formatClock(Date.now() - startedAt);
+  }
+
+  function stopClock() {
+    clearInterval(clockTimer);
+    clockTimer = undefined;
+  }
+
+  // The same row as renderTimeline in src/lib/html.ts, built with textContent.
+  function stepElement(step) {
+    const item = document.createElement('li');
+    const kind = STEP_KINDS.includes(step.kind) ? step.kind : 'tool';
+    item.className = 'step step-' + kind + (step.failed ? ' failed' : '');
+    const label = document.createElement('span');
+    label.className = 'step-label';
+    label.textContent = String(step.label);
+    const parts = [label];
+    if (step.failed) {
+      const mark = document.createElement('span');
+      mark.className = 'step-failed';
+      mark.textContent = 'failed';
+      parts.push(document.createTextNode(' '), mark);
+    }
+    if (typeof step.detail === 'string' && step.detail) {
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      parts.forEach(function (part) { summary.appendChild(part); });
+      const pre = document.createElement('pre');
+      pre.className = 'step-detail';
+      pre.textContent = step.detail;
+      details.append(summary, pre);
+      item.appendChild(details);
+    } else {
+      parts.forEach(function (part) { item.appendChild(part); });
+    }
+    return item;
+  }
+
+  function showStep(index, step) {
+    if (!liveStepsEl || !Number.isInteger(index) || index < 0 || !step || typeof step.label !== 'string') return;
+    const row = stepElement(step);
+    const old = liveStepsEl.children[index];
+    if (old) old.replaceWith(row);
+    else liveStepsEl.appendChild(row);
+  }
+
+  function showAction(text) {
+    if (typeof text !== 'string') return;
+    if (liveActionEl) liveActionEl.textContent = text;
+    // At most one action every few seconds, so a screen reader is not flooded.
+    if (Date.now() - lastAnnounced >= ACTION_ANNOUNCE_MS) announce(text);
+  }
 
   function showLive(message) {
     if (!liveEl) return;
@@ -298,18 +374,26 @@
       if (livePromptEl) livePromptEl.textContent = typeof message.prompt === 'string' ? message.prompt : '';
       if (liveStepsEl) liveStepsEl.replaceChildren();
       if (liveTextEl) liveTextEl.textContent = '';
+      if (liveActionEl && typeof message.action === 'string') liveActionEl.textContent = message.action;
       if (stopBtn) stopBtn.disabled = false;
       if (runBtn) runBtn.disabled = true;
       liveEl.classList.remove('hidden');
+      startedAt = typeof message.startedAt === 'number' ? message.startedAt : Date.now();
+      stopClock();
+      tick();
+      clockTimer = setInterval(tick, 1000);
+      if (!message.replay) announce('Started');
     } else if (message.state === 'text' && typeof message.delta === 'string') {
       if (liveTextEl) liveTextEl.textContent += message.delta;
-    } else if (message.state === 'step' && typeof message.text === 'string') {
-      const item = document.createElement('li');
-      item.textContent = message.text;
-      if (liveStepsEl) liveStepsEl.appendChild(item);
+    } else if (message.state === 'step') {
+      showStep(message.index, message.step);
+    } else if (message.state === 'action') {
+      showAction(message.text);
     } else if (message.state === 'end') {
+      stopClock();
       liveEl.classList.add('hidden');
       if (runBtn) runBtn.disabled = false;
+      announce(message.announce);
     }
   }
 
@@ -327,17 +411,21 @@
     return responsesEl ? responsesEl.querySelector('.entry[data-index="' + Number(index) + '"]') : null;
   }
 
+  function showCopied(button) {
+    button.textContent = 'Copied';
+    button.classList.add('copied');
+    setTimeout(function () {
+      button.textContent = 'Copy';
+      button.classList.remove('copied');
+    }, 1500);
+  }
+
   function copyCode(button) {
     const block = button.closest('.code-block');
     const code = block ? block.querySelector('pre') : null;
     if (!code || !navigator.clipboard) return;
     navigator.clipboard.writeText(code.textContent || '').then(function () {
-      button.textContent = 'Copied';
-      button.classList.add('copied');
-      setTimeout(function () {
-        button.textContent = 'Copy';
-        button.classList.remove('copied');
-      }, 1500);
+      showCopied(button);
     });
   }
 
@@ -351,6 +439,13 @@
       } else if (button.classList.contains('copy') || button.classList.contains('open-file')) {
         const command = button.classList.contains('copy') ? 'copy' : 'openFile';
         vscode.postMessage({ command: command, index: Number(button.getAttribute('data-index')) });
+      } else if (button.classList.contains('outcome-action')) {
+        // The next step on a failed or stopped run's card (UX-1).
+        vscode.postMessage({
+          command: 'outcomeAction',
+          action: button.getAttribute('data-action'),
+          index: Number(button.getAttribute('data-index'))
+        });
       } else if (button.classList.contains('change-action')) {
         // Review actions (ADR-0006): the extension checks each id.
         const action = button.getAttribute('data-action');
@@ -397,6 +492,22 @@
         return;
       case 'setEntries':
         setEntries(message.html);
+        return;
+      case 'copied': {
+        // The answer's own Copy button confirms, instead of a notification (UX-13).
+        const entry = entryElement(message.index);
+        const button = entry ? entry.querySelector('button.copy') : null;
+        if (button) showCopied(button);
+        return;
+      }
+      case 'setPrompt':
+        // Edit prompt: the run's prompt and context back in the form.
+        if (typeof message.prompt === 'string' && promptEl) {
+          promptEl.value = message.prompt;
+          if (contextEl) contextEl.value = Array.isArray(message.contexts) ? message.contexts.filter(function (c) { return typeof c === 'string'; }).join(', ') : '';
+          saveStateFromForm();
+          promptEl.focus();
+        }
         return;
       case 'hydrate':
         if (typeof message.status === 'string' && statusLine) statusLine.textContent = message.status;

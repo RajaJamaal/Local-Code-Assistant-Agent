@@ -16,6 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+from lca.agent.loop import FailureCode
 from lca.agent.models import DEFAULT_MODEL
 from lca.agent.strategies import StrategyName
 
@@ -125,6 +126,9 @@ class ChatResult(Message):
     success: bool
     response: str | None = None
     error: str | None = None
+    #: Why it failed, when the reason is one an editor can act on; absent otherwise.
+    #: Added in protocol version 1 without a version change: clients ignore it if unknown.
+    error_code: FailureCode | None = None
     cancelled: bool = False
     steps: int
     tool_errors: int

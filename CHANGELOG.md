@@ -41,6 +41,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The sidebar shows a request as a timeline ([ADR-0016](docs/adr/0016-show-a-run-as-a-timeline.md)): a clock and the current action ("Working · 0:42 · Reading math_ops.py"), a row per action that expands to the tool's output, and failed actions marked (UX-2).
+- Every request stays in the history, not only answered ones. A failed one ends with a card that says what went wrong and offers the next step, such as **Check again** when Ollama does not answer, **Choose a model** when it is missing, or **Open setting** when Python cannot start; a stopped one offers **Run again** and **Edit prompt** (UX-1).
+- The agent's chat result has an optional `errorCode`, and its failure event a `code`: `ollama_unreachable`, `model_missing`, `step_limit`, `tool_errors` or `stopped`. The protocol version stays 1 ([protocol](docs/protocol.md)).
 - A UX audit of the VS Code extension, compared with the Claude Code and Codex extensions and VS Code's guidelines.
   - 15 ranked findings, with screenshots of every state, and four proposed phases for the maintainer to decide on.
   - See [docs/audit/2026-12-17-ux-audit.md](docs/audit/2026-12-17-ux-audit.md).
@@ -77,6 +80,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Screen readers hear milestones only: "Started", the current action at most every 5 seconds, and how a request ended. The streamed answer is no longer a live region. Each change's buttons name their file, such as "Apply math_ops.py" (UX-4).
+- No notifications while the sidebar is visible: progress shows on the view, and the outcome and change cards replace the review and error notifications. Copy confirms on its own button. When the sidebar is hidden, notifications report progress and the outcome as before (UX-13).
+- Under each request: its time, duration and steps. The model, settings, tokens and model-call timings move to **Details**. Stop is a secondary button.
 - The request gate takes about 4 s instead of 13 s per task: its instructions are part of the cached system prompt, and its call sends only the request ([ADR-0014](docs/adr/0014-cache-the-gate-and-hold-the-answer.md)).
 - In the evaluation the agent passes 30 of 30 trials instead of 15 of 30, in a median of 56 s per task instead of 58 s ([report](docs/evals/README.md)).
 - The agent takes up to 10 model steps per task instead of 8 (`--max-steps`). The sidebar's first step line, `Read the request in … s`, is the request gate.

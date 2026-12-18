@@ -120,6 +120,7 @@ function stoppedResult(): ChatResult {
     success: false,
     cancelled: true,
     error: STOPPED,
+    errorCode: 'stopped',
     steps: 0,
     toolErrors: 0,
     filesWritten: [],

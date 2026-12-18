@@ -96,6 +96,20 @@
       }
     },
     {
+      "name": "chat/event: failure",
+      "from": "server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "chat/event",
+        "params": {
+          "chatId": 6,
+          "kind": "failure",
+          "step": 10,
+          "data": { "error": "Stopped after 10 steps without a final answer.", "code": "step_limit" }
+        }
+      }
+    },
+    {
       "name": "chat/text",
       "from": "server",
       "message": {
@@ -141,6 +155,7 @@
         "result": {
           "success": false,
           "error": "Cannot reach Ollama at http://127.0.0.1:11434. Start Ollama (for example `sudo systemctl start ollama`), then try again.",
+          "errorCode": "ollama_unreachable",
           "cancelled": false,
           "steps": 0,
           "toolErrors": 0,
@@ -172,6 +187,7 @@
         "result": {
           "success": false,
           "error": "Stopped by the user.",
+          "errorCode": "stopped",
           "cancelled": true,
           "steps": 1,
           "toolErrors": 0,

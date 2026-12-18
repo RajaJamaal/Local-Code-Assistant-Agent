@@ -43,7 +43,13 @@ from pydantic import ValidationError
 
 from lca.agent import gate
 from lca.agent.budget import TokenBudget, estimate_tokens
-from lca.agent.models import DEFAULT_MODEL, create_chat_model, describe_model_error, warm_up
+from lca.agent.models import (
+    DEFAULT_MODEL,
+    create_chat_model,
+    describe_model_error,
+    model_error_code,
+    warm_up,
+)
 from lca.agent.prompt import system_message, task_message
 from lca.agent.strategies import (
     FINAL_ANSWER,
@@ -65,6 +71,10 @@ STOPPED = "Stopped by the user."
 EventKind = Literal[
     "context_cut", "model_step", "tool_call", "tool_result", "invalid_reply", "answer", "failure"
 ]
+
+#: Why a run failed, sent with the error so that an editor can offer the right
+#: next step without matching the message's text (docs/protocol.md).
+FailureCode = Literal["ollama_unreachable", "model_missing", "step_limit", "tool_errors", "stopped"]
 
 
 @dataclass(frozen=True)
@@ -115,6 +125,8 @@ class AgentResult:
     success: bool
     answer: str | None = None
     error: str | None = None
+    #: Why it failed, when the reason is one of :data:`FailureCode`.
+    error_code: FailureCode | None = None
     #: True when the run was stopped by the user; ``success`` is then False.
     cancelled: bool = False
     steps: int = 0
@@ -277,32 +289,40 @@ class Agent:
         try:
             locked = await self._gate(task, run)
         except asyncio.CancelledError:
-            run.emit("failure", 0, error=STOPPED, cancelled=True)
-            return self._result(run, started, success=False, cancelled=True, error=STOPPED)
+            run.emit("failure", 0, error=STOPPED, cancelled=True, code="stopped")
+            return self._result(
+                run, started, success=False, cancelled=True, error=STOPPED, error_code="stopped"
+            )
         graph = self._graph(run, locked)
         try:
             final = await graph.ainvoke(initial, {"recursion_limit": 2 * self.config.max_steps + 4})
         except asyncio.CancelledError:
-            run.emit("failure", 0, error=STOPPED, cancelled=True)
-            return self._result(run, started, success=False, cancelled=True, error=STOPPED)
+            run.emit("failure", 0, error=STOPPED, cancelled=True, code="stopped")
+            return self._result(
+                run, started, success=False, cancelled=True, error=STOPPED, error_code="stopped"
+            )
         except Exception as exc:
             log.debug("run failed", exc_info=True)
             error = describe_model_error(exc, self.config.model, self.config.base_url)
-            run.emit("failure", 0, error=error)
-            return self._result(run, started, success=False, error=error)
+            model_code = model_error_code(exc)
+            run.emit("failure", 0, error=error, **({"code": model_code} if model_code else {}))
+            return self._result(run, started, success=False, error=error, error_code=model_code)
 
         outcome = final["outcome"]
         state = {"steps": final["steps"], "tool_errors": final["tool_errors"]}
         if outcome == "answered":
             return self._result(run, started, success=True, answer=final["answer"], **state)
+        code: FailureCode
         if outcome == "step_limit":
+            code = "step_limit"
             error = f"Stopped after {self.config.max_steps} steps without a final answer."
         else:
+            code = "tool_errors"
             error = (
                 f"Stopped after {final['tool_errors']} failed actions. The last: {run.last_error}"
             )
-        run.emit("failure", final["steps"], error=error)
-        return self._result(run, started, success=False, error=error, **state)
+        run.emit("failure", final["steps"], error=error, code=code)
+        return self._result(run, started, success=False, error=error, error_code=code, **state)
 
     def _result(self, run: _Run, started: float, **fields: Any) -> AgentResult:
         return AgentResult(

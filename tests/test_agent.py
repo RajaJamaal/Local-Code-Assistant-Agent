@@ -129,6 +129,8 @@ def test_the_step_limit_ends_the_task_as_a_failure(make_agent):
     result = make_agent(model, max_steps=3).run("Loop forever")
     assert not result.success
     assert result.error == "Stopped after 3 steps without a final answer."
+    assert result.error_code == "step_limit"
+    assert result.events[-1].data["code"] == "step_limit"
     assert len(model.calls) == 3
 
 
@@ -139,6 +141,7 @@ def test_too_many_failed_actions_end_the_task_as_a_failure(make_agent):
     assert result.tool_errors == 3
     assert "Stopped after 3 failed actions" in (result.error or "")
     assert "missing2.txt" in (result.error or "")
+    assert result.error_code == "tool_errors"
     assert len(model.calls) == 3
 
 
@@ -171,22 +174,30 @@ def test_sandbox_refusals_are_failed_actions(make_agent, tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ("error", "message"),
+    ("error", "message", "code"),
     [
-        (httpx.ConnectError("[Errno 111] Connection refused"), "Cannot reach Ollama at"),
+        (
+            httpx.ConnectError("[Errno 111] Connection refused"),
+            "Cannot reach Ollama at",
+            "ollama_unreachable",
+        ),
         (
             ollama.ResponseError("model 'x' not found", status_code=404),
             "Ollama has no model named 'qwen3:4b'. Install it with `ollama pull",
+            "model_missing",
         ),
-        (httpx.ReadTimeout("slow"), "did not answer in time"),
-        (RuntimeError("boom"), "The model call failed: RuntimeError: boom"),
+        (httpx.ReadTimeout("slow"), "did not answer in time", None),
+        (RuntimeError("boom"), "The model call failed: RuntimeError: boom", None),
     ],
 )
-def test_model_errors_are_failures_with_a_clear_message(make_agent, error, message):
+def test_model_errors_are_failures_with_a_clear_message(make_agent, error, message, code):
     result = make_agent(script(error)).run("Hi")
     assert not result.success
     assert message in (result.error or "")
-    assert result.events[-1].kind == "failure"
+    assert result.error_code == code
+    failure = result.events[-1]
+    assert failure.kind == "failure"
+    assert failure.data.get("code") == code, "an unknown failure sends no code"
 
 
 def test_events_report_progress(make_agent):
@@ -286,6 +297,7 @@ def test_cancelling_stops_the_run_within_a_second(make_agent):
     assert seconds < 1.0
     assert result.cancelled and not result.success
     assert result.error == "Stopped by the user."
+    assert result.error_code == "stopped"
     assert result.to_json()["cancelled"] is True
 
 

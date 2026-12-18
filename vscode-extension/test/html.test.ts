@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { contentSecurityPolicy, createNonce, renderChanges, renderHistory, renderWebviewHtml } from '../src/lib/html';
+import { contentSecurityPolicy, createNonce, formatDuration, renderChanges, renderHistory, renderWebviewHtml } from '../src/lib/html';
 import { formState, XSS_NAME } from './helpers';
 
 function render(overrides: Partial<Parameters<typeof renderWebviewHtml>[0]> = {}) {
@@ -71,13 +71,32 @@ test('the form offers the tool-calling strategies and no backend or mode', () =>
   assert.equal(doc.getElementById('mode'), null);
 });
 
-test('history shows steps and time, and tolerates entries saved before 0.2', () => {
-  const entry = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', strategy: 'constrained', steps: 3, elapsedSeconds: 41.5, usage: { promptTokens: 900, completionTokens: 40, totalTokens: 940 } };
+test('history shows time, duration and steps, the rest under Details, and tolerates entries saved before 0.2', () => {
+  const entry = {
+    response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', strategy: 'constrained', steps: 3, elapsedSeconds: 41.5,
+    usage: { promptTokens: 900, completionTokens: 40, totalTokens: 940 },
+    timings: [{ step: 0, seconds: 4.62 }, { step: 1, seconds: 12.3 }],
+  };
   const legacy = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', backend: 'langgraph', mode: 'agent' };
   const doc = new JSDOM(render({ history: [entry, legacy] })).window.document;
   const metas = [...doc.querySelectorAll('.meta')].map((m) => m.textContent ?? '');
-  assert.match(metas[0], /· m$/, 'newest first; an old entry shows what it has');
-  assert.match(metas[1], /· m · constrained · 3 steps · 41.5 s · 900 \+ 40 tokens$/, 'the usage line shows (BUG-5)');
+  assert.doesNotMatch(metas[0], /·/, 'newest first; an old entry shows only its time');
+  assert.match(metas[1], / · 42 s · 3 steps$/);
+  const details = [...doc.querySelectorAll('.run-details')].map((d) =>
+    [...d.querySelectorAll('dt')].map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`)
+  );
+  assert.deepEqual(details[0], ['Model: m']);
+  assert.deepEqual(details[1], [
+    'Model: m',
+    'Tool calling: constrained',
+    'Tokens: 900 read, 40 written',
+    'Model calls: request 4.6 s, 12 s',
+  ], 'the usage shows (BUG-5)');
+  assert.equal((doc.querySelector('.run-details') as HTMLDetailsElement).open, false);
+});
+
+test('durations read as seconds, then minutes', () => {
+  assert.deepEqual([0.14, 4.62, 41.5, 64, 600].map(formatDuration), ['0.1 s', '4.6 s', '42 s', '1:04', '10:00']);
 });
 
 test('answers render as Markdown, prompts as text', () => {
