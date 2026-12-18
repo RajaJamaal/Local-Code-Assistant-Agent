@@ -185,9 +185,61 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-radius: 4px;
 }
 .live.hidden { display: none; }
-.live-header { display: flex; justify-content: space-between; align-items: center; }
-#stop { color: var(--vscode-button-foreground); background: var(--vscode-statusBarItem-errorBackground, var(--vscode-errorForeground)); }
-#live-steps { margin: 0.3rem 0; padding-left: 1.2rem; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+.live-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.live-status { font-variant-numeric: tabular-nums; }
+.pulse {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+/* A run's actions (ADR-0016), live and in history. */
+.timeline { list-style: none; margin: 0.3rem 0; padding: 0; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+.step { padding: 0.1rem 0 0.1rem 0.9rem; border-left: 2px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.step summary { cursor: pointer; }
+.step-retry, .step-context { font-style: italic; }
+.step.failed { border-left-color: var(--vscode-errorForeground); }
+.step-failed { color: var(--vscode-errorForeground); }
+.step-detail {
+  margin: 0.2rem 0;
+  padding: 0.3rem;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.9em;
+  background: var(--vscode-textCodeBlock-background);
+}
+.run-steps > summary, .run-details > summary { cursor: pointer; color: var(--vscode-descriptionForeground); font-size: 0.85em; }
+.run-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.6rem; margin: 0.3rem 0; font-size: 0.85em; }
+.run-details dt { color: var(--vscode-descriptionForeground); }
+.run-details dd { margin: 0; overflow-wrap: anywhere; }
+
+/* The card that ends a failed or stopped run (UX-1). */
+.outcome { margin: 0.4rem 0; padding: 0.5rem; border-left: 3px solid var(--vscode-descriptionForeground); background: var(--vscode-textBlockQuote-background); }
+.outcome-failed { border-left-color: var(--vscode-errorForeground); }
+.outcome-error p { margin: 0.3rem 0; }
+.outcome-hint { margin: 0.3rem 0; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+.outcome-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.4rem; }
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 #live-text { white-space: pre-wrap; }
 #live-text:empty { display: none; }
 

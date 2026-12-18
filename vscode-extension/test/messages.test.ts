@@ -16,6 +16,11 @@ test('well-formed messages pass', () => {
   assert.deepEqual(parseWebviewMessage({ command: 'applyChange', id: 'abcs1-2' }), { command: 'applyChange', id: 'abcs1-2' });
   assert.deepEqual(parseWebviewMessage({ command: 'rejectAll', setId: 'abcs1' }), { command: 'rejectAll', setId: 'abcs1' });
   assert.deepEqual(parseWebviewMessage({ command: 'copy', index: 2 }), { command: 'copy', index: 2 });
+  assert.deepEqual(parseWebviewMessage({ command: 'outcomeAction', action: 'runAgain', index: 0 }), {
+    command: 'outcomeAction',
+    action: 'runAgain',
+    index: 0,
+  });
   assert.deepEqual(parseWebviewMessage({ command: 'runQuery', data: { prompt: 'only a prompt' } })?.command, 'runQuery');
   assert.deepEqual(parseWebviewMessage({ command: 'selectModel' }), { command: 'selectModel' });
   assert.deepEqual(parseWebviewMessage({ command: 'setModel', model: 'qwen2.5-coder:3b' }), {
@@ -51,6 +56,8 @@ const invalid: Array<[string, unknown]> = [
   ['negative index', { command: 'copy', index: -1 }],
   ['fractional index', { command: 'openFile', index: 1.5 }],
   ['string index', { command: 'openFile', index: '0' }],
+  ['unknown card action', { command: 'outcomeAction', action: 'deleteEverything', index: 0 }],
+  ['card action without an index', { command: 'outcomeAction', action: 'runAgain' }],
   ['change id with a path', { command: 'applyChange', id: '../../etc/passwd' }],
   ['change id that is not a string', { command: 'reviewChange', id: 1 }],
   ['set id with spaces', { command: 'applyAll', setId: 'a b' }],

@@ -10,6 +10,8 @@
 import { randomBytes } from 'crypto';
 import { ChangeSummary } from './changes';
 import { renderMarkdown } from './markdown';
+import { classifyFailure, Outcome, outcomeButtons, outcomeHint, outcomeTitle } from './outcome';
+import { FIRST_ACTION, TimelineStep } from './timeline';
 import { FormState, QueryResult, STRATEGIES } from './types';
 
 export interface WebviewHtmlInput {
@@ -60,8 +62,12 @@ const STATUS_LABELS: Record<ChangeSummary['status'], string> = {
   expired: 'expired: the window was reloaded',
 };
 
-function changeButton(action: string, id: string, label: string): string {
-  return `<button type="button" class="change-action" data-action="${action}" data-id="${escapeHtml(id)}">${label}</button>`;
+/** A row action. Its accessible name carries the file, so a list of them is not ten "Apply" buttons (UX-4). */
+function changeButton(action: string, id: string, label: string, path: string): string {
+  return (
+    `<button type="button" class="change-action" data-action="${action}" data-id="${escapeHtml(id)}"` +
+    ` aria-label="${escapeHtml(`${label} ${path}`)}">${label}</button>`
+  );
 }
 
 /** The files an answer proposes to change, each with its status and actions. */
@@ -79,11 +85,11 @@ export function renderChanges(changes: readonly ChangeSummary[], setId: string |
     .map((change) => {
       const actions =
         change.status === 'pending'
-          ? changeButton('reviewChange', change.id, 'Review') +
-            changeButton('applyChange', change.id, 'Apply') +
-            changeButton('rejectChange', change.id, 'Reject')
+          ? changeButton('reviewChange', change.id, 'Review', change.path) +
+            changeButton('applyChange', change.id, 'Apply', change.path) +
+            changeButton('rejectChange', change.id, 'Reject', change.path)
           : change.status === 'applied'
-            ? changeButton('openChange', change.id, 'Open')
+            ? changeButton('openChange', change.id, 'Open', change.path)
             : '';
       const kind = change.isNew ? ' <span class="badge">new</span>' : '';
       return `<li class="change ${escapeHtml(change.status)}" data-id="${escapeHtml(change.id)}">
@@ -96,44 +102,129 @@ export function renderChanges(changes: readonly ChangeSummary[], setId: string |
   return `<div class="changes"><div class="changes-header"><strong>Proposed changes</strong>${all}</div><ul>${rows}</ul></div>`;
 }
 
+/** A duration as the sidebar shows it: "4.2 s", "42 s", "1:04". */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  if (seconds < 10) return `${Math.round(seconds * 10) / 10} s`;
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+const STEP_KINDS = new Set(['list', 'read', 'edit', 'write', 'command', 'tool', 'retry', 'context']);
+
+/** The run's actions, one row each; a row with output expands to show it (UX-2). */
+export function renderTimeline(steps: readonly TimelineStep[]): string {
+  const rows = steps
+    .filter((step) => step && typeof step.label === 'string')
+    .map((step) => {
+      const kind = STEP_KINDS.has(step.kind) ? step.kind : 'tool';
+      const failed = step.failed ? ' failed' : '';
+      const mark = step.failed ? ' <span class="step-failed">failed</span>' : '';
+      const label = `<span class="step-label">${escapeHtml(step.label)}</span>${mark}`;
+      const body =
+        typeof step.detail === 'string' && step.detail
+          ? `<details><summary>${label}</summary><pre class="step-detail">${escapeHtml(step.detail)}</pre></details>`
+          : label;
+      return `<li class="step step-${kind}${failed}">${body}</li>`;
+    })
+    .join('');
+  return `<ul class="timeline" role="list">${rows}</ul>`;
+}
+
+/** The card that ends a failed or stopped run: what happened and the next step (UX-1). */
+function renderOutcome(entry: QueryResult, index: number, outcome: Outcome): string {
+  const error = String(entry.error ?? '');
+  const kind = outcome === 'stopped' ? 'stopped' : entry.failure ?? classifyFailure(error);
+  const title = outcomeTitle(outcome, typeof entry.steps === 'number' ? entry.steps : 0);
+  const hint = outcome === 'failed' ? outcomeHint(kind) : undefined;
+  const buttons = outcomeButtons(kind)
+    .map(
+      (button, i) =>
+        `<button type="button" class="outcome-action${i ? ' secondary' : ''}" data-action="${button.action}"` +
+        ` data-index="${index}">${escapeHtml(button.label)}</button>`
+    )
+    .join('');
+  return `<div class="outcome outcome-${outcome}">
+        <strong class="outcome-title">${escapeHtml(title)}</strong>
+        ${outcome === 'failed' && error ? `<div class="outcome-error markdown">${renderMarkdown(error)}</div>` : ''}
+        ${hint ? `<p class="outcome-hint">${escapeHtml(hint)}</p>` : ''}
+        <div class="outcome-actions">${buttons}</div>
+      </div>`;
+}
+
+/** The facts behind a run, out of the way until asked for: model, settings, tokens, model calls. */
+function renderDetails(entry: QueryResult): string {
+  const facts: [string, string][] = [['Model', String(entry.model)]];
+  if (entry.strategy) facts.push(['Tool calling', String(entry.strategy)]);
+  if (typeof entry.temperature === 'number') facts.push(['Temperature', String(entry.temperature)]);
+  if (entry.usage) {
+    facts.push(['Tokens', `${Number(entry.usage.promptTokens) || 0} read, ${Number(entry.usage.completionTokens) || 0} written`]);
+  }
+  const timings = Array.isArray(entry.timings) ? entry.timings : [];
+  if (timings.length) {
+    const calls = timings.map((t) => (t.step === 0 ? `request ${formatDuration(Number(t.seconds))}` : formatDuration(Number(t.seconds))));
+    facts.push(['Model calls', calls.join(', ')]);
+  }
+  const rows = facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('');
+  return `<details class="run-details"><summary>Details</summary><dl>${rows}</dl></details>`;
+}
+
+function shortened(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
 /**
- * One answer in the history. `index` is its position in the history, which
- * the Copy and Open buttons send back. The prompt is escaped; the answer is
- * Markdown, rendered without raw HTML (lib/markdown.ts).
+ * One run in the history: the prompt, its actions (collapsed), then the answer
+ * or a card that says why it failed or stopped (ADR-0016). `index` is its
+ * position in the history, which its buttons send back. The prompt is escaped;
+ * the answer and the error are Markdown, rendered without raw HTML (lib/markdown.ts).
  */
 export function renderEntry(entry: QueryResult, index: number): string {
+  const outcome: Outcome = entry.outcome === 'failed' || entry.outcome === 'stopped' ? entry.outcome : 'answered';
   const time = escapeHtml(new Date(entry.timestamp).toLocaleTimeString());
+  const prompt = String(entry.prompt);
   const openFileButton = entry.filePath
     ? `<button type="button" data-index="${index}" class="open-file secondary">Open ${escapeHtml(entry.filePath)}</button>`
     : '';
-  const usage = entry.usage
-    ? `${Number(entry.usage.promptTokens) || 0} + ${Number(entry.usage.completionTokens) || 0} tokens`
-    : '';
+  const copyButton =
+    outcome === 'answered'
+      ? `<button type="button" data-index="${index}" class="copy secondary" aria-label="Copy the answer">Copy</button>`
+      : '';
   // History saved by older versions has a single `context` string.
   const legacyContext = (entry as QueryResult & { context?: string }).context;
   const contexts = entry.contexts ? entry.contexts : legacyContext ? [legacyContext] : [];
   const contextBlock = contexts.length
     ? `<div class="contexts">With: ${escapeHtml(contexts.join(', '))}</div>`
     : '';
+  const duration = typeof entry.elapsedSeconds === 'number' ? formatDuration(entry.elapsedSeconds) : '';
+  const steps = Array.isArray(entry.timeline) ? entry.timeline : [];
+  const timeline = steps.length
+    ? `<details class="run-steps"><summary>${steps.length} ${steps.length === 1 ? 'action' : 'actions'}</summary>${renderTimeline(steps)}</details>`
+    : '';
+  const body =
+    outcome === 'answered'
+      ? `<div class="bubble assistant markdown">${renderMarkdown(String(entry.response ?? ''))}</div>`
+      : renderOutcome(entry, index, outcome);
   const facts = [
-    escapeHtml(String(entry.model)),
-    entry.strategy ? escapeHtml(String(entry.strategy)) : '',
-    typeof entry.temperature === 'number' ? `temperature ${entry.temperature}` : '',
-    typeof entry.steps === 'number' ? `${entry.steps} ${entry.steps === 1 ? 'step' : 'steps'}` : '',
-    typeof entry.elapsedSeconds === 'number' ? `${entry.elapsedSeconds} s` : '',
-    usage,
+    time,
+    duration,
+    typeof entry.steps === 'number' && entry.steps > 0 ? `${entry.steps} ${entry.steps === 1 ? 'step' : 'steps'}` : '',
   ].filter(Boolean);
-  return `<section class="entry" data-index="${index}">
-      <div class="bubble user">${escapeHtml(String(entry.prompt))}${contextBlock}</div>
-      <div class="bubble assistant markdown">${renderMarkdown(String(entry.response ?? ''))}</div>
+  return `<section class="entry ${outcome}" data-index="${index}" role="article" aria-label="${escapeHtml(`Request: ${shortened(prompt, 80)}`)}">
+      <div class="bubble user">${escapeHtml(prompt)}${contextBlock}</div>
+      ${timeline}
+      ${body}
       ${renderChanges(Array.isArray(entry.changes) ? entry.changes : [], entry.changeSetId)}
       <div class="entry-footer">
-        <span class="meta">${time} · ${facts.join(' · ')}</span>
+        <span class="meta">${facts.join(' · ')}</span>
         <span class="actions">
-          <button type="button" data-index="${index}" class="copy secondary">Copy</button>
+          ${copyButton}
           ${openFileButton}
         </span>
       </div>
+      ${renderDetails(entry)}
     </section>`;
 }
 
@@ -175,7 +266,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
 </head>
 <body data-tips-visible="${tipsVisible ? 'true' : 'false'}">
   <div class="toolbar">
-    <span class="status" id="status-line" role="status"></span>
+    <span class="status" id="status-line"></span>
     <button type="button" id="clear-history" class="secondary">Clear history</button>
   </div>
   ${tips}
@@ -209,15 +300,17 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
     </details>
     <button type="submit" id="run">Run</button>
   </form>
-  <section id="live" class="live hidden" aria-live="polite">
+  <section id="live" class="live hidden" aria-label="Request in progress">
     <div class="live-header">
-      <strong>Working...</strong>
-      <button type="button" id="stop">Stop</button>
+      <span class="live-status"><span class="pulse" aria-hidden="true"></span><strong>Working</strong>
+        · <span id="live-clock">0:00</span> · <span id="live-action">${FIRST_ACTION}</span></span>
+      <button type="button" id="stop" class="secondary" aria-label="Stop the request">Stop</button>
     </div>
     <div class="bubble user" id="live-prompt"></div>
-    <ul id="live-steps"></ul>
+    <ul id="live-steps" class="timeline" role="list"></ul>
     <div class="bubble assistant" id="live-text"></div>
   </section>
+  <div id="announcer" class="visually-hidden" role="status"></div>
   <section id="responses">
     ${renderHistory(input.history)}
   </section>

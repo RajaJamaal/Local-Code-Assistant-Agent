@@ -1,9 +1,21 @@
 /** Shapes shared by the extension and its webview. */
 
 import { ChangeSummary } from './changes';
+import { FailureKind, Outcome } from './outcome';
+import { ModelTiming, TimelineStep } from './timeline';
 
+/** One run in the history: answered, failed or stopped (ADR-0016). */
 export interface QueryResult {
+  /** The answer; empty for a run that failed or was stopped. */
   response: string;
+  /** How the run ended; missing in history saved before 0.2, where every entry was answered. */
+  outcome?: Outcome;
+  /** For a failed run: the error, as Markdown, and its kind. */
+  error?: string;
+  failure?: FailureKind;
+  /** The run's actions, and its model calls with their timings. */
+  timeline?: TimelineStep[];
+  timings?: ModelTiming[];
   cwd: string;
   filePath?: string;
   timestamp: number;

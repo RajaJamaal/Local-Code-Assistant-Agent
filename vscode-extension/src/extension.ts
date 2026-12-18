@@ -1,18 +1,20 @@
 import * as cp from 'child_process';
 import * as vscode from 'vscode';
-import { AgentClient, AgentError } from './lib/agentClient';
+import { AgentClient } from './lib/agentClient';
 import { ChangeStore, ProposedChange, summarize } from './lib/changes';
 import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
 import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
 import { createNonce, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
+import { classifyFailure, Outcome, outcomeAnnouncement, OutcomeAction } from './lib/outcome';
 import { modelPicks, resolveOllamaUrl } from './lib/ollama';
 import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
-import { ApprovalRequestedParams, Strategy } from './lib/protocol';
+import { ApprovalRequestedParams, ChatEventParams, Strategy } from './lib/protocol';
 import { formatCommand } from './lib/quote';
 import { loadState as readState, saveState } from './lib/state';
+import { Timeline, TimelineStep, TimelineUpdate } from './lib/timeline';
 import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
 import { OllamaStatusBar } from './ollamaStatus';
 import { ChangeReview } from './review';
@@ -36,6 +38,7 @@ let formState: FormState = {
   tipsVisible: true
 };
 const MAX_HISTORY = 20;
+const VIEW_ID = 'localCodeAssistant.history';
 let extContext: vscode.ExtensionContext;
 const statusMessage = 'Ready';
 
@@ -224,34 +227,55 @@ async function resetAgent(output: vscode.OutputChannel, reason: string): Promise
 }
 
 interface QueryCallbacks {
-  onStep(text: string): void;
+  onEvent(event: ChatEventParams): void;
   onText(delta: string): void;
 }
 
-/** Runs one request. Resolves to undefined when it was stopped or could not start. */
-async function runQuery(
-  query: string,
-  output: vscode.OutputChannel,
-  signal: AbortSignal,
-  callbacks: QueryCallbacks,
-  overrides?: QueryOverrides,
-  includeSelection = true
-): Promise<QueryResult | undefined> {
+/** What one request runs with: the folder, the model and the context entries. */
+interface RequestSettings {
+  cwd: string;
+  root: string;
+  strategy: string;
+  model: string;
+  temperature?: number;
+  contexts: string[];
+}
+
+/** How a request ended, before it becomes a history entry. */
+type RunResult =
+  | { outcome: 'answered'; result: QueryResult }
+  | { outcome: 'stopped' }
+  | { outcome: 'failed'; error: string; code?: string };
+
+/** The settings for a request, or undefined, after saying why, when no folder is open. */
+function requestSettings(overrides?: QueryOverrides): RequestSettings | undefined {
   const config = getConfig();
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-
   if (!workspaceFolder) {
     vscode.window.showErrorMessage('Open a folder before running the assistant: it works on the files in that folder.');
     return undefined;
   }
+  return {
+    cwd: config.workingDirectory ? config.workingDirectory : workspaceFolder.uri.fsPath,
+    root: workspaceFolder.uri.fsPath,
+    strategy: overrides?.strategy ?? formState.strategy ?? config.strategy,
+    model: overrides?.model ?? formState.model ?? config.model,
+    temperature: overrides?.temperature ?? formState.temperature,
+    contexts: overrides?.contexts ?? formState.contexts ?? []
+  };
+}
 
-  const cwd = config.workingDirectory ? config.workingDirectory : workspaceFolder.uri.fsPath;
-  const strategy = overrides?.strategy ?? formState.strategy ?? config.strategy;
-  const model = overrides?.model ?? formState.model ?? config.model;
-  const temperature = overrides?.temperature ?? formState.temperature;
-  const baseContexts = overrides?.contexts ?? formState.contexts ?? [];
-
-  const context = await buildContext(baseContexts, query, workspaceFolder.uri.fsPath, includeSelection);
+/** Runs one request. An error the agent client raises (it cannot start, or it died) is thrown. */
+async function runQuery(
+  query: string,
+  settings: RequestSettings,
+  output: vscode.OutputChannel,
+  signal: AbortSignal,
+  callbacks: QueryCallbacks,
+  includeSelection = true
+): Promise<RunResult> {
+  const { cwd, strategy, model, temperature, contexts } = settings;
+  const context = await buildContext(contexts, query, settings.root, includeSelection);
   output.appendLine(`Request: ${model}, ${strategy} tool calling, ${Buffer.byteLength(context, 'utf8')} bytes of context.`);
 
   const result = await getAgent(output, cwd).chat(
@@ -260,39 +284,71 @@ async function runQuery(
       onText: callbacks.onText,
       onEvent: (event) => {
         const line = describeEvent(event);
-        if (line) {
-          output.appendLine(line);
-          callbacks.onStep(line);
-        }
+        if (line) output.appendLine(line);
+        callbacks.onEvent(event);
       }
     },
     signal
   );
   output.appendLine(`[done] success=${result.success} steps=${result.steps} in ${result.elapsedSeconds} s`);
-  if (result.cancelled) return undefined;
-  if (!result.success) throw new AgentError(result.error ?? 'The agent failed without saying why.');
+  if (result.cancelled) return { outcome: 'stopped' };
+  if (!result.success) {
+    return { outcome: 'failed', error: result.error ?? 'The agent failed without saying why.', code: result.errorCode };
+  }
   const response = result.response ?? '';
   output.appendLine(response);
   const proposed = changeStore.add(cwd, result.changes);
   return {
-    response,
-    cwd,
-    filePath: result.filesWritten[0],
+    outcome: 'answered',
+    result: {
+      response,
+      outcome: 'answered',
+      cwd,
+      filePath: result.filesWritten[0],
+      timestamp: Date.now(),
+      prompt: query,
+      contexts: contexts.length ? contexts : undefined,
+      strategy,
+      model,
+      temperature,
+      steps: result.steps,
+      elapsedSeconds: result.elapsedSeconds,
+      changes: proposed.length ? proposed.map(summarize) : undefined,
+      changeSetId: proposed[0]?.setId,
+      usage: {
+        promptTokens: result.usage.inputTokens,
+        completionTokens: result.usage.outputTokens,
+        totalTokens: result.usage.totalTokens
+      }
+    }
+  };
+}
+
+/** The history entry for a run, whatever its outcome (UX-1). */
+function historyEntry(
+  run: RunResult,
+  query: string,
+  settings: RequestSettings,
+  timeline: Timeline,
+  startedAt: number
+): QueryResult {
+  const runFacts = { timeline: [...timeline.steps], timings: [...timeline.timings] };
+  if (run.outcome === 'answered') return { ...run.result, ...runFacts };
+  return {
+    response: '',
+    outcome: run.outcome,
+    error: run.outcome === 'failed' ? run.error : undefined,
+    failure: run.outcome === 'failed' ? classifyFailure(run.error, run.code) : undefined,
+    cwd: settings.cwd,
     timestamp: Date.now(),
     prompt: query,
-    contexts: baseContexts.length ? baseContexts : undefined,
-    strategy,
-    model,
-    temperature,
-    steps: result.steps,
-    elapsedSeconds: result.elapsedSeconds,
-    changes: proposed.length ? proposed.map(summarize) : undefined,
-    changeSetId: proposed[0]?.setId,
-    usage: {
-      promptTokens: result.usage.inputTokens,
-      completionTokens: result.usage.outputTokens,
-      totalTokens: result.usage.totalTokens
-    }
+    contexts: settings.contexts.length ? settings.contexts : undefined,
+    strategy: settings.strategy,
+    model: settings.model,
+    temperature: settings.temperature,
+    steps: timeline.modelSteps,
+    elapsedSeconds: Math.round((Date.now() - startedAt) / 100) / 10,
+    ...runFacts
   };
 }
 
@@ -324,8 +380,11 @@ function recordSettled(change: ProposedChange): void {
 }
 
 /**
- * Runs a request with a cancellable notification and the sidebar's live view.
+ * Runs a request as a timeline in the sidebar (ADR-0016), and keeps it in the
+ * history whether it answers, fails or is stopped. Progress shows on the view
+ * while it is visible; a notification appears only when it is not (UX-13).
  * One request at a time: the agent runs one model, and Ollama one generation.
+ * Resolves to the result of an answered request, otherwise undefined.
  */
 async function runWithProgress(
   title: string,
@@ -338,53 +397,80 @@ async function runWithProgress(
     vscode.window.showWarningMessage('The assistant is still working on a request. Stop it first.');
     return undefined;
   }
+  const settings = requestSettings(overrides);
+  if (!settings) return undefined;
   const controller = new AbortController();
   activeRequest = controller;
+  const timeline = new Timeline();
+  const startedAt = Date.now();
+  const show = (update: TimelineUpdate | undefined) => {
+    if (update) chatViewProvider?.liveUpdate(update);
+  };
   ollamaStatus?.setBusy(true);
-  chatViewProvider?.startLive(query);
-  chatViewProvider?.setStatus('Running...');
+  chatViewProvider?.startLive(query, startedAt, timeline.action);
+  chatViewProvider?.setStatus('Working');
+  const inView = chatViewProvider?.visible ?? false;
+  let run: RunResult;
   try {
-    const result = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+    run = await vscode.window.withProgress(
+      inView
+        ? { location: { viewId: VIEW_ID } }
+        : { location: vscode.ProgressLocation.Notification, title, cancellable: true },
       (progress, token) => {
         token.onCancellationRequested(() => controller.abort());
         return runQuery(
           query,
+          settings,
           output,
           controller.signal,
           {
-            onStep: (text) => {
-              progress.report({ message: text });
-              chatViewProvider?.liveStep(text);
+            onEvent: (event) => {
+              const update = timeline.apply(event);
+              if (update?.action && !inView) progress.report({ message: update.action });
+              show(update);
             },
-            onText: (delta) => chatViewProvider?.liveText(delta)
+            onText: (delta) => {
+              show(timeline.writing());
+              chatViewProvider?.liveText(delta);
+            }
           },
-          overrides,
           includeSelection
         );
       }
     );
-    chatViewProvider?.endLive();
-    if (result) {
-      chatViewProvider?.addResponse(result);
-      chatViewProvider?.setStatus('Ready');
-      if (result.changeSetId) {
-        void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', true);
-        void offerReview(changeStore.inSet(result.changeSetId));
-      }
-    } else {
-      chatViewProvider?.setStatus(controller.signal.aborted ? 'Stopped' : 'Ready');
-    }
-    return result;
   } catch (error) {
-    chatViewProvider?.endLive();
-    chatViewProvider?.setStatus(`Error: ${errorMessage(error)}`);
-    vscode.window.showErrorMessage(errorMessage(error));
-    return undefined;
+    run = controller.signal.aborted ? { outcome: 'stopped' } : { outcome: 'failed', error: errorMessage(error) };
   } finally {
     activeRequest = undefined;
     ollamaStatus?.setBusy(false);
   }
+
+  const entry = historyEntry(run, query, settings, timeline, startedAt);
+  const outcome: Outcome = run.outcome;
+  chatViewProvider?.endLive(outcomeAnnouncement(outcome, entry.error, entry.changes?.length ?? 0));
+  chatViewProvider?.addResponse(entry);
+  chatViewProvider?.setStatus(outcome === 'answered' ? 'Ready' : outcome === 'stopped' ? 'Stopped' : 'Failed');
+  if (run.outcome === 'answered' && entry.changeSetId) {
+    void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', true);
+  }
+  if (!chatViewProvider?.visible) void notifyHidden(entry);
+  return run.outcome === 'answered' ? entry : undefined;
+}
+
+/** When the sidebar is hidden, says how a run ended, with a way to it (UX-13). */
+async function notifyHidden(entry: QueryResult): Promise<void> {
+  if (entry.outcome === 'stopped') return;
+  if (entry.outcome === 'failed') {
+    const choice = await vscode.window.showErrorMessage(entry.error ?? 'The request failed.', 'Show');
+    if (choice === 'Show') chatViewProvider?.reveal();
+    return;
+  }
+  if (entry.changeSetId) {
+    await offerReview(changeStore.inSet(entry.changeSetId));
+    return;
+  }
+  const choice = await vscode.window.showInformationMessage('The assistant answered.', 'Show');
+  if (choice === 'Show') chatViewProvider?.reveal();
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -433,8 +519,45 @@ export function activate(context: vscode.ExtensionContext) {
     void getAgent(outputChannel, config.workingDirectory || folder.uri.fsPath).prepare();
   };
 
+  // The buttons on a failed or stopped run's card (UX-1).
+  const handleOutcome = async (action: OutcomeAction, index: number) => {
+    const entry = responseHistory[index];
+    if (!entry) return;
+    switch (action) {
+      case 'runAgain':
+        // The same prompt, context entries and settings; the editor's current selection is not added.
+        await runWithProgress(
+          'Local Code Assistant',
+          entry.prompt,
+          outputChannel,
+          { strategy: entry.strategy, model: entry.model, temperature: entry.temperature, contexts: entry.contexts ?? [] },
+          false
+        );
+        return;
+      case 'editPrompt':
+        chatViewProvider?.setPrompt(entry.prompt, entry.contexts ?? []);
+        return;
+      case 'checkOllama': {
+        const status = await ollamaStatus?.refresh();
+        chatViewProvider?.setStatus(
+          status?.state === 'online' ? 'Ollama is running: Run again' : 'Ollama is still not reachable'
+        );
+        return;
+      }
+      case 'chooseModel':
+        await selectModel();
+        return;
+      case 'openPythonSetting':
+        await vscode.commands.executeCommand('workbench.action.openSettings', 'localCodeAssistant.pythonPath');
+        return;
+      case 'showOutput':
+        outputChannel.show(true);
+        return;
+    }
+  };
+
   const workspaceFiles = new WorkspaceFiles();
-  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, prepareAgent, workspaceFiles);
+  chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, handleOutcome, prepareAgent, workspaceFiles);
   ollamaStatus = new OllamaStatusBar(currentModel, ollamaUrl);
   ollamaStatus.onDidChange((status) => {
     chatViewProvider?.setModels(status.state === 'online' ? status.models.map((m) => m.name) : []);
@@ -443,7 +566,7 @@ export function activate(context: vscode.ExtensionContext) {
     ollamaStatus,
     vscode.commands.registerCommand('localCodeAssistant.selectModel', selectModel),
     workspaceFiles,
-    vscode.window.registerWebviewViewProvider('localCodeAssistant.history', chatViewProvider)
+    vscode.window.registerWebviewViewProvider(VIEW_ID, chatViewProvider)
   );
 
   // A prompt passed as the argument (from a keybinding or a test) skips the input box.
@@ -526,6 +649,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly submitHandler: (data: FormMessage) => void,
+    private readonly outcomeHandler: (action: OutcomeAction, index: number) => Promise<void>,
     private readonly onOpen: () => void,
     private readonly files: WorkspaceFiles
   ) {}
@@ -553,6 +677,9 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           return;
         case 'stop':
           activeRequest?.abort();
+          return;
+        case 'outcomeAction':
+          await this.outcomeHandler(message.action, message.index);
           return;
         case 'selectModel':
           await selectModel();
@@ -604,7 +731,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           const entry = responseHistory[message.index];
           if (!entry) return;
           await vscode.env.clipboard.writeText(entry.response);
-          vscode.window.showInformationMessage('Response copied to clipboard.');
+          this.post({ command: 'copied', index: message.index });
           return;
         }
         case 'openFile': {
@@ -631,34 +758,53 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** What the live view shows, kept so that a sidebar opened mid-request can catch up. */
-  private live?: { prompt: string; steps: string[]; text: string };
+  private live?: { prompt: string; startedAt: number; action: string; steps: TimelineStep[]; text: string };
 
-  startLive(prompt: string) {
-    this.live = { prompt, steps: [], text: '' };
-    this.view?.webview.postMessage({ command: 'live', state: 'start', prompt });
+  /** Whether the sidebar is on screen; when it is not, runs report through notifications. */
+  get visible(): boolean {
+    return this.view?.visible ?? false;
   }
 
-  liveStep(text: string) {
-    this.live?.steps.push(text);
-    this.view?.webview.postMessage({ command: 'live', state: 'step', text });
+  startLive(prompt: string, startedAt: number, action: string) {
+    this.live = { prompt, startedAt, action, steps: [], text: '' };
+    this.post({ command: 'live', state: 'start', prompt, startedAt, action });
+  }
+
+  /** A timeline row added or updated, or a new current action. */
+  liveUpdate(update: TimelineUpdate) {
+    if (update.step) {
+      if (this.live) this.live.steps[update.step.index] = { ...update.step.step };
+      this.post({ command: 'live', state: 'step', index: update.step.index, step: update.step.step });
+    }
+    if (update.action) {
+      if (this.live) this.live.action = update.action;
+      this.post({ command: 'live', state: 'action', text: update.action });
+    }
   }
 
   liveText(delta: string) {
     if (this.live) this.live.text += delta;
-    this.view?.webview.postMessage({ command: 'live', state: 'text', delta });
+    this.post({ command: 'live', state: 'text', delta });
   }
 
-  endLive() {
+  /** Hides the live view; `announce` is what a screen reader hears (UX-4). */
+  endLive(announce: string) {
     this.live = undefined;
-    this.view?.webview.postMessage({ command: 'live', state: 'end' });
+    this.post({ command: 'live', state: 'end', announce });
+  }
+
+  /** Puts a run's prompt and context entries back in the form, for Edit prompt. */
+  setPrompt(prompt: string, contexts: string[]) {
+    this.reveal();
+    this.post({ command: 'setPrompt', prompt, contexts });
   }
 
   private replayLive() {
     if (!this.live || !this.view) return;
-    const { webview } = this.view;
-    webview.postMessage({ command: 'live', state: 'start', prompt: this.live.prompt });
-    for (const text of this.live.steps) webview.postMessage({ command: 'live', state: 'step', text });
-    if (this.live.text) webview.postMessage({ command: 'live', state: 'text', delta: this.live.text });
+    const { prompt, startedAt, action, steps, text } = this.live;
+    this.post({ command: 'live', state: 'start', prompt, startedAt, action, replay: true });
+    steps.forEach((step, index) => this.post({ command: 'live', state: 'step', index, step }));
+    if (text) this.post({ command: 'live', state: 'text', delta: text });
   }
 
   private postState() {
