@@ -37,16 +37,36 @@ Its colours come from your VS Code theme, so light, dark and high-contrast theme
 
 **`@` references.** Type `@` in the Context field to search every file and folder in the workspace. The search is fuzzy: `@extts` finds `src/extension.ts`, and matches in the file name rank first. The matched characters are highlighted. Use the arrow keys and Enter or Tab to pick, and Escape to close the list. The file list is built on the first search and follows files as they are created and deleted. It skips `.git`, `.vscode`, `.venv` and `node_modules`, and holds at most 50,000 files.
 
-**While a request runs**, the sidebar shows a line for each step, such as `Step 1: read_file README.md`, and the answer as the model writes it. The first line, `Read the request in 5 s`, is a short call that decides whether you asked for files to change. If you did not, for example on a greeting or a question, the agent cannot propose a change during that request (ADR-0013). If its changes leave problems in Python code, such as a name used but no longer defined, it cannot answer until it fixes them; if it runs out of steps first, its answer ends with the list of problems (ADR-0014). **Stop** in the sidebar, or **Cancel** on the progress notification, ends the request within a second. There is no time limit. One request runs at a time.
+**While a request runs**, the sidebar shows it as a timeline ([ADR-0016](adr/0016-show-a-run-as-a-timeline.md)):
 
-**Answers** are rendered as Markdown, and each code block has a **Copy** button. Under each answer is a line with:
+- A header with a clock and what the agent is doing now: `Working · 0:42 · Reading math_ops.py`. It starts with "Reading the request": a short call that decides whether you asked for files to change. If you did not, for example on a greeting or a question, the agent cannot propose a change during that request (ADR-0013).
+- One row per action, such as `Read README.md` or `Run python3 -m pytest -q`. A failed action is marked **failed**; expand a row to see the tool's output.
+- The answer as the model writes it. If its changes leave problems in Python code, such as a name used but no longer defined, it cannot answer until it fixes them; if it runs out of steps first, its answer ends with the list of problems (ADR-0014).
 
-- the time
-- the model and the strategy
-- the temperature
-- the number of steps
-- the seconds taken
-- the tokens read and written
+<img src="images/timeline/01-running.png" alt="The sidebar during a request: Working, 0:06, Running python3 -m pytest -q, with rows for List, Read math_ops.py, Read missing.py marked failed, and Run python3 -m pytest -q" width="300"> <img src="images/timeline/03-failed-card.png" alt="Two failed requests in the history: one says Ollama cannot be reached, with Check again and Run again; the other stopped after 10 steps, with Run again and Edit prompt" width="300">
+
+**Stop** ends the request within a second. There is no time limit, and one request runs at a time. While the sidebar is visible, VS Code's progress bar runs on the view; when it is hidden, a notification shows the progress, with **Cancel**, and says how the request ended.
+
+**Every request stays in the history**, whether it answered, failed or was stopped. Its actions are kept under **N actions**, collapsed.
+
+- **An answer** is rendered as Markdown, and each code block has a **Copy** button. **Copy** under the answer copies all of it.
+- **A failed request** ends with a card that says what went wrong and offers the next step:
+
+  | Failure | Buttons |
+  | --- | --- |
+  | Ollama does not answer | **Check again** (checks Ollama now), **Run again** |
+  | The model is not installed | **Choose a model**, **Run again** |
+  | Python cannot start the agent | **Open setting** (`localCodeAssistant.pythonPath`) |
+  | The step limit, or too many failed actions | **Run again**, **Edit prompt**, and a hint to narrow the request or add an `@` file |
+  | Anything else | **Show output**, **Run again** |
+
+- **A stopped request** says after how many steps, with **Run again** and **Edit prompt**.
+
+**Run again** sends the same prompt, context entries and settings. It does not add the editor's current selection. **Edit prompt** puts the prompt and its context entries back in the form.
+
+Under each request is its time, how long it took and its number of steps. **Details** shows the model, the tool-calling strategy, the temperature, the tokens read and written, and how long each model call took.
+
+**Screen readers** hear the milestones only: "Started", the current action at most every 5 seconds, and how the request ended, such as "Answer ready: 2 changes proposed". The streamed answer is not announced word by word. Each request is an article named after its prompt, and each change's buttons name the file, such as "Apply math_ops.py".
 
 Each workspace keeps its own history, so one project's prompts and answers never show in another's sidebar. The model and the other settings are shared by every window ([ADR-0015](adr/0015-history-per-workspace.md)).
 
@@ -54,7 +74,7 @@ Each workspace keeps its own history, so one project's prompts and answers never
 
 ## Reviewing changes
 
-The agent never writes files itself ([ADR-0006](adr/0006-review-changes-before-applying.md)). The changes it wants to make are listed under its answer, and a notification offers **Review**, **Apply** and **Reject**.
+The agent never writes files itself ([ADR-0006](adr/0006-review-changes-before-applying.md)). The changes it wants to make are listed under its answer, each with **Review**, **Apply** and **Reject**. When the sidebar is hidden, a notification offers the same.
 
 - **Review**, or a file name in the list, opens VS Code's diff editor: the file as it is now on the left, the agent's proposal on the right.
 - **Apply** writes the change through the editor, so **Ctrl+Z** undoes it, then saves the file. The diff editor's title bar has Apply and Reject buttons too.

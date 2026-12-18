@@ -69,7 +69,8 @@ npm run package:vsix   # optional: build a .vsix for a local install
 
 Open the repository root in VS Code and press `F5`. That compiles the extension and opens `examples/sample-workspace` in an Extension Development Host, using this repository's `.venv` Python (see [its README](examples/sample-workspace/README.md)). Run `make setup` first. Then run **Local Code Assistant: Run Query** from the command palette, or use the sidebar. The extension sends your prompt with any `@` files and the current selection, not your open editors. The sidebar shows:
 
-- each step, and the answer as it is written, with a Stop button
+- a timeline of each request: a clock, what the agent is doing, a row per action, and the answer as it is written, with a Stop button
+- every request kept in the history, a failed one with the next step to take (start Ollama, choose a model, run again)
 - answers rendered as Markdown, with Copy buttons on code
 - fuzzy `@` search across the workspace
 
@@ -99,7 +100,7 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 
 ### Key Files
 - `src/extension.ts`
-  - Registers the webview view (`localCodeAssistant.history`), manages form state, keeps the history per workspace and the settings for every window (`src/lib/state.ts`, ADR-0015), runs requests through the agent client with a cancellable notification, and asks for approval before a command runs.
+  - Registers the webview view (`localCodeAssistant.history`), manages form state, keeps the history per workspace and the settings for every window (`src/lib/state.ts`, ADR-0015), runs requests through the agent client as a timeline (`src/lib/timeline.ts`, ADR-0016), keeps every outcome in the history (`src/lib/outcome.ts`), and asks for approval before a command runs.
 - `src/review.ts`: proposed changes in the diff editor, Apply through `WorkspaceEdit`, Reject, conflict checks.
 - `src/workspaceFiles.ts`: the `@` file index, kept current by a file system watcher.
 - `src/ollamaStatus.ts`: the status bar item.
@@ -118,8 +119,9 @@ If you’re joining to improve the extension UI/UX, here’s the quickest path t
 - Form state is kept by `vscode.setState` while the sidebar is hidden, and hydrated from the extension when it opens.
 - The extension sends rendered entries (`addEntry`, `replaceEntry`, `setEntries`) and status lines; the webview never re-renders the whole page.
 - Typing `@` in the Context field posts `searchFiles`; the extension answers with `fileMatches`, and only the latest answer is shown.
-- While a request runs, a live section shows the prompt, a line per step and the streamed answer, with a Stop button; Run is disabled until it ends.
-- Failures (Ollama not running, a missing model, the agent exiting) appear as an error with what to do about it, not as a response.
+- While a request runs, a live section shows the prompt, a clock and the current action, a row per action and the streamed answer, with a Stop button; Run is disabled until it ends. The extension posts each row and action (`live` messages), and the webview builds them with `textContent`.
+- Every request becomes a history entry. A failed or stopped one ends with a card whose buttons post `outcomeAction`.
+- Screen readers hear milestones from one hidden `role="status"` element; nothing else is a live region.
 
 ### Common Debug Tips
 - Output channel: “Local Code Assistant” shows the agent's log (stderr), each step, approvals, applied changes, and when the agent process exits or restarts.
