@@ -199,7 +199,14 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         try:
             target = workspace.resolve(file_path)
             if not old_text:
-                existing = state.read(workspace, target) if state.exists(target) else ""
+                if not state.exists(target):
+                    # A mistyped path would otherwise become a new file; in the
+                    # extension, a stray proposal such as 'math' beside 'math_ops.py'.
+                    return (
+                        f"Error: File '{file_path}' not found. edit_file changes an existing "
+                        "file; to create a file, use write_file."
+                    )
+                existing = state.read(workspace, target)
                 state.write(workspace, target, _append(existing, new_text, target.suffix))
                 return done(
                     f"Successfully added to the end of '{file_path}'",

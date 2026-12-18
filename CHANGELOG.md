@@ -16,6 +16,8 @@ The first release: a rework of the project after the [2026-12-10 audit](docs/aud
 
 ### Fixed
 
+- Each problem the Python checks report quotes the line it is on, such as ``app.py line 3: undefined name 'greet'; the line is `print(greet("Ada"))` ``. Told only the line number, `qwen3:4b` in review mode kept editing the lines it had already changed, and a rename failed 3 times in 30. A name that an import fixes still gets only the import to add: with its line quoted too, the model edited that line instead ([ADR-0017](docs/adr/0017-measure-review-mode.md)).
+- `edit_file` no longer creates a file when the path it is given does not exist. In review mode, `qwen3:4b` added a function to `math_ops.py`, then to `math`, and the stray file became a proposed change. The model is now told the file was not found and that `write_file` creates files.
 - Each workspace keeps its own history. Before, every window showed the same prompts and answers, so one project's showed in another's sidebar (UX-3, in part). The model and other settings are still shared, without the last prompt. The history saved before this fix is no longer shown, since nothing records its workspace, but it is not deleted ([ADR-0015](docs/adr/0015-history-per-workspace.md)).
 - The agent no longer says a task is done while its changes leave Python code broken. While the problems its own changes introduced remain, the model cannot give its final answer, up to the last step; an answer given anyway ends with the list of problems ([ADR-0014](docs/adr/0014-cache-the-gate-and-hold-the-answer.md)).
 - The Python checks report only the problems a task introduced, not those the code already had, so the model is not pushed to change code nobody asked about.
@@ -85,6 +87,7 @@ The first release: a rework of the project after the [2026-12-10 audit](docs/aud
 
 ### Changed
 
+- The evaluation runs the agent as the extension does: it proposes its changes, and each trial applies them all before the checks (`review_changes` in `evals/config.yaml`, [ADR-0017](docs/adr/0017-measure-review-mode.md)). Until now every trial wrote directly, so the extension's mode was never measured. Measured this way, the agent passes 30 of 30 trials in a median of 59 s per task, against 56 s with direct writes.
 - Screen readers hear milestones only: "Started", the current action at most every 5 seconds, and how a request ended. The streamed answer is no longer a live region. Each change's buttons name their file, such as "Apply math_ops.py" (UX-4).
 - No notifications while the sidebar is visible: progress shows on the view, and the outcome and change cards replace the review and error notifications. Copy confirms on its own button. When the sidebar is hidden, notifications report progress and the outcome as before (UX-13).
 - Under each request: its time, duration and steps. The model, settings, tokens and model-call timings move to **Details**. Stop is a secondary button.

@@ -97,7 +97,10 @@ def test_the_shipped_config_measures_the_default_setup():
 def test_the_recorded_comparison_matches_its_config():
     config = EvalConfig.load(REPO / "evals" / "comparisons" / "2026-12-model-choice.yaml")
     recorded = json.loads((REPO / "docs/evals/2026-12-model-choice/run.json").read_text())
-    assert json.loads(json.dumps(config.model_dump())) == recorded["config"]
+    dump = config.model_dump()
+    # review_changes came after that run, which wrote its changes directly.
+    assert dump.pop("review_changes") is False
+    assert json.loads(json.dumps(dump)) == recorded["config"]
 
 
 # Task files are validated.
@@ -263,6 +266,34 @@ def test_a_trial_runs_in_a_copy_and_is_checked():
     assert result.tools_used == ["read_file", "edit_file"]
     assert result.steps == 3
     assert [c["type"] for c in result.checks] == ["only_changed", "pytest_passes"]
+
+
+def test_review_mode_checks_the_proposals_as_applied():
+    review = CONFIG.model_copy(update={"review_changes": True})
+    result = run_trial(plan(review, [ADD])[0], review, solving_model)
+    assert result.passed and result.review
+    assert result.changed == ["m.py"], "Apply all wrote the proposal before the checks"
+
+
+def test_review_mode_catches_a_stray_proposal():
+    def stray(trial: Trial) -> FakeChatModel:
+        return FakeChatModel(
+            responses=[
+                action("read_file", file_path="m.py"),
+                action(
+                    "write_file", file_path="m.py", content="def add(a, b):\n    return a + b\n"
+                ),
+                action(
+                    "write_file", file_path="math", content="def add(a, b):\n    return a + b\n"
+                ),
+                final("Added add to m.py."),
+            ]
+        )
+
+    review = CONFIG.model_copy(update={"review_changes": True})
+    result = run_trial(plan(review, [ADD])[0], review, stray)
+    assert not result.passed
+    assert result.changed == ["m.py", "math"]
 
 
 def test_a_wrong_path_fails_the_trial():

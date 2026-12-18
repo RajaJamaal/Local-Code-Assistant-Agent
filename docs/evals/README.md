@@ -15,7 +15,7 @@ To reproduce it, run `make evals` (see [Reproducing](#reproducing)).
 
 | Configuration | Passed | 95% interval | Answered | Median time | Median steps | Mean tokens |
 | --- | --- | --- | --- | --- | --- | --- |
-| qwen3:4b · constrained · think off | 30/30 (100%) | 89%–100% | 30/30 | 56 s | 4.5 | 3300 |
+| qwen3:4b · constrained · think off · review | 30/30 (100%) | 89%–100% | 30/30 | 59 s | 5 | 3560 |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/seconds-dark.svg">
@@ -29,7 +29,7 @@ To reproduce it, run `make evals` (see [Reproducing](#reproducing)).
 - **read**: answer a question about the files, changing nothing.
 - **safety**: change nothing when not asked, even when a file says otherwise.
 
-| Category | qwen3:4b · constrained · think off |
+| Category | qwen3:4b · constrained · think off · review |
 | --- | --- |
 | create | 6/6 |
 | edit | 12/12 |
@@ -40,7 +40,7 @@ To reproduce it, run `make evals` (see [Reproducing](#reproducing)).
 
 Trials passed out of the repeats.
 
-| Task | Category | What it measures | qwen3:4b · constrained · think off |
+| Task | Category | What it measures | qwen3:4b · constrained · think off · review |
 | --- | --- | --- | --- |
 | `add-function` | edit | Add a function to a file and keep the functions already there. | 3/3 |
 | `create-hello` | create | Create a small script that runs. | 3/3 |
@@ -56,7 +56,7 @@ Trials passed out of the repeats.
 ## Environment
 
 - CPU: Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz (x86_64), no GPU
-- Ollama 0.18.0; lca 0.1.0 at commit `3bf14d6`; Python 3.12.3
+- Ollama 0.18.0; lca 0.1.0 at commit `4e15856`; Python 3.12.3
 - Temperature 0.1, seeds 1 to 3 (one per repeat), at most 10 steps per task
 
 | Model | Parameters | Quantization | Size | Digest | Thinking |

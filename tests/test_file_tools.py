@@ -200,8 +200,17 @@ def test_edit_with_empty_old_text_adds_at_the_end(tools, workspace: Path):
     (workspace / "notes.md").write_text("# Notes")
     edit(tools, "notes.md", "", "- one")
     assert (workspace / "notes.md").read_text() == "# Notes\n\n- one\n"
-    edit(tools, "new.txt", "", "first")
-    assert (workspace / "new.txt").read_text() == "first\n"
+
+
+def test_edit_does_not_create_a_file_from_a_mistyped_path(tools, workspace: Path):
+    """qwen3:4b, in review mode, added to 'math' after adding to 'math_ops.py'."""
+    (workspace / "math_ops.py").write_text("def sub(a, b):\n    return a - b\n")
+    result = edit(tools, "math", "", "def add(a, b):\n    return a + b")
+    assert result == (
+        "Error: File 'math' not found. edit_file changes an existing file; "
+        "to create a file, use write_file."
+    )
+    assert sorted(p.name for p in workspace.iterdir()) == ["math_ops.py"]
 
 
 def test_edit_stays_in_the_workspace(tools, tmp_path: Path):
@@ -215,7 +224,7 @@ def test_written_files_are_recorded_once_relative_to_the_workspace(workspace: Pa
     tools = {t.name: t for t in make_file_tools(Workspace(workspace), state)}
     tools["write_file"].invoke({"file_path": str(workspace / "a.py"), "content": "x = 1\n"})
     edit(tools, "a.py", "1", "2")
-    edit(tools, "pkg/b.py", "", "y = 1")
+    tools["write_file"].invoke({"file_path": "pkg/b.py", "content": "y = 1\n"})
     assert state.written == ["a.py", "pkg/b.py"]
 
 
