@@ -217,7 +217,7 @@ def test_at_the_last_step_the_answer_is_offered_and_names_the_problems(make_agen
     assert "final_answer" in offered(model.call_kwargs[1])
     assert result.answer == (
         "Done, a.py works.\n\nThese problems remain in the changed code:\n"
-        "- a.py line 1: undefined name 'nope'"
+        "- a.py line 1: undefined name 'nope'; the line is `print(nope)`"
     )
     assert "".join(streamed) == result.answer
 
