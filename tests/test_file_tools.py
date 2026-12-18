@@ -263,13 +263,16 @@ def test_review_mode_tells_the_model_nothing_is_written_yet(workspace: Path):
         tools["edit_file"].invoke({"file_path": "a.py", "old_text": "", "new_text": "y = 3"}),
         tools["write_file"].invoke({"file_path": "new.py", "content": "z = 4\n"}),
     ]
+    done = " That step is done: the user reviews the change after you answer."
     assert results == [
-        "Proposed an edit to 'a.py'. The user reviews it before anything is written.",
-        "Proposed an addition to the end of 'a.py'. "
-        "The user reviews it before anything is written.",
-        "Proposed new content for 'new.py'. The user reviews it before anything is written.",
+        "Proposed an edit to 'a.py'." + done,
+        "Proposed an addition to the end of 'a.py'." + done,
+        "Proposed new content for 'new.py'." + done,
     ]
     assert not any("Successfully" in r for r in results)
+    # Told that the user reviews "before anything is written", qwen3:4b took
+    # the change as not yet made and proposed it again (ADR-0018).
+    assert not any("before anything is written" in r for r in results)
 
 
 def test_later_steps_see_the_proposed_content(workspace: Path):
