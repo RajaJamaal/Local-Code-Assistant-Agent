@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+The first release: a rework of the project after the [2026-12-10 audit](docs/audit/2026-12-10-audit.md), delivered through the phases in the [roadmap](docs/ROADMAP.md). It ships the `lca` Python package and the VS Code extension as files on the GitHub Release; see the README's Quick start.
+
 ### Breaking
 
 - The default model is `qwen3:4b`, with thinking off and constrained tool calling, instead of `phi4-mini:3.8b`. Install it with `ollama pull qwen3:4b`, or set `localCodeAssistant.model` (or `--model`) to keep another model. In the evaluation it passed 15 of 30 trials, against 8 of 30 for phi4-mini, in a median of 58 s per task against 32 s ([ADR-0012](docs/adr/0012-one-local-model-qwen3.md), [the comparison](docs/evals/2026-12-model-choice/README.md)).
