@@ -34,10 +34,11 @@ def test_a_name_used_but_not_imported_is_reported(tools, workspace: Path):
     assert reply.startswith("Successfully wrote")
     assert "Problems found" in reply
     assert (
-        "tests/test_text_utils.py line 2: undefined name 'slugify'; "
-        "the line is `assert slugify('a')`; "
-        "text_utils.py defines it: add `from text_utils import slugify`"
+        "tests/test_text_utils.py line 2: undefined name 'slugify'; text_utils.py defines it: "
+        "add `from text_utils import slugify`"
     ) in reply
+    # Quoted, the line drew qwen3:4b to edit it instead of adding the import.
+    assert "the line is" not in reply
 
 
 def test_no_import_is_suggested_when_the_name_is_defined_in_two_places(tools, workspace: Path):

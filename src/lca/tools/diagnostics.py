@@ -17,8 +17,8 @@ reply lists the problems this module finds:
   that does not define ``name``, both in the changed file and in the files
   that import from it.
 
-Each problem quotes the line it is on, so the model can copy it into an edit
-(ADR-0017).
+Each problem quotes the line it is on, so the model can copy it into an edit,
+unless the fix is an import to add (ADR-0017).
 
 The checks read files through :class:`~lca.tools.files.FileToolState`, so in
 review mode they see the proposed content. They never run the code, and they
@@ -177,7 +177,8 @@ def _quote(source: str, lineno: int | None) -> str:
     on editing the lines it had already changed and never the call on line 3
     (ADR-0017). With the line's text, the edit's ``old_text`` is a copy, as an
     editor shows the line under the squiggle. A line too long, empty, or with a
-    backtick in it is not quoted.
+    backtick in it is not quoted, nor the line of an undefined name that an
+    import fixes.
     """
     lines = source.splitlines()
     if lineno is None or not 1 <= lineno <= len(lines):
@@ -210,11 +211,13 @@ def _undefined_names(
         if not isinstance(message, _FATAL):
             continue
         text = f"{shown} line {message.lineno}: {message.message % message.message_args}"
-        text += _quote(source, message.lineno)
+        hint = ""
         if isinstance(message, flakes.UndefinedName):
             name = message.message_args[0]
-            text += _import_hint(workspace, state, target, name, modules)
-        problems.append(text)
+            hint = _import_hint(workspace, state, target, name, modules)
+        # With an import to add, the line is not quoted: quoted, it drew the
+        # model to edit the line instead of adding the import (ADR-0017).
+        problems.append(text + (hint or _quote(source, message.lineno)))
     return problems
 
 
