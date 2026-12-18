@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Each workspace keeps its own history. Before, every window showed the same prompts and answers, so one project's showed in another's sidebar (UX-3, in part). The model and other settings are still shared, without the last prompt. The history saved before this fix is no longer shown, since nothing records its workspace, but it is not deleted ([ADR-0015](docs/adr/0015-history-per-workspace.md)).
 - The agent no longer says a task is done while its changes leave Python code broken. While the problems its own changes introduced remain, the model cannot give its final answer, up to the last step; an answer given anyway ends with the list of problems ([ADR-0014](docs/adr/0014-cache-the-gate-and-hold-the-answer.md)).
 - The Python checks report only the problems a task introduced, not those the code already had, so the model is not pushed to change code nobody asked about.
 - A greeting or a question no longer gets a file change proposed. Before the agent starts, a short model call reads only the request and decides whether it asks for files to change; if it does not, the tools that change files are left out of what the model may reply for that request. Instructions planted in a file cannot unlock them ([ADR-0013](docs/adr/0013-guard-the-agent-in-the-grammar.md)).

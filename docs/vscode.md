@@ -48,7 +48,9 @@ Its colours come from your VS Code theme, so light, dark and high-contrast theme
 - the seconds taken
 - the tokens read and written
 
-**Clear history** removes all answers, after asking.
+Each workspace keeps its own history, so one project's prompts and answers never show in another's sidebar. The model and the other settings are shared by every window ([ADR-0015](adr/0015-history-per-workspace.md)).
+
+**Clear history** removes all answers in this workspace, after asking.
 
 ## Reviewing changes
 
