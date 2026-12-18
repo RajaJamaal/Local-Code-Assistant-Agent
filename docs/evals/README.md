@@ -15,7 +15,7 @@ To reproduce it, run `make evals` (see [Reproducing](#reproducing)).
 
 | Configuration | Passed | 95% interval | Answered | Median time | Median steps | Mean tokens |
 | --- | --- | --- | --- | --- | --- | --- |
-| qwen3:4b · constrained · think off · review | 30/30 (100%) | 89%–100% | 30/30 | 59 s | 5 | 3560 |
+| qwen3:4b · constrained · think off · review | 30/30 (100%) | 89%–100% | 30/30 | 61 s | 4.5 | 3337 |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/seconds-dark.svg">
@@ -56,7 +56,7 @@ Trials passed out of the repeats.
 ## Environment
 
 - CPU: Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz (x86_64), no GPU
-- Ollama 0.18.0; lca 0.1.0 at commit `4e15856`; Python 3.12.3
+- Ollama 0.18.0; lca 0.1.0 at commit `07e0f4d`; Python 3.12.3
 - Temperature 0.1, seeds 1 to 3 (one per repeat), at most 10 steps per task
 
 | Model | Parameters | Quantization | Size | Digest | Thinking |
