@@ -13,3 +13,7 @@ repeats: 3
 temperature: 0.1
 seed: 1
 max_steps: 10
+# As the extension runs it: the agent proposes its changes and the trial
+# applies them all, as Apply all would (ADR-0017). Runs before 2026-12-18
+# wrote directly.
+review_changes: true
