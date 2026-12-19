@@ -107,8 +107,8 @@ export function describeExit(exit: ExitInfo): string {
   if (/No module named '?lca'?/.test(exit.stderr)) {
     return (
       `${exit.pythonPath} cannot run the agent because the lca package is not installed for it. ` +
-      'Run `uv sync` in the Local Code Assistant repository, and set localCodeAssistant.pythonPath ' +
-      'to its .venv/bin/python.'
+      'Install it (see the Quick start in the README), then set localCodeAssistant.pythonPath ' +
+      'to the Python that `lca doctor` shows.'
     );
   }
   const how = exit.signal ? `was stopped by signal ${exit.signal}` : `exited with code ${exit.code}`;

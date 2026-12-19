@@ -1,8 +1,8 @@
 {
   "name": "local-code-assistant",
   "displayName": "Local Code Assistant",
-  "description": "Use the local LangGraph coding agent (powered by Ollama) directly inside VSCode.",
-  "version": "0.0.1",
+  "description": "A coding agent on your own machine: a small Ollama model reads and changes files in your workspace, and nothing is written until you apply it.",
+  "version": "0.2.0",
   "publisher": "local-dev",
   "engines": {
     "vscode": "^1.85.0"
@@ -103,7 +103,7 @@
         "localCodeAssistant.pythonPath": {
           "type": "string",
           "default": "${env:LOCAL_CODE_ASSISTANT_PYTHON|python3}",
-          "description": "Python with the lca package installed (the repository's .venv/bin/python after `uv sync`). Machine scope: a workspace cannot set it. Supports ${env:NAME|fallback}.",
+          "description": "Python with the lca package installed: the path `lca doctor` shows, such as the repository's .venv/bin/python after `uv sync`. Machine scope: a workspace cannot set it. Supports ${env:NAME|fallback}.",
           "scope": "machine"
         },
         "localCodeAssistant.toolCalling": {
@@ -181,6 +181,11 @@
       ]
     }
   },
+  "license": "MIT",
+  "homepage": "https://github.com/RajaJamaal/Local-Code-Assistant-Agent#readme",
+  "bugs": {
+    "url": "https://github.com/RajaJamaal/Local-Code-Assistant-Agent/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/RajaJamaal/Local-Code-Assistant-Agent.git"
@@ -189,8 +194,8 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "package:vsix": "npm run compile && npx @vscode/vsce package",
-    "package:install": "npm run compile && npx @vscode/vsce package && code --install-extension ./local-code-assistant-0.0.1.vsix --force",
+    "package:vsix": "npm run compile && npx --yes @vscode/vsce@3.9.2 package",
+    "package:install": "npm run compile && npx --yes @vscode/vsce@3.9.2 package && code --install-extension ./local-code-assistant-$npm_package_version.vsix --force",
     "lint": "eslint src test integration media",
     "test": "tsc -p tsconfig.test.json && node --test \"out/test/**/*.test.js\"",
     "test:integration": "npm run compile && tsc -p tsconfig.integration.json && node out/integration/runTests.js"

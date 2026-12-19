@@ -1,31 +1,45 @@
-## Local Code Assistant for VS Code
+# Local Code Assistant for VS Code
 
-This extension runs the Local Code Assistant agent (`python -m lca run`) on the open folder and shows its answers in a sidebar. The model runs locally in Ollama; nothing is sent to an external service.
+A coding agent that runs entirely on your machine. A small local model, `qwen3:4b` served by Ollama, reads and changes the files of the open folder. Nothing is sent to an external service, and nothing is written until you review the change in a diff and choose Apply.
 
-### Setup
+## Requirements
 
-From the repository root:
+- [Ollama](https://ollama.com) with the model: `ollama pull qwen3:4b`
+- The agent, the `local-code-assistant` Python package, from the same [release](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/releases/latest):
+  ```bash
+  uv tool install ./local_code_assistant-0.2.0-py3-none-any.whl
+  lca doctor
+  ```
+- Then set **Local Code Assistant: Python Path** (`localCodeAssistant.pythonPath`) to the Python on the first line of `lca doctor`'s report.
 
-```bash
-make setup                          # installs the lca package into .venv
-cd vscode-extension && npm run compile
-```
+## Use
 
-Open the repository root (not this folder) in VS Code and press `F5` to launch an Extension Development Host on `examples/sample-workspace`. Use **Local Code Assistant: Run Query** from the command palette, or the sidebar.
+Click the Local Assistant icon in the activity bar, type a request such as `Add a function add(a, b) that returns a + b to math_ops.py`, and choose Run.
 
-### Settings
+- **Context.** Add files or folders with `@` in the Context field. With **Local Code Assistant: Use Selection**, the selection goes too. Open editors are not sent: the agent reads what it needs.
+- **While it works**, the sidebar shows a clock, a row per action and the answer as it streams. Stop ends the request at once.
+- **When it finishes**, each proposed change has Review, Apply and Reject. Review opens a diff. An applied change is a normal edit that Ctrl+Z undoes.
+- **Every request stays in the history** of this workspace. A failed one says what to do next.
 
-- `localCodeAssistant.pythonPath`: a Python with the `lca` package installed, such as the repository's `.venv/bin/python` (defaults to `$LOCAL_CODE_ASSISTANT_PYTHON`, else `python3`). Machine-scoped.
-- `localCodeAssistant.model`: the Ollama model.
-- `localCodeAssistant.toolCalling`: `constrained` (default) or `native`.
-- `localCodeAssistant.workingDirectory`: the folder the agent works in (defaults to the first workspace folder). Machine-scoped.
+The status bar shows whether Ollama runs and the model is installed. Click it to choose another installed model.
 
-Machine-scoped settings can be set only in user settings, never by a workspace. The extension does not run in untrusted workspaces.
+## Settings
 
-### Commands
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `localCodeAssistant.pythonPath` | `$LOCAL_CODE_ASSISTANT_PYTHON`, else `python3` | The Python with the agent installed. |
+| `localCodeAssistant.model` | `qwen3:4b` | The Ollama model. |
+| `localCodeAssistant.ollamaUrl` | `OLLAMA_HOST`, else `http://127.0.0.1:11434` | The Ollama server. |
+| `localCodeAssistant.allowCommands` | off | Let the agent ask to run programs such as `pytest`. Each command waits for your Run in a dialog. |
+| `localCodeAssistant.workingDirectory` | the first workspace folder | The folder the agent may read and change. |
+| `localCodeAssistant.toolCalling` | `constrained` | How the model calls tools. |
 
-- **Local Code Assistant: Run Query**: asks for a task and shows the answer when the agent finishes.
-- **Local Code Assistant: Use Selection**: sends the selected code, with an optional instruction.
-- **Local Code Assistant: Open History Panel**: shows the sidebar.
+`pythonPath`, `ollamaUrl`, `allowCommands` and `workingDirectory` can be set only in your user settings, never by a workspace, so a repository you open cannot choose what runs. The extension is disabled in untrusted workspaces.
 
-See [docs/vscode.md](../docs/vscode.md) for what is sent to the agent, security and troubleshooting.
+## Commands
+
+- **Local Code Assistant: Run Query** asks for a task.
+- **Local Code Assistant: Use Selection** sends the selected code with an instruction.
+- **Local Code Assistant: Open History Panel** shows the sidebar.
+
+[The guide](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/blob/main/docs/vscode.md) covers what is sent to the agent, security and troubleshooting. The [project's README](https://github.com/RajaJamaal/Local-Code-Assistant-Agent#readme) has the evaluation results and the architecture.

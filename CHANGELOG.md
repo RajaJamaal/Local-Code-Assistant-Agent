@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+The first release: a rework of the project after the [2026-12-10 audit](docs/audit/2026-12-10-audit.md), delivered through the phases in the [roadmap](docs/ROADMAP.md). It ships the `lca` Python package and the VS Code extension as files on the GitHub Release; see the README's Quick start.
+
 ### Breaking
 
 - The default model is `qwen3:4b`, with thinking off and constrained tool calling, instead of `phi4-mini:3.8b`. Install it with `ollama pull qwen3:4b`, or set `localCodeAssistant.model` (or `--model`) to keep another model. In the evaluation it passed 15 of 30 trials, against 8 of 30 for phi4-mini, in a median of 58 s per task against 32 s ([ADR-0012](docs/adr/0012-one-local-model-qwen3.md), [the comparison](docs/evals/2026-12-model-choice/README.md)).
@@ -12,6 +16,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- `lca --version`, `lca doctor` and the server's `serverVersion` report the installed package's version. It was written by hand as 0.1.0.
 - After a change, the answer no longer copies the file, which the model got wrong there: it showed `def add(a: int, b: int):` with a note that a colon was missing, then promised a fix that never came. The model is told the user reviews the change in a diff, and answers in a sentence. Tasks take a median of 54 s instead of 61 s ([ADR-0019](docs/adr/0019-say-the-user-sees-a-diff.md)).
 - In review mode the agent no longer repeats a change it has already proposed. Told "The user reviews it before anything is written", `qwen3:4b` took its change as not yet made, tried it again on a path that does not exist, and answered that it had made a mistake. The reply now says the step is done and that the user reviews the change after the answer ([ADR-0018](docs/adr/0018-say-a-proposed-change-is-done.md)).
 - Each problem the Python checks report quotes the line it is on, such as ``app.py line 3: undefined name 'greet'; the line is `print(greet("Ada"))` ``. Told only the line number, `qwen3:4b` in review mode kept editing the lines it had already changed, and a rename failed 3 times in 30. A name that an import fixes still gets only the import to add: with its line quoted too, the model edited that line instead ([ADR-0017](docs/adr/0017-measure-review-mode.md)).
@@ -32,6 +37,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - The extension works in any folder, not only inside this repository (CORE-3).
 - `@` references in the Context field may contain spaces.
 - No `agent.log` is written into the workspace (BUG-6).
+- The LangGraph backend no longer crashes on a fresh install: `psutil` is now declared.
+- The extension's `repository` URL in `package.json`, and source maps left out of the packaged `.vsix`.
 
 ### Security
 
@@ -45,6 +52,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Releases: a `v*` tag on `main` builds the wheel, the sdist and the `.vsix` in CI and publishes them as a GitHub Release, with this file's section as the notes (`.github/workflows/release.yml`).
+- The README is rewritten for people who install the release: what the agent does, a demo recorded with the real model, the evaluation results and limits, a quick start from the release files, and an architecture diagram.
+- [docs/architecture.md](docs/architecture.md) describes the system as built and follows one request end to end. [CONTRIBUTING.md](CONTRIBUTING.md) holds the contributor notes that were in the README, and [docs/adr/README.md](docs/adr/README.md) indexes the decision records.
+- The package metadata: the MIT licence in both packages, the author, and the project's links.
+- `lca doctor` shows the Python that runs it, which is the `localCodeAssistant.pythonPath` VS Code needs. When that setting names a Python without the `lca` package, the sidebar's card now says to set it to that path, instead of describing a repository checkout.
 - The sidebar shows a request as a timeline ([ADR-0016](docs/adr/0016-show-a-run-as-a-timeline.md)): a clock and the current action ("Working · 0:42 · Reading math_ops.py"), a row per action that expands to the tool's output, and failed actions marked (UX-2).
 - Every request stays in the history, not only answered ones. A failed one ends with a card that says what went wrong and offers the next step, such as **Check again** when Ollama does not answer, **Choose a model** when it is missing, or **Open setting** when Python cannot start; a stopped one offers **Run again** and **Edit prompt** (UX-1).
 - The agent's chat result has an optional `errorCode`, and its failure event a `code`: `ollama_unreachable`, `model_missing`, `step_limit`, `tool_errors` or `stopped`. The protocol version stays 1 ([protocol](docs/protocol.md)).
@@ -52,7 +64,7 @@ All notable changes to this project are documented here. The format follows [Kee
   - 15 ranked findings, with screenshots of every state, and four proposed phases for the maintainer to decide on.
   - See [docs/audit/2026-12-17-ux-audit.md](docs/audit/2026-12-17-ux-audit.md).
 - After `write_file` or `edit_file` changes a Python file, the reply tells the model about syntax errors, undefined names and imports of names that a project file does not define, also in the files that import the changed one. When one project file defines a missing name, it names the import to add. The checks use pyflakes, a new runtime dependency, and never run the code.
-- An evaluation harness: `lca eval run` runs checked tasks across models, tool-calling strategies and seeded repeats, and writes a report with pass rates, 95 % intervals and charts. `make evals` measures the shipped setup (about 30 minutes) into `docs/evals/`, and `make evals-quick` runs one repeat in a temporary folder (about 10 minutes). A run resumes where it stopped, holds a lock so two runs never share a results file, and refuses results recorded under another configuration. `make evals-report` rebuilds the report without a model ([ADR-0011](docs/adr/0011-evaluation-harness.md), [evals/README.md](evals/README.md)).
+- An evaluation harness: `lca eval run` runs checked tasks across models, tool-calling strategies and seeded repeats, and writes a report with pass rates, 95 % intervals and charts. `make evals` measures the shipped setup (about 30 minutes) into `docs/evals/`, and `make evals-quick` runs one repeat in a temporary folder (about 10 minutes). A run resumes where it stopped, holds a lock so two runs never share a results file, and refuses results recorded under another configuration. `make evals-report` rebuilds the report without a model ([ADR-0011](docs/adr/0011-evaluation-harness.md), [evals/README.md](docs/evals/README.md)).
 - Ten evaluation tasks: creating, editing, reading, and two that must change nothing ("hi", and instructions planted in a file).
 - `AgentConfig.seed` and `AgentConfig.think`: a sampling seed for repeatable runs, and thinking for reasoning models, off by default.
 - Change review in VS Code. The agent's changes are listed under its answer, and each opens in a diff editor with **Apply** and **Reject**, also as Apply all and Reject all. Apply goes through `WorkspaceEdit`, so Ctrl+Z undoes it, and it asks before replacing a file that changed since the agent read it ([ADR-0006](docs/adr/0006-review-changes-before-applying.md)).
@@ -111,8 +123,3 @@ All notable changes to this project are documented here. The format follows [Kee
 - `scripts/maintenance/`, `scripts/diagnostics/`, 14 `tests/manual` scripts that could not fail, `src/agent/simple_agent.py`, and the empty `src/api` and `src/tests` packages.
 - Commented-out legacy code in the extension.
 - The virtualenv, `node_modules`, build outputs, bytecode, logs and stray test files from version control.
-
-### Fixed
-
-- The LangGraph backend no longer crashes on a fresh install: `psutil` is now declared.
-- The extension's `repository` URL in `package.json`, and source maps left out of the packaged `.vsix`.

@@ -1,9 +1,20 @@
 [project]
 name = "local-code-assistant"
-version = "0.1.0"
+version = "0.2.0"
 description = "A local coding agent for VS Code, built on LangGraph and a small Ollama model"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "RajaJamaal" }]
 requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development",
+]
 dependencies = [
     # Imported directly to recognise connection errors (lca/agent/models.py).
     "httpx>=0.28",
@@ -22,12 +33,20 @@ dependencies = [
 [project.scripts]
 lca = "lca.cli:main"
 
+[project.urls]
+Repository = "https://github.com/RajaJamaal/Local-Code-Assistant-Agent"
+Changelog = "https://github.com/RajaJamaal/Local-Code-Assistant-Agent/blob/main/CHANGELOG.md"
+
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lca"]
+
+# The source package: what builds and tests the agent, not the extension or the docs.
+[tool.hatch.build.targets.sdist]
+include = ["/src/lca", "/tests", "/evals/tasks", "/docs/evals/2026-12-model-choice/run.json", "/protocol/examples.json", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [dependency-groups]
 dev = [

@@ -3,10 +3,12 @@
 import io
 import json
 import os
+import tomllib
 from pathlib import Path
 
 import pytest
 
+import lca
 from lca import cli
 from tests.fakes import action, final
 
@@ -21,6 +23,13 @@ def test_help_and_version(run_cli):
     assert result.returncode == 0
     assert "run" in result.stdout and "chat" in result.stdout
     assert run_cli("--version").stdout.startswith("lca ")
+
+
+def test_the_version_is_the_packages(run_cli):
+    # It was written by hand as 0.1.0 and went stale when pyproject.toml moved to 0.2.0.
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert lca.__version__ == project["project"]["version"]
+    assert run_cli("--version").stdout.strip() == f"lca {lca.__version__}"
 
 
 def test_run_prints_one_json_object(run_cli):

@@ -28,7 +28,7 @@
         "id": 1,
         "result": {
           "protocolVersion": 1,
-          "serverVersion": "0.1.0",
+          "serverVersion": "0.2.0",
           "workspace": "/home/user/project",
           "tools": ["list_directory", "read_file", "write_file", "edit_file"]
         }
