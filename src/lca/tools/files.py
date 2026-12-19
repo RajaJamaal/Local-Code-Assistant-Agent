@@ -171,7 +171,12 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             # took the change as not yet made and tried it again, once on a
             # path that does not exist (ADR-0018). "Successfully" made
             # phi4-mini tell the user a file was updated, so it stays out.
-            message = f"{proposed} That step is done: the user reviews the change after you answer."
+            # Not told of the diff, it copied the whole file into its answer
+            # and got it wrong there (ADR-0019).
+            message = (
+                f"{proposed} That step is done: "
+                "the user reviews the change in a diff after you answer."
+            )
         else:
             message = written
         state.problems = task_problems(workspace, state)
