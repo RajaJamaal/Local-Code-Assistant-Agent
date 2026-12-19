@@ -432,5 +432,5 @@ Decided:
 | 10 | `feat/ux-run-timeline` | [#23](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/23) | Merged |
 | 9 prerequisite | `fix/review-mode-accuracy` | [#26](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/26) | Merged |
 | 9 prerequisite | `fix/review-reply-wording` | [#27](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/27) | Merged |
-| 9 prerequisite | `fix/answer-without-file-copy` | — | In review |
+| 9 prerequisite | `fix/answer-without-file-copy` | [#28](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/28) | In review |
 | 9 | `docs/release-v0.2.0` | — | Proposed |
