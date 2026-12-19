@@ -125,7 +125,7 @@ The extension contributes these settings (`File → Preferences → Settings →
 
 | Setting | Description |
 | --- | --- |
-| `localCodeAssistant.pythonPath` | A Python with the `lca` package installed: the repository's `.venv/bin/python` after `uv sync`. Default: `${env:LOCAL_CODE_ASSISTANT_PYTHON\|python3}` |
+| `localCodeAssistant.pythonPath` | A Python with the `lca` package installed: the one `lca doctor` shows, or a clone's `.venv/bin/python` after `uv sync`. Default: `${env:LOCAL_CODE_ASSISTANT_PYTHON\|python3}` |
 | `localCodeAssistant.model` | The Ollama model, unless the sidebar chooses another. Default: `qwen3:4b` |
 | `localCodeAssistant.toolCalling` | `constrained` (default) or `native`: how the model calls tools ([ADR-0002](adr/0002-constrained-json-tool-calling.md)) |
 | `localCodeAssistant.workingDirectory` | The folder the agent works in and may change. Default: the first workspace folder |
@@ -163,10 +163,10 @@ The agent is the real `python -m lca serve --stdio` with `LCA_MOCK_MODEL=1`. `LC
 
 - **The status bar says `Ollama offline`**: start Ollama, then click the item to check again. If Ollama runs elsewhere, set `localCodeAssistant.ollamaUrl`.
 
-- **Check the setup first**: `lca doctor` (with the extension's Python: `.venv/bin/python -m lca doctor`) checks that Ollama answers, the model is installed and fits the token budget, and whether it is loaded.
+- **Check the setup first**: `lca doctor` checks that Ollama answers, the model is installed and fits the token budget, and whether it is loaded. Its first line is the Python it runs with, which `localCodeAssistant.pythonPath` needs. From a clone, run `.venv/bin/python -m lca doctor`.
 - **"Cannot reach Ollama"**: start Ollama (`sudo systemctl start ollama`, or `ollama serve`).
 - **"Ollama has no model named …"**: install the model with `ollama pull <name>`, or pick an installed one.
-- **"… cannot run the agent because the lca package is not installed"**: run `uv sync` in this repository and point `localCodeAssistant.pythonPath` at its `.venv/bin/python`.
+- **"… cannot run the agent because the lca package is not installed"**: install the agent (the README's Quick start), then set `localCodeAssistant.pythonPath` to the Python that `lca doctor` shows. From a clone, that is `.venv/bin/python` after `uv sync`.
 - **"The agent exited with code …"**: the agent process stopped. The output channel shows why. The next request starts it again, after a pause that grows from 1 to 30 seconds if it keeps failing.
 - **"The agent is still working on another request"**: one request runs at a time. Stop the current one first.
 - To work on the extension without Ollama, set `LCA_MOCK_MODEL=1` in the launch configuration's `env`: the agent then answers at once by echoing the task.
