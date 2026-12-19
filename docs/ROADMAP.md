@@ -104,6 +104,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0016 | Show a run as a timeline, and keep every run in the history | A minute-long run had no clock; failed runs vanished; screen readers heard every fragment (UX-1, 2, 4, 13) | 10 |
 | 0017 | Measure the agent in review mode, and quote the line of each reported problem | The extension's mode was never measured; in it a rename failed 3 of 30 | 9 prerequisite |
 | 0018 | Tell the model that a proposed change is done | "Before anything is written" made the model repeat a proposed change and narrate a mistake | 9 prerequisite |
+| 0019 | Tell the model that the user sees its change in a diff | The answer copied the file and got it wrong there, in 4 of 4 runs | 9 prerequisite |
 
 ## Phases
 
@@ -403,6 +404,7 @@ Proposed by the [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases), for th
 
 Decided:
 
+- 2026-12-19: after #27 merged, the demo's answer copied the file and got it wrong there. The release waits for `fix/answer-without-file-copy` (ADR-0019). What is left in answers (overclaiming "applied", a miscounted file list) is recorded, not fixed, before the release: the change card shows the real state, and an answer check in the evaluation comes after the release.
 - 2026-12-18: after #26 merged, the release's demo recording showed a muddled answer: the model repeated a proposed change and said it had made a mistake. The release waits for `fix/review-reply-wording` (ADR-0018). The evaluation checks files, not answers, so it had not caught this.
 - 2026-12-18: the release waits for `fix/review-mode-accuracy`. Recording the release's demo with the real model showed the agent proposing a stray file, and the evaluation had only ever measured direct writes, which the extension never uses. Measured in review mode, a rename failed 3 of 30 trials. The fix gets one measured attempt: if it does not close the gap, the pull request ships the honest numbers and the gap as a follow-up. The maintainer delegated the decision ("go on as per best logical way forward").
 - 2026-12-17: after the UX audit, the order is `fix/history-per-workspace`, then Phase 10, then the release (Phase 9). The history leak is fixed first in a small pull request of its own, so Phase 10 stays at its scope. The setup check (UX-12) joins Phase 9 only if its clean-environment quick start shows a new user a raw error. Phases 11 to 13 are decided after the release. The history saved before this fix cannot be split by workspace, so it is no longer shown but is not deleted. The maintainer approved the order.
@@ -429,5 +431,6 @@ Decided:
 | 8 follow-up | `fix/history-per-workspace` | [#22](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/22) | Merged |
 | 10 | `feat/ux-run-timeline` | [#23](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/23) | Merged |
 | 9 prerequisite | `fix/review-mode-accuracy` | [#26](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/26) | Merged |
-| 9 prerequisite | `fix/review-reply-wording` | [#27](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/27) | In review |
+| 9 prerequisite | `fix/review-reply-wording` | [#27](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/27) | Merged |
+| 9 prerequisite | `fix/answer-without-file-copy` | — | In review |
 | 9 | `docs/release-v0.2.0` | — | Proposed |
