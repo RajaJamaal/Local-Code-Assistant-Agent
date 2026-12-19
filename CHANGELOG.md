@@ -16,6 +16,7 @@ The first release: a rework of the project after the [2026-12-10 audit](docs/aud
 
 ### Fixed
 
+- `lca --version`, `lca doctor` and the server's `serverVersion` report the installed package's version. It was written by hand as 0.1.0.
 - After a change, the answer no longer copies the file, which the model got wrong there: it showed `def add(a: int, b: int):` with a note that a colon was missing, then promised a fix that never came. The model is told the user reviews the change in a diff, and answers in a sentence. Tasks take a median of 54 s instead of 61 s ([ADR-0019](docs/adr/0019-say-the-user-sees-a-diff.md)).
 - In review mode the agent no longer repeats a change it has already proposed. Told "The user reviews it before anything is written", `qwen3:4b` took its change as not yet made, tried it again on a path that does not exist, and answered that it had made a mistake. The reply now says the step is done and that the user reviews the change after the answer ([ADR-0018](docs/adr/0018-say-a-proposed-change-is-done.md)).
 - Each problem the Python checks report quotes the line it is on, such as ``app.py line 3: undefined name 'greet'; the line is `print(greet("Ada"))` ``. Told only the line number, `qwen3:4b` in review mode kept editing the lines it had already changed, and a rename failed 3 times in 30. A name that an import fixes still gets only the import to add: with its line quoted too, the model edited that line instead ([ADR-0017](docs/adr/0017-measure-review-mode.md)).
