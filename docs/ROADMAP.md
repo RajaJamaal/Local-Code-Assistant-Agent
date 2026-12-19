@@ -372,6 +372,16 @@ Acceptance criteria:
 - The quick start works in a clean environment.
 - v0.2.0 is published, which needs the maintainer's approval.
 
+As delivered:
+
+- The README is rewritten for people who install the release, with a demo GIF recorded with the real model ([docs/images/demo.gif](images/demo.gif)). [docs/architecture.md](architecture.md), [CONTRIBUTING.md](../CONTRIBUTING.md) and the [ADR index](adr/README.md) are new, and the extension's own README is rewritten for its Extensions page.
+- `.github/workflows/release.yml` publishes a GitHub Release on a `v*` tag on `main`. It checks the versions, takes the notes from the CHANGELOG with links pointing at the tag, and attaches the wheel, the sdist and the `.vsix`.
+- **The clean-environment quick start:**
+  - The wheel installed with `uv tool install`, `lca doctor` passed, and a real `lca run` created a file.
+  - The `.vsix` installed into a fresh VS Code profile. With the default `pythonPath`, the first request's card told a release user to run `uv sync` in a repository they do not have. So `lca doctor` now shows the Python to use, and the card says to set `pythonPath` to it. With that setting, a request worked. A separate setup check (UX-12) was not needed.
+- **Recording the demo with the real model found three accuracy problems**, each fixed in its own pull request before the release: #26 (ADR-0017), #27 (ADR-0018) and #28 (ADR-0019).
+- `lca --version` read a hand-written 0.1.0. It now comes from the package metadata.
+
 ## How work is delivered
 
 - One branch per phase, named `type/short-scope`, branched from an up-to-date `main`.
@@ -432,5 +442,5 @@ Decided:
 | 10 | `feat/ux-run-timeline` | [#23](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/23) | Merged |
 | 9 prerequisite | `fix/review-mode-accuracy` | [#26](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/26) | Merged |
 | 9 prerequisite | `fix/review-reply-wording` | [#27](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/27) | Merged |
-| 9 prerequisite | `fix/answer-without-file-copy` | [#28](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/28) | In review |
-| 9 | `docs/release-v0.2.0` | — | Proposed |
+| 9 prerequisite | `fix/answer-without-file-copy` | [#28](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/28) | Merged |
+| 9 | `docs/release-v0.2.0` | — | In review |
