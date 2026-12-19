@@ -167,7 +167,11 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         problems the task's changes have introduced in Python code, which
         lca.tools.diagnostics finds and :attr:`FileToolState.problems` keeps."""
         if state.review:
-            message = f"{proposed} The user reviews it before anything is written."
+            # Told "The user reviews it before anything is written", qwen3:4b
+            # took the change as not yet made and tried it again, once on a
+            # path that does not exist (ADR-0018). "Successfully" made
+            # phi4-mini tell the user a file was updated, so it stays out.
+            message = f"{proposed} That step is done: the user reviews the change after you answer."
         else:
             message = written
         state.problems = task_problems(workspace, state)
