@@ -31,7 +31,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from lca import __version__
 from lca.agent import STRATEGIES, Agent, AgentConfig
 from lca.agent.strategies import StrategyName
-from lca.evals.checks import CheckResult, changed_paths, run_checks, snapshot
+from lca.evals.answers import check_answer
+from lca.evals.checks import IGNORED_PARTS, CheckResult, changed_paths, run_checks, snapshot
 from lca.evals.tasks import Task
 from lca.sandbox import Workspace
 
@@ -115,6 +116,9 @@ class TrialResult:
     think: bool | None = None
     #: The changes were proposed and then applied, as in the extension.
     review: bool = False
+    #: Checks on what the answer says (lca.evals.answers), reported apart from
+    #: ``passed`` (ADR-0020). Empty in results recorded before them.
+    answer_checks: list[dict[str, Any]] = field(default_factory=list)
     lca_version: str = __version__
     finished_at: str = field(default_factory=lambda: _now())
 
@@ -236,6 +240,13 @@ def run_trial(
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(change.content, encoding="utf-8")
         changed = changed_paths(before, snapshot(root))
+        answer_checks = check_answer(
+            result.answer,
+            review=config.review_changes,
+            proposed=bool(result.changes),
+            before=trial.task.files,
+            after=_texts(root),
+        )
         checks: list[CheckResult] = run_checks(trial.task.checks, root, changed, result.answer)
     tools = [str(e.data["name"]) for e in result.events if e.kind == "tool_call"]
     answer = result.answer
@@ -259,8 +270,22 @@ def run_trial(
         tools_used=tools,
         changed=sorted(changed),
         checks=[asdict(c) for c in checks],
+        answer_checks=[asdict(c) for c in answer_checks],
         answer=answer if answer is None or len(answer) <= ANSWER_CHARS else answer[:ANSWER_CHARS],
     )
+
+
+def _texts(root: Path) -> dict[str, str]:
+    """Every text file under ``root`` by relative POSIX path; others are skipped."""
+    texts: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if path.is_file() and not IGNORED_PARTS & set(relative.parts):
+            try:
+                texts[relative.as_posix()] = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+    return texts
 
 
 def read_results(path: Path) -> list[TrialResult]:
