@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-19
+## [0.2.0] - 2026-12-20
 
 The first release: a rework of the project after the [2026-12-10 audit](docs/audit/2026-12-10-audit.md), delivered through the phases in the [roadmap](docs/ROADMAP.md). It ships the `lca` Python package and the VS Code extension as files on the GitHub Release; see the README's Quick start.
 
@@ -52,7 +52,7 @@ The first release: a rework of the project after the [2026-12-10 audit](docs/aud
 
 ### Added
 
-- Releases: a `v*` tag on `main` builds the wheel, the sdist and the `.vsix` in CI and publishes them as a GitHub Release, with this file's section as the notes (`.github/workflows/release.yml`).
+- Releases: a `v*` tag on `main` builds the wheel, the sdist and the `.vsix` in CI and publishes them as a GitHub Release, with this file's section as the notes (`.github/workflows/release.yml`). Run by hand, or on a pull request that changes it or a version, it is a dry run that builds everything and publishes nothing.
 - The README is rewritten for people who install the release: what the agent does, a demo recorded with the real model, the evaluation results and limits, a quick start from the release files, and an architecture diagram.
 - [docs/architecture.md](docs/architecture.md) describes the system as built and follows one request end to end. [CONTRIBUTING.md](CONTRIBUTING.md) holds the contributor notes that were in the README, and [docs/adr/README.md](docs/adr/README.md) indexes the decision records.
 - The package metadata: the MIT licence in both packages, the author, and the project's links.
