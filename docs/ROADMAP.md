@@ -105,6 +105,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0017 | Measure the agent in review mode, and quote the line of each reported problem | The extension's mode was never measured; in it a rename failed 3 of 30 | 9 prerequisite |
 | 0018 | Tell the model that a proposed change is done | "Before anything is written" made the model repeat a proposed change and narrate a mistake | 9 prerequisite |
 | 0019 | Tell the model that the user sees its change in a diff | The answer copied the file and got it wrong there, in 4 of 4 runs | 9 prerequisite |
+| 0020 | Check what the answer says, and report it apart from the pass rate | Three misleading answers passed every check; only a recording by hand found them | After 0.2.0 |
 
 ## Phases
 
@@ -405,7 +406,7 @@ As delivered:
 
 **After v0.2.0, in this order** (approved 2026-12-20). The scope of each phase is confirmed with the maintainer before it starts.
 
-1. **`feat/evals-answer-checks`: check the answer, not only the files.** The evaluation's checks read only files, so three answer bugs reached the release's demo recording (ADRs 0017 to 0019). This adds checks on the answer to the tasks, narrow and per task, such as a review-mode answer that says a change was applied. It records a baseline with `make evals` and changes no agent behaviour.
+1. **`feat/evals-answer-checks`: check the answer, not only the files.** The evaluation's checks read only files, so three answer bugs reached the release's demo recording (ADRs 0017 to 0019). It adds three narrow checks on every answer: a review-mode answer that says a change was applied, a narrated mistake or promise, and code in no file. They are reported apart from the pass rate, as *Clean answers* (ADR-0020). It records a baseline with `make evals` and changes no agent behaviour.
 2. **Decide on the overclaim from that baseline.** After a rename, answers say "The changes are now applied" for a change that is only proposed. Depending on how often answers overclaim, either a measured fix in its own pull request, or the change card stays the record and this is written down.
 3. **Phase 12: `feat/ux-review-and-modes`** (UX-3, UX-5, UX-11, UX-15). The [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases) has its acceptance criteria. Review and modes:
    - proposals that survive a reload. History per workspace, the other half of UX-3, shipped in `fix/history-per-workspace`.
@@ -421,10 +422,11 @@ As delivered:
 **Phase 13: `feat/ux-onboarding`** (UX-12, UX-14) is not a phase of its own. A new user's first request still ends in a card asking for `pythonPath`. Its setup check, its walkthrough and its visual pass fold into Phases 11 and 12, as each is scoped.
 
 **Still open, for the maintainer:**
-- whether to publish beyond GitHub Releases: the VS Code Marketplace, Open VSX or PyPI. Each needs an account in the maintainer's name, and the Marketplace a real publisher ID; `package.json` says `local-dev`.
+- when to publish beyond GitHub Releases: the VS Code Marketplace, Open VSX or PyPI. Not before the maintainer finds the project refined enough (decided 2026-12-20). Each needs an account in the maintainer's name, and the Marketplace a real publisher ID; `package.json` says `local-dev`.
 
 Decided:
 
+- 2026-12-20: the project stays local for now. Nothing is published to the VS Code Marketplace, Open VSX or PyPI until the maintainer decides it is refined enough ("let's keep it local. once it's more refined we'll publish it"). GitHub Releases stay the way to install it.
 - 2026-12-20: v0.2.0 is released ([release](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/releases/tag/v0.2.0)). The order after it is the answer-check baseline, then the overclaim decision, then Phase 12, then Phase 11, with Phase 13 folded into them. The maintainer approved it ("yes, go ahead with both").
 - 2026-12-20: before tagging, `chore/release-prep` adds a dry run to the release workflow, dates 0.2.0 for the tag's day, and the merged branches are deleted. The maintainer approved the tag and the deletions ("yes, go ahead with both").
 - 2026-12-19: after #27 merged, the demo's answer copied the file and got it wrong there. The release waits for `fix/answer-without-file-copy` (ADR-0019). What is left in answers (overclaiming "applied", a miscounted file list) is recorded, not fixed, before the release: the change card shows the real state, and an answer check in the evaluation comes after the release.
@@ -458,4 +460,5 @@ Decided:
 | 9 prerequisite | `fix/answer-without-file-copy` | [#28](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/28) | Merged |
 | 9 | `docs/release-v0.2.0` | [#29](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/29) | Merged |
 | 9 release | `chore/release-prep` | [#30](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/30) | Merged; [v0.2.0](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/releases/tag/v0.2.0) released 2026-12-20 |
-| After 0.2.0 | `docs/post-release` | [#31](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/31) | In review |
+| After 0.2.0 | `docs/post-release` | [#31](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/31) | Merged |
+| After 0.2.0 | `feat/evals-answer-checks` | to be opened | In progress |
