@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The roadmap records v0.2.0 as released, and the plan after it: an answer check in the evaluation, then Phase 12, then Phase 11.
+
 ## [0.2.0] - 2026-12-20
 
 The first release: a rework of the project after the [2026-12-10 audit](docs/audit/2026-12-10-audit.md), delivered through the phases in the [roadmap](docs/ROADMAP.md). It ships the `lca` Python package and the VS Code extension as files on the GitHub Release; see the README's Quick start.
@@ -123,3 +127,6 @@ The first release: a rework of the project after the [2026-12-10 audit](docs/aud
 - `scripts/maintenance/`, `scripts/diagnostics/`, 14 `tests/manual` scripts that could not fail, `src/agent/simple_agent.py`, and the empty `src/api` and `src/tests` packages.
 - Commented-out legacy code in the extension.
 - The virtualenv, `node_modules`, build outputs, bytecode, logs and stray test files from version control.
+
+[Unreleased]: https://github.com/RajaJamaal/Local-Code-Assistant-Agent/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/RajaJamaal/Local-Code-Assistant-Agent/releases/tag/v0.2.0
