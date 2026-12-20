@@ -445,4 +445,4 @@ Decided:
 | 9 prerequisite | `fix/review-reply-wording` | [#27](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/27) | Merged |
 | 9 prerequisite | `fix/answer-without-file-copy` | [#28](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/28) | Merged |
 | 9 | `docs/release-v0.2.0` | [#29](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/29) | Merged |
-| 9 release | `chore/release-prep` | — | In review; then the `v0.2.0` tag |
+| 9 release | `chore/release-prep` | [#30](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/30) | In review; then the `v0.2.0` tag |
