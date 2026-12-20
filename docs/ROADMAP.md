@@ -375,7 +375,7 @@ Acceptance criteria:
 As delivered:
 
 - The README is rewritten for people who install the release, with a demo GIF recorded with the real model ([docs/images/demo.gif](images/demo.gif)). [docs/architecture.md](architecture.md), [CONTRIBUTING.md](../CONTRIBUTING.md) and the [ADR index](adr/README.md) are new, and the extension's own README is rewritten for its Extensions page.
-- `.github/workflows/release.yml` publishes a GitHub Release on a `v*` tag on `main`. It checks the versions, takes the notes from the CHANGELOG with links pointing at the tag, and attaches the wheel, the sdist and the `.vsix`.
+- `.github/workflows/release.yml` publishes a GitHub Release on a `v*` tag on `main`. Run by hand, or on a pull request that changes it or a version, it is a dry run, so a tag is never its first run (`chore/release-prep`). It checks the versions, takes the notes from the CHANGELOG with links pointing at the tag, and attaches the wheel, the sdist and the `.vsix`.
 - **The clean-environment quick start:**
   - The wheel installed with `uv tool install`, `lca doctor` passed, and a real `lca run` created a file.
   - The `.vsix` installed into a fresh VS Code profile. With the default `pythonPath`, the first request's card told a release user to run `uv sync` in a repository they do not have. So `lca doctor` now shows the Python to use, and the card says to set `pythonPath` to it. With that setting, a request worked. A separate setup check (UX-12) was not needed.
@@ -414,6 +414,7 @@ Proposed by the [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases), for th
 
 Decided:
 
+- 2026-12-20: before tagging, `chore/release-prep` adds a dry run to the release workflow, dates 0.2.0 for the tag's day, and the merged branches are deleted. The maintainer approved the tag and the deletions ("yes, go ahead with both").
 - 2026-12-19: after #27 merged, the demo's answer copied the file and got it wrong there. The release waits for `fix/answer-without-file-copy` (ADR-0019). What is left in answers (overclaiming "applied", a miscounted file list) is recorded, not fixed, before the release: the change card shows the real state, and an answer check in the evaluation comes after the release.
 - 2026-12-18: after #26 merged, the release's demo recording showed a muddled answer: the model repeated a proposed change and said it had made a mistake. The release waits for `fix/review-reply-wording` (ADR-0018). The evaluation checks files, not answers, so it had not caught this.
 - 2026-12-18: the release waits for `fix/review-mode-accuracy`. Recording the release's demo with the real model showed the agent proposing a stray file, and the evaluation had only ever measured direct writes, which the extension never uses. Measured in review mode, a rename failed 3 of 30 trials. The fix gets one measured attempt: if it does not close the gap, the pull request ships the honest numbers and the gap as a follow-up. The maintainer delegated the decision ("go on as per best logical way forward").
@@ -443,4 +444,5 @@ Decided:
 | 9 prerequisite | `fix/review-mode-accuracy` | [#26](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/26) | Merged |
 | 9 prerequisite | `fix/review-reply-wording` | [#27](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/27) | Merged |
 | 9 prerequisite | `fix/answer-without-file-copy` | [#28](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/28) | Merged |
-| 9 | `docs/release-v0.2.0` | [#29](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/29) | In review |
+| 9 | `docs/release-v0.2.0` | [#29](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/29) | Merged |
+| 9 release | `chore/release-prep` | [#30](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/30) | In review; then the `v0.2.0` tag |

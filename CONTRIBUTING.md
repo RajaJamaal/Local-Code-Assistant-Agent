@@ -105,4 +105,4 @@ Generated files are never committed: `.venv/`, `node_modules/`, `dist/`, `*.vsix
 
 ## Releases
 
-A maintainer dates the `Unreleased` section of the CHANGELOG, sets the version in `pyproject.toml` and `vscode-extension/package.json`, and pushes a `v*` tag on `main`. The release workflow checks the versions, builds the wheel, the sdist and the `.vsix`, and publishes a GitHub Release with that section as its notes.
+A maintainer dates the `Unreleased` section of the CHANGELOG, sets the version in `pyproject.toml` and `vscode-extension/package.json`, and pushes a `v*` tag on `main`. The release workflow checks the versions, builds the wheel, the sdist and the `.vsix`, and publishes a GitHub Release with that section as its notes. To check a release before tagging, run the workflow by hand (`gh workflow run release.yml --ref <branch>`): the dry run keeps the files and the notes as the run's artifact.

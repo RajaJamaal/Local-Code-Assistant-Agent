@@ -3,10 +3,21 @@ name: Release
 # Pushing a tag such as v0.2.0 builds the Python packages and the extension,
 # and publishes them as a GitHub Release with the CHANGELOG's section for that
 # version. Tags are pushed only with the maintainer's approval (CLAUDE.md).
+#
+# Run by hand, or on a pull request that changes this file or a version, it is
+# a dry run: it checks the versions, builds the files and the notes, and keeps
+# them as the run's artifact, but publishes nothing. So the first run on a tag
+# is not the first run at all.
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - pyproject.toml
+      - vscode-extension/package.json
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,7 +29,7 @@ jobs:
     permissions:
       contents: write
     env:
-      TAG: ${{ github.ref_name }}
+      PUBLISH: ${{ github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,11 +44,19 @@ jobs:
           cache-dependency-path: vscode-extension/package-lock.json
 
       - name: Check the tag against main and the versions
+        env:
+          REF: ${{ github.ref_name }}
         run: |
-          version="${TAG#v}"
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
-            || { echo "::error::$TAG is not on main"; exit 1; }
           python_version="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          if [ "$PUBLISH" = true ]; then
+            version="${REF#v}"
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+              || { echo "::error::$REF is not on main"; exit 1; }
+          else
+            version="$python_version"
+            echo "::notice::Dry run for v$version: nothing is published"
+          fi
+          echo "TAG=v$version" >> "$GITHUB_ENV"
           extension_version="$(node -p "require('./vscode-extension/package.json').version")"
           [ "$python_version" = "$version" ] \
             || { echo "::error::pyproject.toml says $python_version, the tag $version"; exit 1; }
@@ -66,7 +85,19 @@ jobs:
           npm ci
           npx --yes @vscode/vsce@3.9.2 package --out ../dist/
 
+      - name: Keep the dry run's files
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/*.vsix
+            release-notes.md
+
       - name: Publish the release
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
