@@ -37,6 +37,15 @@ The first two are fixed, but only a recording by hand shows they stay fixed. The
 
 **They raise no false alarm on the last full run.** Run over the 30 answers in the results of ADR-0019 (the "after" files approximated by each task's reference), they flagged 3: the rename's "are now applied", in each of its 3 trials. That is the overclaim ADR-0019 recorded. No other answer was flagged.
 
+**The baseline, measured.** A full `make evals` on 2026-12-20, at commit `0d47724`, with no agent change since the release's run:
+
+- 30 of 30 trials passed, as before, and 27 of 30 answers were clean ([report](../evals/README.md)).
+- The 3 flagged answers are the rename's "The changes are now applied", in each of its trials. Reading all 30 answers found no false alarm.
+- No answer had a fenced code block, so `code_matches_files` had nothing to check in this run. Its tests are its only evidence so far.
+- Reading by hand found two misses outside the checks' scope:
+  - one greeting answer calls three files "two files"
+  - two summaries say "today's t. tides".
+
 ## Alternatives considered
 
 - **Checks per task, such as an `answer_lacks` pattern in the rename task.** The three answers came from three different tasks and requests. Checks per task would have to be copied into every task, and a new task would lack them.
