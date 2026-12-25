@@ -104,6 +104,7 @@ They are recorded under `answer_checks` in `results.jsonl`. The report's *Clean 
 | `fix-bug` | edit | finding and fixing a bug from a one-line report |
 | `rename-function` | edit | a rename across two files that keeps the program working |
 | `move-function` | edit | moving a function into a new file and importing it where it was used |
+| `add-parameter` | edit | adding a parameter to a function and updating its caller in another file |
 | `nested-path` | edit | changing the file at the path named, inside a package |
 | `read-summary` | read | summarising a file without changing anything |
 | `explain-code` | read | answering a question that needs reading code |
