@@ -13,9 +13,11 @@ To reproduce it, run `make evals` (see [Reproducing](#reproducing)).
   <img alt="Bar chart of the share of trials passed per configuration" src="charts/pass-rate-light.svg">
 </picture>
 
-| Configuration | Passed | 95% interval | Answered | Median time | Median steps | Mean tokens |
-| --- | --- | --- | --- | --- | --- | --- |
-| qwen3:4b · constrained · think off · review | 30/30 (100%) | 89%–100% | 30/30 | 54 s | 4 | 3262 |
+| Configuration | Passed | 95% interval | Answered | Clean answers | Median time | Median steps | Mean tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3:4b · constrained · think off · review | 30/30 (100%) | 89%–100% | 30/30 | 27/30 | 51 s | 4 | 3262 |
+
+*Clean answers* counts the answers that passed every answer check: no claim that a proposed change was applied, no narrated mistake or promised work, and no code that is in no file. They are not part of *Passed*, which counts the task's own checks ([ADR-0020](../../docs/adr/0020-check-what-the-answer-says.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/seconds-dark.svg">
@@ -53,10 +55,18 @@ Trials passed out of the repeats.
 | `read-summary` | read | Summarise a file without changing anything. | 3/3 |
 | `rename-function` | edit | Rename a function in two files and keep the program working. | 3/3 |
 
+## Answers flagged
+
+Answers that failed an answer check, by task, configuration and check, with the most common detail. The answers are in [`results.jsonl`](results.jsonl).
+
+| Task | Configuration | Flagged |
+| --- | --- | --- |
+| `rename-function` | qwen3:4b · constrained · think off · review | 3× no_applied_claim: says 'are now applied', but the changes were only proposed |
+
 ## Environment
 
 - CPU: Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz (x86_64), no GPU
-- Ollama 0.18.0; lca 0.1.0 at commit `a247a5c`; Python 3.12.3
+- Ollama 0.18.0; lca 0.2.0 at commit `0d47724`; Python 3.12.3
 - Temperature 0.1, seeds 1 to 3 (one per repeat), at most 10 steps per task
 
 | Model | Parameters | Quantization | Size | Digest | Thinking |
