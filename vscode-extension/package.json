@@ -205,7 +205,7 @@
     "@types/jsdom": "^30.0.0",
     "@types/node": "^18.19.0",
     "@types/vscode": "^1.85.0",
-    "@vscode/test-electron": "^3.1.0",
+    "@vscode/test-electron": "^4.0.0",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
     "jsdom": "^31.3.0",
