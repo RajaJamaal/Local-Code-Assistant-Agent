@@ -1363,11 +1363,11 @@ wheels = [
 
 [[package]]
 name = "types-pyflakes"
-version = "3.4.0.20261117"
+version = "4.1.0.20261218"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f5/fa/cb7356983a3684c84894eebac99af23adb28e0ae285023f49a60e6c389a9/types_pyflakes-3.4.0.20261117.tar.gz", hash = "sha256:aa1907179ac4783f8b0f2fb0803875f80bababb74ca1b992b585cbff7a0a0762", size = 14085, upload-time = "2026-11-17T09:50:47.223Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/6e/cc396a0322cb37737aeb0d30864d002f1ea3b6403d1258acbcce0dbb0b02/types_pyflakes-4.1.0.20261218.tar.gz", hash = "sha256:73a3993dd5966fe396dcf52afb1bde5139a08237c4a8db368adac7735be62bd6", size = 14326, upload-time = "2026-12-18T07:27:12.349Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c1/a5/675578c8c3d055c1d7666e4cf7c5f6fa1ce7e7b263270ddee38c2e9aa599/types_pyflakes-3.4.0.20261117-py3-none-any.whl", hash = "sha256:65eef5aa18c9df17e75898f4978411fd61c22cf65d3b863b1f5fb8adf5aa7bcf", size = 13626, upload-time = "2026-11-17T09:50:46.397Z" },
+    { url = "https://files.pythonhosted.org/packages/84/b9/7fb2d7487209efd4d0f8886ffd12369abcda0ef5be5332de854503a139ec/types_pyflakes-4.1.0.20261218-py3-none-any.whl", hash = "sha256:c30a361889357dba720c491622e5c2b59577f5d6db66f7039433020602fe56a9", size = 13610, upload-time = "2026-12-18T07:27:11.624Z" },
 ]
 
 [[package]]
