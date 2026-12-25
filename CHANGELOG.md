@@ -4,9 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- The evaluation checks what each answer says, apart from whether the task passed: in review mode, no claim that a proposed change is applied; no narrated mistake or promised work; and no line of code in a code block that is in no file. The report shows *Clean answers* beside *Passed*, and quotes each flagged answer ([ADR-0020](docs/adr/0020-check-what-the-answer-says.md), [evals/README.md](evals/README.md#answer-checks)).
+- The evaluation's first baseline with these checks: 30 of 30 trials pass, and 27 of 30 answers are clean. The rename's answer says its proposed change is applied, in 3 of 3 trials ([report](docs/evals/README.md)).
+
 ### Changed
 
 - The roadmap records v0.2.0 as released, and the plan after it: an answer check in the evaluation, then Phase 12, then Phase 11.
+- The roadmap records that the project stays local: nothing is published to the VS Code Marketplace, Open VSX or PyPI until it is more refined.
 
 ## [0.2.0] - 2026-12-20
 

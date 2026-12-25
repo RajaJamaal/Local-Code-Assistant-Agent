@@ -21,9 +21,10 @@ For each model, tool-calling strategy, repeat and task, the run:
 1. Writes the task's `files` into a new temporary folder.
 2. Runs the agent once on the `prompt`, with seed `seed + repeat`.
 3. Records which files changed, then runs the `checks`.
-4. Appends one line to `results.jsonl`.
+4. Checks what the final answer says (see [Answer checks](#answer-checks)).
+5. Appends one line to `results.jsonl`.
 
-A trial passes when the agent gives an answer and every check passes.
+A trial passes when the agent gives an answer and every check passes. The answer checks do not decide the pass: the report counts them in their own column.
 
 ## Writing a task
 
@@ -80,6 +81,18 @@ reference:                  # a correct outcome, used only by the tests
 | `answer_matches` | `pattern` | the final answer matches the pattern, ignoring case |
 
 Changes are measured before any check runs code. `python_output` and `pytest_passes` run model-written code in the trial's temporary folder, with a timeout and without the caller's environment variables. That limits mistakes, but it is not a sandbox against hostile code (ADR-0011).
+
+## Answer checks
+
+Every trial's final answer also gets three checks, whatever the task. A task does not list them. They catch answers seen in real runs: the files were right, but the answer misled the reader ([ADR-0020](../docs/adr/0020-check-what-the-answer-says.md)).
+
+| Type | Runs when | Passes when |
+| --- | --- | --- |
+| `no_applied_claim` | changes are only proposed for review, and there were some | the answer does not say they are applied, saved or written. "I added…" is fine: it says what the agent did |
+| `no_narration` | always | the answer does not narrate work after the agent's last action, such as "I made a mistake" or "I'll now write…" |
+| `code_matches_files` | always | every line of code in a fenced block of the answer is a line of a file, before or after the run. Lines that only say `...` are skipped. Code inside a sentence is not checked |
+
+They are recorded under `answer_checks` in `results.jsonl`. The report's *Clean answers* column counts the answers that passed all of theirs, and its *Answers flagged* section lists what each failure said. They do not change *Passed*, so a pass rate stays comparable with runs from before these checks.
 
 ## The tasks
 

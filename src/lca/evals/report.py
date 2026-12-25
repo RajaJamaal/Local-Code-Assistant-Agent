@@ -54,6 +54,9 @@ class Summary:
     median_seconds: float
     median_steps: float
     mean_tokens: float
+    #: Answers with answer checks recorded, and those that passed them all (ADR-0020).
+    answers_checked: int = 0
+    answers_clean: int = 0
 
     @property
     def rate(self) -> float:
@@ -80,9 +83,31 @@ def summarize(results: Sequence[TrialResult]) -> list[Summary]:
             median_seconds=statistics.median(r.seconds for r in group),
             median_steps=statistics.median(r.steps for r in group),
             mean_tokens=statistics.fmean(r.input_tokens + r.output_tokens for r in group),
+            answers_checked=sum(bool(r.answer_checks) for r in group),
+            answers_clean=sum(_clean(r) for r in group),
         )
         for label, group in groups.items()
     ]
+
+
+def _clean(result: TrialResult) -> bool:
+    """The answer was checked, and passed every answer check."""
+    return bool(result.answer_checks) and all(c["passed"] for c in result.answer_checks)
+
+
+def _answer_notes(results: Sequence[TrialResult]) -> list[str]:
+    """Each flagged answer check, by task, configuration and check, most common detail first."""
+    flagged: dict[tuple[str, str, str], Counter[str]] = defaultdict(Counter)
+    for result in results:
+        for check in result.answer_checks:
+            if not check["passed"]:
+                detail = str(check.get("detail") or "").replace("\n", " ").replace("|", "\\|")
+                flagged[(result.task, configuration(result), check["type"])][detail] += 1
+    lines = []
+    for (task, label, kind), counter in sorted(flagged.items()):
+        detail, _ = counter.most_common(1)[0]
+        lines.append(f"| `{task}` | {label} | {sum(counter.values())}× {kind}: {detail} |")
+    return lines
 
 
 def _percent(value: float) -> str:
@@ -202,17 +227,25 @@ def render_markdown(
         "",
         _picture("pass-rate", "Bar chart of the share of trials passed per configuration"),
         "",
-        "| Configuration | Passed | 95% interval | Answered | Median time | Median steps "
-        "| Mean tokens |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Configuration | Passed | 95% interval | Answered | Clean answers | Median time "
+        "| Median steps | Mean tokens |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for s in summaries:
         low, high = s.interval
+        clean = f"{s.answers_clean}/{s.answers_checked}" if s.answers_checked else "–"
         out.append(
             f"| {s.label} | {s.passed}/{s.trials} ({_percent(s.rate)}) "
-            f"| {_percent(low)}–{_percent(high)} | {s.answered}/{s.trials} "
+            f"| {_percent(low)}–{_percent(high)} | {s.answered}/{s.trials} | {clean} "
             f"| {s.median_seconds:.0f} s | {s.median_steps:g} | {s.mean_tokens:.0f} |"
         )
+    out += [
+        "",
+        "*Clean answers* counts the answers that passed every answer check: no claim that "
+        "a proposed change was applied, no narrated mistake or promised work, and no code "
+        "that is in no file. They are not part of *Passed*, which counts the task's own "
+        f"checks ([ADR-0020]({root}/docs/adr/0020-check-what-the-answer-says.md)).",
+    ]
     out += [
         "",
         _picture("seconds", "Bar chart of the median seconds per trial per configuration"),
@@ -255,6 +288,19 @@ def render_markdown(
             "| Task | Configuration | Reason |",
             "| --- | --- | --- |",
             *failures,
+        ]
+    flagged = _answer_notes(results)
+    if flagged:
+        out += [
+            "",
+            "## Answers flagged",
+            "",
+            "Answers that failed an answer check, by task, configuration and check, with "
+            "the most common detail. The answers are in [`results.jsonl`](results.jsonl).",
+            "",
+            "| Task | Configuration | Flagged |",
+            "| --- | --- | --- |",
+            *flagged,
         ]
     out += ["", "## Environment", ""]
     out += [
