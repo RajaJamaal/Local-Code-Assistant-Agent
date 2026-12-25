@@ -263,7 +263,10 @@ def test_review_mode_tells_the_model_nothing_is_written_yet(workspace: Path):
         tools["edit_file"].invoke({"file_path": "a.py", "old_text": "", "new_text": "y = 3"}),
         tools["write_file"].invoke({"file_path": "new.py", "content": "z = 4\n"}),
     ]
-    done = " That step is done: the user reviews the change in a diff after you answer."
+    done = (
+        " That step is done: after you answer, the user reviews the change in a diff"
+        " and decides whether to apply it."
+    )
     assert results == [
         "Proposed an edit to 'a.py'." + done,
         "Proposed an addition to the end of 'a.py'." + done,

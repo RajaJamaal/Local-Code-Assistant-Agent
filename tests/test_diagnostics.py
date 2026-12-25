@@ -170,7 +170,8 @@ def test_a_half_done_rename_is_reported_until_every_use_is_changed(workspace: Pa
     reply = edit(tools, "app.py", "import greet", "import welcome")
     assert "app.py line 3: undefined name 'greet'; the line is `print(greet(\"Ada\"))`" in reply
     assert edit(tools, "app.py", 'print(greet("Ada"))', 'print(welcome("Ada"))').endswith(
-        "That step is done: the user reviews the change in a diff after you answer."
+        "That step is done: after you answer, the user reviews the change in a diff "
+        "and decides whether to apply it."
     )
     assert state.problems == []
 
