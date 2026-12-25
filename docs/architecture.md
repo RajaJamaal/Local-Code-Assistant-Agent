@@ -78,5 +78,5 @@ Stop sends `cancel` and ends the request at once. A command (`run_command`, off 
 
 - **Tests without a model.** pytest with a fake chat model, and every test in a temporary folder. Contract tests run each message in `protocol/examples.json` against both the Python and the TypeScript types. The extension has unit tests (`node --test`, jsdom) and integration tests inside VS Code 1.85.0 and stable.
 - **Checks.** ruff, mypy, ESLint and `tsc --strict`; pip-audit and npm audit; Dependabot. `make check` runs what CI runs.
-- **Evaluation with the real model.** `make evals` runs 10 checked tasks 3 times with fixed seeds, in review mode as the extension runs. It records pass rates with 95 % intervals, steps, tokens and time ([report](evals/README.md)).
+- **Evaluation with the real model.** `make evals` runs 10 checked tasks 3 times with fixed seeds, in review mode as the extension runs. It records pass rates with 95 % intervals, steps, tokens and time, and checks what each answer says, apart from the pass rate ([report](evals/README.md), [ADR-0020](adr/0020-check-what-the-answer-says.md)).
 - **Releases.** A `v*` tag builds the wheel, the sdist and the `.vsix` in CI, and attaches them to a GitHub Release with the CHANGELOG's notes (`.github/workflows/release.yml`).

@@ -296,6 +296,48 @@ def test_review_mode_catches_a_stray_proposal():
     assert result.changed == ["m.py", "math"]
 
 
+def _answering(answer: str):
+    def model(trial: Trial) -> FakeChatModel:
+        return FakeChatModel(
+            responses=[
+                action("read_file", file_path="m.py"),
+                action(
+                    "edit_file",
+                    file_path="m.py",
+                    old_text="",
+                    new_text="def add(a, b):\n    return a + b\n",
+                ),
+                final(answer),
+            ]
+        )
+
+    return model
+
+
+def test_the_answer_is_checked_apart_from_the_pass(tmp_path: Path):
+    # ADR-0020: the files are right, so the trial passes; the answer is flagged.
+    review = CONFIG.model_copy(update={"review_changes": True})
+    trial = plan(review, [ADD])[0]
+    result = run_trial(trial, review, _answering("Added add to m.py. The change is now applied."))
+    assert result.passed
+    assert {c["type"]: c["passed"] for c in result.answer_checks} == {
+        "no_applied_claim": False,
+        "no_narration": True,
+        "code_matches_files": True,
+    }
+    clean = run_trial(trial, review, solving_model)
+    assert all(c["passed"] for c in clean.answer_checks)
+
+
+def test_code_in_the_answer_is_checked_against_the_changed_files():
+    review = CONFIG.model_copy(update={"review_changes": True})
+    trial = plan(review, [ADD])[0]
+    right = run_trial(trial, review, _answering("Added:\n\n```python\ndef add(a, b):\n```"))
+    wrong = run_trial(trial, review, _answering("Added:\n\n```python\ndef add(a, b, c):\n```"))
+    assert all(c["passed"] for c in right.answer_checks)
+    assert [c["type"] for c in wrong.answer_checks if not c["passed"]] == ["code_matches_files"]
+
+
 def test_a_wrong_path_fails_the_trial():
     def drifting(trial: Trial) -> FakeChatModel:
         return FakeChatModel(
@@ -388,6 +430,30 @@ def test_the_report_summarizes_per_configuration(tmp_path: Path):
     assert "| `add` | edit | d | 2/2 | 0/2 |" in text
     assert "pytest_passes" in text  # why the failing configuration failed
     assert configuration(results[-1]) == "other:2b · constrained · think off"
+
+
+def test_the_report_counts_clean_answers_and_lists_flagged_ones(tmp_path: Path):
+    results = tmp_path / "results.jsonl"
+    review = CONFIG.model_copy(update={"review_changes": True})
+    list(run(review, [ADD], results, model_factory=_answering("It is now applied.")))
+    recorded = read_results(results)
+    recorded[1].answer_checks = []  # recorded before answer checks existed
+    text = render_markdown(recorded, [ADD], {"models": {}}, review.model_dump())
+    assert "| fake:1b · constrained · review | 2/2 (100%) | 34%–100% | 2/2 | 0/1 |" in text
+    assert "## Answers flagged" in text
+    assert (
+        "| `add` | fake:1b · constrained · review | 1× no_applied_claim: says 'is now applied'"
+        in text
+    )
+
+
+def test_a_report_without_answer_checks_shows_none(tmp_path: Path):
+    results = _results(tmp_path)
+    for result in results:
+        result.answer_checks = []
+    text = render_markdown(results, [ADD], {"models": {}}, CONFIG.model_dump())
+    assert "| fake:1b · constrained | 2/2 (100%) | 34%–100% | 2/2 | – |" in text
+    assert "## Answers flagged" not in text
 
 
 def test_the_report_and_its_charts_are_written(tmp_path: Path):

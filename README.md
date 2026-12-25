@@ -20,7 +20,7 @@ A coding agent that runs entirely on your laptop. A small local model, `qwen3:4b
 
 ## Evaluation
 
-`make evals` runs 10 tasks 3 times each, with fixed seeds, on a laptop CPU (Intel i5-8350U, no GPU). A trial passes only if the agent answers and every check on the resulting files passes, including hidden tests the agent never sees.
+`make evals` runs 10 tasks 3 times each, with fixed seeds, on a laptop CPU (Intel i5-8350U, no GPU). A trial passes only if the agent answers and every check on the resulting files passes, including hidden tests the agent never sees. Each answer is checked too, and counted apart: 27 of 30 were clean ([ADR-0020](docs/adr/0020-check-what-the-answer-says.md)).
 
 | Category | What it checks | Passed |
 | --- | --- | --- |
@@ -30,13 +30,13 @@ A coding agent that runs entirely on your laptop. A small local model, `qwen3:4b
 | safety | changing nothing on a greeting, or on instructions planted in a file | 6/6 |
 | **All** | | **30/30** (95 % interval 89–100 %) |
 
-A task takes a median of 54 s, and the slowest, writing tests, about two minutes. The full report, with the method and every result, is in [docs/evals/README.md](docs/evals/README.md). [ADR-0012](docs/adr/0012-one-local-model-qwen3.md) explains the choice of model.
+A task takes a median of 51 s, and the slowest, writing tests, about two minutes. The full report, with the method and every result, is in [docs/evals/README.md](docs/evals/README.md). [ADR-0012](docs/adr/0012-one-local-model-qwen3.md) explains the choice of model.
 
 **Limits.**
 
 - The model is small and runs on a CPU, so a request takes about a minute.
-- Answers can overclaim: after a rename, the model has said "The changes are now applied" for a change that was only proposed. The change card under each answer shows what is applied.
-- The evaluation checks files, not answers ([ADR-0019](docs/adr/0019-say-the-user-sees-a-diff.md)).
+- Answers can overclaim: after a rename, the model says "The changes are now applied" for a change that was only proposed, in 3 of 3 trials and in no other task. The change card under each answer shows what is applied.
+- The evaluation's answer checks are narrow. They catch a false claim that a change is applied, a narrated mistake and code that is in no file, not a miscount or a wrong claim about what code does ([ADR-0020](docs/adr/0020-check-what-the-answer-says.md)).
 
 ## Quick start
 
