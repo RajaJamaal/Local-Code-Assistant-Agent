@@ -466,4 +466,4 @@ Decided:
 | 9 release | `chore/release-prep` | [#30](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/30) | Merged; [v0.2.0](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/releases/tag/v0.2.0) released 2026-12-20 |
 | After 0.2.0 | `docs/post-release` | [#31](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/31) | Merged |
 | After 0.2.0 | `feat/evals-answer-checks` | [#32](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/32) | Merged |
-| After 0.2.0 | `fix/review-answer-overclaim` | to be opened | In progress |
+| After 0.2.0 | `fix/review-answer-overclaim` | [#38](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/38) | In review |
