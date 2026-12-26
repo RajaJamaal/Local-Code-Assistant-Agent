@@ -83,3 +83,20 @@ test('a newer server may add fields to a result', () => {
   assert.equal(isResultOf('cancel', result), true);
   assert.equal(isResultOf('cancel', result, true), false);
 });
+
+test('a chat result\'s problems are optional, since older servers send none, and each is text', () => {
+  const result = {
+    success: true,
+    response: 'Done.',
+    cancelled: false,
+    steps: 1,
+    toolErrors: 0,
+    filesWritten: [],
+    changes: [],
+    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    elapsedSeconds: 1,
+  };
+  assert.ok(isResultOf('chat', result, true), 'an older server sends no problems');
+  assert.ok(isResultOf('chat', { ...result, problems: ['a.py line 1: undefined name'] }, true));
+  assert.ok(!isResultOf('chat', { ...result, problems: [42] }), 'each problem is text');
+});

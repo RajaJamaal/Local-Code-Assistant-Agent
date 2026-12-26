@@ -140,6 +140,7 @@
             },
             { "path": "tests/test_math_ops.py", "content": "from math_ops import add\n\n\ndef test_add():\n    assert add(2, 3) == 5\n" }
           ],
+          "problems": [],
           "usage": { "inputTokens": 708, "outputTokens": 93, "totalTokens": 801 },
           "elapsedSeconds": 21.7
         }
@@ -161,6 +162,7 @@
           "toolErrors": 0,
           "filesWritten": [],
           "changes": [],
+          "problems": [],
           "usage": { "inputTokens": 0, "outputTokens": 0, "totalTokens": 0 },
           "elapsedSeconds": 0.01
         }
@@ -193,6 +195,7 @@
           "toolErrors": 0,
           "filesWritten": [],
           "changes": [],
+          "problems": [],
           "usage": { "inputTokens": 314, "outputTokens": 12, "totalTokens": 326 },
           "elapsedSeconds": 6.2
         }

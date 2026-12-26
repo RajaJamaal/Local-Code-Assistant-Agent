@@ -148,6 +148,7 @@ def test_a_chat_streams_text_and_events_then_returns_its_result(workspace: Path)
         assert result["response"] == "Wrote a.txt for you."
         assert result["filesWritten"] == []
         assert result["changes"] == [{"path": "a.txt", "content": "A"}]
+        assert result["problems"] == []
         text = h.notifications("chat/text")
         assert len(text) > 1 and all(t["chatId"] == 7 for t in text)
         assert "".join(t["delta"] for t in text) == "Wrote a.txt for you."
@@ -182,6 +183,22 @@ def test_a_failed_chat_says_why_in_its_result_and_its_failure_event(workspace: P
         failure = h.notifications("chat/event")[-1]
         assert failure["kind"] == "failure"
         assert failure["data"]["code"] == "ollama_unreachable"
+
+    run(scenario)
+
+
+def test_a_chat_result_lists_the_problems_its_changes_leave(workspace: Path):
+    async def scenario():
+        h = Harness(action("write_file", file_path="a.py", content="print(nope)\n"), final("Done."))
+        await h.initialize(workspace)
+        h.send(1, "chat", {"prompt": "Create a.py"})
+        result = (await h.reply(1))["result"]
+        ChatResult.model_validate(result)
+        problem = "a.py line 1: undefined name 'nope'; the line is `print(nope)`"
+        assert result["problems"] == [problem]
+        assert result["response"].endswith(
+            f"These problems remain in the changed code:\n- {problem}"
+        )
 
     run(scenario)
 

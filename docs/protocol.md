@@ -37,7 +37,7 @@ editor                                   lca serve --stdio
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `initialize` | `workspace` (an existing folder; required), `model` (default `qwen3:4b`), `strategy` (`constrained` or `native`), `temperature` (0 to 2, default 0.1), `allowCommands` (default false), `ollamaUrl`, `warmUp` (default true), `reviewChanges` (default true) | `protocolVersion`, `serverVersion`, `workspace` (resolved), `tools` |
-| `chat` | `prompt` (required, not empty), `context`, and optionally `model`, `strategy` and `temperature` to override the `initialize` values for this chat | `success`, `response`, `error`, `errorCode`, `cancelled`, `steps`, `toolErrors`, `filesWritten`, `changes`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`), `elapsedSeconds` |
+| `chat` | `prompt` (required, not empty), `context`, and optionally `model`, `strategy` and `temperature` to override the `initialize` values for this chat | `success`, `response`, `error`, `errorCode`, `cancelled`, `steps`, `toolErrors`, `filesWritten`, `changes`, `problems`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`), `elapsedSeconds` |
 | `cancel` | `id`: the request id of the chat to stop | `cancelled`: false if no chat with that id is running |
 | `approval/respond` | `approvalId`, `approved` | `{}` |
 | `shutdown` | none | `null` |
@@ -46,6 +46,7 @@ Notes:
 
 - **`warmUp`** loads the model and processes the system prompt as soon as `initialize` returns, with the same settings the chats use. Ollama keeps the model loaded for 30 minutes after the last request (`keep_alive`), and caches the system prompt, so a chat then starts without the cold-start cost.
 - **`reviewChanges`** keeps the workspace unchanged: each file the agent writes or edits comes back in the result's `changes` as `{path, original, content}`, for the editor to show and apply (ADR-0006). `original` is the content the agent read before its first change, and is absent for a new file. Within a chat the agent reads its own proposed changes back. `filesWritten` is then empty. With `reviewChanges: false` the agent writes the files and lists them in `filesWritten`.
+- **`problems`** lists the problems the agent's changes leave in Python code, such as an import of a name the changed file no longer defines (ADR-0014). The response ends with the same list, after "These problems remain in the changed code:", so that a client that shows only the text still tells the user. The list lets an editor show them beside the changes without parsing text. It is empty when there are none, and was added without a version change.
 - **`allowCommands`** adds `run_command` to the tools (ADR-0008). Every command still needs the user's approval through `approval/requested`.
 - **A cancelled chat** still answers its `chat` request: `success` false, `cancelled` true and `error` "Stopped by the user.". The model request is aborted, and Ollama stops generating.
 - **A failed chat** (the model is unreachable, or the step limit is reached) is a normal result with `success` false and an `error`, not a JSON-RPC error. JSON-RPC errors are for messages the server cannot act on.
