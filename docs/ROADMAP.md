@@ -470,4 +470,4 @@ Decided:
 | After 0.2.0 | `docs/post-release` | [#31](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/31) | Merged |
 | After 0.2.0 | `feat/evals-answer-checks` | [#32](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/32) | Merged |
 | After 0.2.0 | `fix/review-answer-overclaim` | [#38](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/38) | Merged |
-| After 0.2.0 | `fix/nul-in-file-content` | to be opened | In progress |
+| After 0.2.0 | `fix/nul-in-file-content` | [#39](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/39) | In review |
