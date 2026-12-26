@@ -39,7 +39,7 @@ flowchart LR
    - `list_directory` on `.`
    - `read_file` on `math_ops.py`
    - `edit_file` adding the function at the end.
-4. **The change is proposed, not written** ([ADR-0006](adr/0006-review-changes-before-applying.md)). The tool replies "Proposed an addition to the end of 'math_ops.py'. That step is done: after you answer, the user reviews the change in a diff and decides whether to apply it." ([ADR-0018](adr/0018-say-a-proposed-change-is-done.md), [ADR-0019](adr/0019-say-the-user-sees-a-diff.md)). Later steps read the proposed content.
+4. **The change is proposed, not written** ([ADR-0006](adr/0006-review-changes-before-applying.md)). The tool replies "Proposed an addition to the end of 'math_ops.py'. That step is done: the user reviews the change in a diff after you answer." ([ADR-0018](adr/0018-say-a-proposed-change-is-done.md), [ADR-0019](adr/0019-say-the-user-sees-a-diff.md)). Later steps read the proposed content.
 5. **The Python checks run** on every changed file and the files that import from it. A problem the task introduced is reported with its line, and while one remains the model cannot give its final answer ([ADR-0014](adr/0014-cache-the-gate-and-hold-the-answer.md), [ADR-0017](adr/0017-measure-review-mode.md)).
 6. **The answer streams** into the sidebar as `chat/text` notifications. The `chat` result carries the proposed changes.
 7. **The user reviews.** Each change opens in VS Code's diff editor with Apply and Reject. An applied change is a `WorkspaceEdit`, so Ctrl+Z undoes it and unsaved edits are respected.

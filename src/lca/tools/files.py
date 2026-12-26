@@ -172,11 +172,10 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
             # path that does not exist (ADR-0018). "Successfully" made
             # phi4-mini tell the user a file was updated, so it stays out.
             # Not told of the diff, it copied the whole file into its answer
-            # and got it wrong there (ADR-0019). Not told who applies the
-            # change, it ended a rename "The changes are now applied" (ADR-0021).
+            # and got it wrong there (ADR-0019).
             message = (
-                f"{proposed} That step is done: after you answer, the user "
-                "reviews the change in a diff and decides whether to apply it."
+                f"{proposed} That step is done: "
+                "the user reviews the change in a diff after you answer."
             )
         else:
             message = written

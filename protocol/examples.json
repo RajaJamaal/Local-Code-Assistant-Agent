@@ -91,7 +91,7 @@
           "chatId": 2,
           "kind": "tool_result",
           "step": 1,
-          "data": { "name": "edit_file", "ok": true, "output": "Proposed an addition to the end of 'math_ops.py'. That step is done: after you answer, the user reviews the change in a diff and decides whether to apply it." }
+          "data": { "name": "edit_file", "ok": true, "output": "Proposed an addition to the end of 'math_ops.py'. That step is done: the user reviews the change in a diff after you answer." }
         }
       }
     },
