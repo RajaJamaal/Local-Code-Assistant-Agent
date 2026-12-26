@@ -25,3 +25,4 @@ Each record explains one significant decision: its context, what was decided, th
 | [0019](0019-say-the-user-sees-a-diff.md) | Tell the model that the user sees its change in a diff | Accepted | 9 prerequisite |
 | [0020](0020-check-what-the-answer-says.md) | Check what the answer says, and report it apart from the pass rate | Accepted | After 0.2.0 |
 | [0021](0021-keep-the-review-reply.md) | Keep the review reply, and leave the overclaim to the change card | Accepted | After 0.2.0 |
+| [0022](0022-refuse-a-nul-character.md) | Refuse file text that has a NUL character | Accepted | After 0.2.0 |
