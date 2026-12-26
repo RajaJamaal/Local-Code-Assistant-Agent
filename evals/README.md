@@ -12,7 +12,7 @@ uv run lca eval run --config evals/comparisons/2026-12-model-choice.yaml \
   --out docs/evals/2026-12-model-choice                           # the model comparison
 ```
 
-`make evals` takes about 30 minutes on the laptop, and `make evals-quick` about 10. Keep the laptop awake: a trial that spans a suspend is not a fair measurement. A run can be stopped with Ctrl+C and resumed, and finished trials are kept. So after changing the agent, delete `docs/evals/results.jsonl` to measure the new code; the run says when its results predate the current commit. Only one run at a time can write a results folder. The models in the config must already be installed (`ollama list`), because the run never downloads one.
+`make evals` takes about 50 minutes on the laptop, and `make evals-quick` about 10. Keep the laptop awake: a trial that spans a suspend is not a fair measurement. A run can be stopped with Ctrl+C and resumed, and finished trials are kept. So after changing the agent, delete `docs/evals/results.jsonl` to measure the new code; the run says when its results predate the current commit. Only one run at a time can write a results folder. The models in the config must already be installed (`ollama list`), because the run never downloads one.
 
 ## What a run does
 
