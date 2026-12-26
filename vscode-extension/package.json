@@ -83,6 +83,12 @@
         "command": "localCodeAssistant.undoApply",
         "title": "Undo Applied Changes",
         "category": "Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.nextChange",
+        "title": "Next Proposed File",
+        "category": "Local Code Assistant",
+        "icon": "$(arrow-down)"
       }
     ],
     "viewsContainers": {
@@ -161,6 +167,11 @@
           "command": "localCodeAssistant.rejectChange",
           "when": "resourceScheme == lca-proposed",
           "group": "navigation@2"
+        },
+        {
+          "command": "localCodeAssistant.nextChange",
+          "when": "resourceScheme == lca-proposed",
+          "group": "navigation@3"
         }
       ],
       "commandPalette": [
@@ -170,6 +181,10 @@
         },
         {
           "command": "localCodeAssistant.rejectChange",
+          "when": "resourceScheme == lca-proposed"
+        },
+        {
+          "command": "localCodeAssistant.nextChange",
           "when": "resourceScheme == lca-proposed"
         },
         {

@@ -57,6 +57,9 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
       ),
       vscode.commands.registerCommand('localCodeAssistant.undoApply', (setId: unknown) =>
         this.undoApply(typeof setId === 'string' ? setId : undefined)
+      ),
+      vscode.commands.registerCommand('localCodeAssistant.nextChange', (target: unknown) =>
+        this.next(this.idFrom(target))
       )
     );
   }
@@ -90,6 +93,26 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
     const left = exists ? target : right.with({ query: 'empty' });
     const label = change.original === undefined ? 'new file' : 'proposed';
     await vscode.commands.executeCommand('vscode.diff', left, right, `${change.path} (${label})`, { preview: true });
+  }
+
+  /**
+   * Opens the diff of the next file in the same change set that waits for review, after
+   * `id` and wrapping round, so a set can be reviewed without leaving the diff editor
+   * (UX-5). Resolves to the change opened, if any.
+   */
+  async next(id: string | undefined): Promise<string | undefined> {
+    const current = id ? this.store.get(id) : undefined;
+    if (!current) return undefined;
+    const set = this.store.inSet(current.setId);
+    const start = set.findIndex((change) => change.id === current.id);
+    const after = [...set.slice(start + 1), ...set.slice(0, start)];
+    const next = after.find((change) => change.status === 'pending');
+    if (!next) {
+      vscode.window.showInformationMessage('No other file in this change set waits for review.');
+      return undefined;
+    }
+    await this.review(next.id);
+    return next.id;
   }
 
   /** Applies one change after checking for conflicts. Resolves to whether it was applied. */
@@ -246,12 +269,19 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
     return real ? vscode.Uri.file(real) : undefined;
   }
 
-  /** A change id from a command argument: an id, or the URI of the active diff editor. */
+  /**
+   * A change id from a command argument: an id, or a proposal's URI, as a button in the
+   * diff editor's title passes it. Without one, the proposal in the active editor or tab.
+   */
   private idFrom(target: unknown): string | undefined {
     if (target instanceof vscode.Uri) return target.scheme === PROPOSED_SCHEME ? changeIdOf(target.path) : undefined;
     if (typeof target === 'string') return asId(target);
     const active = vscode.window.activeTextEditor?.document.uri;
-    return active?.scheme === PROPOSED_SCHEME ? changeIdOf(active.path) : undefined;
+    if (active?.scheme === PROPOSED_SCHEME) return changeIdOf(active.path);
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    return tab instanceof vscode.TabInputTextDiff && tab.modified.scheme === PROPOSED_SCHEME
+      ? changeIdOf(tab.modified.path)
+      : undefined;
   }
 
   private async closeDiff(change: ProposedChange): Promise<void> {

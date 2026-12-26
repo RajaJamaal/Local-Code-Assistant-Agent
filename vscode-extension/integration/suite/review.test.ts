@@ -45,7 +45,8 @@ test('the extension activates in the test workspace', async () => {
   assert.ok(extension, 'the extension is installed');
   await extension.activate();
   const commands = await vscode.commands.getCommands(true);
-  for (const command of ['runQuery', 'applyChange', 'rejectChange', 'applyAllChanges', 'rejectAllChanges']) {
+  const expected = ['runQuery', 'applyChange', 'rejectChange', 'applyAllChanges', 'rejectAllChanges', 'undoApply', 'nextChange'];
+  for (const command of expected) {
     assert.ok(commands.includes(`localCodeAssistant.${command}`), command);
   }
 });
@@ -152,6 +153,43 @@ test('the diff editor shows the file and the proposal', async () => {
     .flatMap((group) => group.tabs)
     .some((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.toString() === input.modified.toString());
   assert.strictEqual(stillOpen, false, 'the diff closes once applied');
+});
+
+/** The proposal shown by the active diff editor. */
+function activeProposal(): string {
+  const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+  assert.ok(tab?.input instanceof vscode.TabInputTextDiff, 'a diff editor is open');
+  const modified = (tab.input as vscode.TabInputTextDiff).modified;
+  assert.strictEqual(modified.scheme, 'lca-proposed');
+  return modified.path;
+}
+
+test('Next proposed file goes through the set in the diff editor, and says when none is left', async () => {
+  const result = await propose();
+  const id = changeId(result, 'a.py');
+  await vscode.commands.executeCommand('localCodeAssistant.reviewChange', id);
+  assert.match(activeProposal(), /\/a\.py$/);
+  await vscode.commands.executeCommand('localCodeAssistant.nextChange');
+  assert.match(activeProposal(), /\/pkg\/new\.py$/, 'the next file of the set');
+  await vscode.commands.executeCommand('localCodeAssistant.nextChange');
+  assert.match(activeProposal(), /\/a\.py$/, 'round to the first again');
+
+  await vscode.commands.executeCommand('localCodeAssistant.applyChange', id);
+  await vscode.commands.executeCommand('localCodeAssistant.reviewChange', changeId(result, 'pkg/new.py'));
+  const window = vscode.window as unknown as Record<string, unknown>;
+  const original = window.showInformationMessage;
+  const told: string[] = [];
+  window.showInformationMessage = async (message: string) => {
+    told.push(message);
+    return undefined;
+  };
+  try {
+    await vscode.commands.executeCommand('localCodeAssistant.nextChange');
+  } finally {
+    window.showInformationMessage = original;
+  }
+  assert.deepStrictEqual(told, ['No other file in this change set waits for review.']);
+  assert.match(activeProposal(), /\/pkg\/new\.py$/, 'it stays on the last one');
 });
 
 test('Undo apply restores the files of a set as they were, and the changes wait again', async () => {
