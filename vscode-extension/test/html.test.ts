@@ -140,17 +140,80 @@ test('proposed changes are listed with their actions, and their paths escaped', 
   ).window.document;
   assert.equal(doc.querySelectorAll('img').length, 0);
   const rows = [...doc.querySelectorAll('.change')];
-  assert.equal(rows[0].querySelector('.change-path')?.textContent, XSS_NAME);
+  assert.equal(rows[0].querySelector('.change-name')?.textContent, XSS_NAME);
+  assert.equal(rows[0].querySelector('.change-path')?.getAttribute('title'), XSS_NAME);
   const actions = (row: Element) => [...row.querySelectorAll('button')].map((b) => b.getAttribute('data-action'));
-  assert.deepEqual(actions(rows[0]), ['reviewChange', 'applyChange', 'rejectChange']);
+  // The one change still waiting is applied from the header, so its row offers Review alone.
+  assert.deepEqual(actions(rows[0]), ['reviewChange']);
   assert.deepEqual(actions(rows[1]), ['openChange']);
   assert.deepEqual(actions(rows[2]), []);
   assert.match(rows[2].textContent ?? '', /expired/);
-  assert.equal(doc.querySelectorAll('[data-action="applyAll"]').length, 1);
+  const header = doc.querySelector('.changes-header');
+  assert.deepEqual(
+    [...(header?.querySelectorAll('button') ?? [])].map((b) => [b.textContent, b.getAttribute('aria-label')]),
+    [
+      ['Apply', `Apply: ${XSS_NAME}`],
+      ['Reject', `Reject: ${XSS_NAME}`],
+    ]
+  );
 });
 
-test('Apply all appears only with more than one pending change', () => {
-  const one = new JSDOM(renderChanges([{ id: 'xs1-1', path: 'a.py', isNew: false, status: 'pending' }], 'xs1')).window.document;
-  assert.equal(one.querySelectorAll('[data-action="applyAll"]').length, 0);
+// UX-5: the set is reviewed as a whole, with one primary button.
+test('the change card totals the files and lines, and has one primary button', () => {
+  const doc = new JSDOM(
+    renderChanges(
+      [
+        { id: 'xs1-1', path: 'src/pkg/math_ops.py', isNew: false, status: 'pending', added: 2, removed: 1 },
+        { id: 'xs1-2', path: 'tests/test_math_ops.py', isNew: true, status: 'pending', added: 5, removed: 0 },
+      ],
+      'xs1'
+    )
+  ).window.document;
+  const totals = doc.querySelector('.change-totals');
+  assert.equal(totals?.querySelector('[aria-hidden="true"]')?.textContent, '+7 −1');
+  assert.match(totals?.textContent ?? '', /^2 files · /);
+  assert.equal(totals?.querySelector('.visually-hidden')?.textContent, '7 lines added, 1 removed');
+  const first = doc.querySelector('.change');
+  assert.equal(first?.querySelector('.change-name')?.textContent, 'math_ops.py');
+  assert.equal(first?.querySelector('.change-folder')?.textContent, 'src/pkg');
+  assert.equal(first?.querySelector('.change-stat .visually-hidden')?.textContent, '2 lines added, 1 removed');
+  const buttons = [...doc.querySelectorAll('button')];
+  const primary = buttons.filter((b) => !b.classList.contains('secondary'));
+  assert.deepEqual(
+    primary.map((b) => [b.textContent, b.getAttribute('data-action'), b.getAttribute('aria-label')]),
+    [['Apply all', 'applyAll', 'Apply all: 2 changes']]
+  );
+  assert.equal(buttons.length, 2 + 3 * 2, 'Apply all, Reject all, and Review, Apply, Reject for each file');
+  assert.equal(doc.querySelector('.change-problems'), null);
+});
+
+test('history from before the line counts shows no counts', () => {
+  const doc = new JSDOM(renderChanges([{ id: 'xs1-1', path: 'a.py', isNew: false, status: 'applied' }], 'xs1')).window
+    .document;
+  assert.equal(doc.querySelector('.change-stat'), null);
+  assert.equal(doc.querySelector('.change-totals')?.textContent, '1 file');
+  assert.equal(doc.querySelectorAll('.changes-header button').length, 0, 'nothing waits, so no set buttons');
   assert.equal(renderChanges([], 'xs1'), '');
+});
+
+test('problems the changes leave are shown, and the primary button says "anyway"', () => {
+  const problems = ['tests/test_math_ops.py line 1: imports subtract from math_ops, which does not define subtract', XSS_NAME];
+  const changes = [
+    { id: 'xs1-1', path: 'math_ops.py', isNew: false, status: 'pending' as const, added: 1, removed: 1 },
+    { id: 'xs1-2', path: 'tests/test_math_ops.py', isNew: false, status: 'pending' as const, added: 1, removed: 1 },
+  ];
+  const doc = new JSDOM(renderChanges(changes, 'xs1', { problems })).window.document;
+  const warning = doc.querySelector('.change-problems');
+  assert.match(warning?.querySelector('strong')?.textContent ?? '', /2 problems remain in the changed code$/);
+  assert.deepEqual([...(warning?.querySelectorAll('li') ?? [])].map((li) => li.textContent), problems);
+  assert.equal(doc.querySelectorAll('img').length, 0, 'problems are escaped');
+  assert.equal(doc.querySelector('[data-action="applyAll"]')?.textContent, 'Apply all anyway');
+
+  const one = new JSDOM(renderChanges(changes.slice(0, 1), 'xs1', { problems: problems.slice(0, 1) })).window.document;
+  assert.match(one.querySelector('.change-problems strong')?.textContent ?? '', /1 problem remains/);
+  assert.equal(one.querySelector('[data-action="applyAll"]')?.textContent, 'Apply anyway');
+
+  const settled = changes.map((c) => ({ ...c, status: 'applied' as const }));
+  const done = new JSDOM(renderChanges(settled, 'xs1', { problems })).window.document;
+  assert.equal(done.querySelector('.change-problems'), null, 'shown only while a change waits');
 });

@@ -42,6 +42,15 @@ test('each request becomes a set of pending changes with unique ids', () => {
   assert.deepEqual([summarize(first[0]).added, summarize(first[0]).removed], [1, 1], 'a changed line');
 });
 
+test('a set keeps the problems its changes leave', () => {
+  const store = new ChangeStore('abc');
+  const [withProblems] = store.add('/w', [edit], ['a.py line 1: undefined name']);
+  const [clean] = store.add('/w', [created]);
+  assert.deepEqual(store.problemsOf(withProblems.setId), ['a.py line 1: undefined name']);
+  assert.deepEqual(store.problemsOf(clean.setId), []);
+  assert.deepEqual(store.problemsOf('unknown'), []);
+});
+
 test('stores in different sessions do not reuse ids', () => {
   assert.notEqual(new ChangeStore().add('/w', [edit])[0].id, new ChangeStore('other').add('/w', [edit])[0].id);
 });

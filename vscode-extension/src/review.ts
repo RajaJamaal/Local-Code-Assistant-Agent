@@ -21,6 +21,9 @@ import {
 } from './lib/changes';
 import { resolveTargetInsideRoot } from './lib/paths';
 
+/** The problems a confirmation lists before "and n more". */
+const MAX_PROBLEMS_SHOWN = 5;
+
 export class ChangeReview implements vscode.TextDocumentContentProvider {
   constructor(
     private readonly store: ChangeStore,
@@ -118,9 +121,25 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
     void this.closeDiff(change);
   }
 
-  /** Applies every pending change of one request, or of all requests. */
+  /**
+   * Applies every pending change of one request, or of all requests. When the changes
+   * leave problems in Python code (ADR-0014), it asks first, and says how many.
+   */
   async applyAll(setId?: string): Promise<void> {
     const changes = this.pendingIn(setId);
+    if (!changes.length) return;
+    const problems = [...new Set(changes.map((c) => c.setId))].flatMap((id) => this.store.problemsOf(id));
+    if (problems.length) {
+      const anyway = changes.length > 1 ? 'Apply All Anyway' : 'Apply Anyway';
+      const shown = problems.slice(0, MAX_PROBLEMS_SHOWN).join('\n');
+      const more = problems.length > MAX_PROBLEMS_SHOWN ? `\nand ${problems.length - MAX_PROBLEMS_SHOWN} more` : '';
+      const choice = await vscode.window.showWarningMessage(
+        `${problems.length === 1 ? '1 problem remains' : `${problems.length} problems remain`} in the changed code.`,
+        { modal: true, detail: shown + more },
+        anyway
+      );
+      if (choice !== anyway) return;
+    }
     let applied = 0;
     for (const change of changes) {
       if (await this.apply(change.id)) applied++;

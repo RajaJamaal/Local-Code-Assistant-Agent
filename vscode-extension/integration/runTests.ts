@@ -16,11 +16,14 @@ import * as os from 'os';
 import * as path from 'path';
 import { runTests } from '@vscode/test-electron';
 
-/** The mock model's replies for every chat: read a file, change it, create one, answer. */
+/**
+ * The mock model's replies for every chat: read a file, change it, create one, answer.
+ * The new file imports a name `a.py` does not define, so the changes leave a problem.
+ */
 const SCRIPT = [
   { action: 'read_file', file_path: 'a.py' },
   { action: 'write_file', file_path: 'a.py', content: 'x = 2\n' },
-  { action: 'write_file', file_path: 'pkg/new.py', content: 'y = 3\n' },
+  { action: 'write_file', file_path: 'pkg/new.py', content: 'from a import y\n' },
   { action: 'final_answer', answer: 'Changed a.py and created pkg/new.py.' },
 ];
 

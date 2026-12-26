@@ -44,6 +44,8 @@ export function summarize(change: ProposedChange): ChangeSummary {
 
 export class ChangeStore {
   private readonly changes = new Map<string, ProposedChange>();
+  /** The problems each set's changes leave in Python code (ADR-0014), by set id. */
+  private readonly problems = new Map<string, string[]>();
   private nextSet = 1;
 
   /**
@@ -53,9 +55,10 @@ export class ChangeStore {
   constructor(private readonly prefix = Date.now().toString(36)) {}
   private readonly listeners: Array<(change: ProposedChange) => void> = [];
 
-  /** Adds the changes of one request and returns them, all pending. */
-  add(root: string, changes: readonly FileChange[]): ProposedChange[] {
+  /** Adds the changes of one request and the problems they leave, and returns them, all pending. */
+  add(root: string, changes: readonly FileChange[], problems: readonly string[] = []): ProposedChange[] {
     const setId = `${this.prefix}s${this.nextSet++}`;
+    if (problems.length) this.problems.set(setId, [...problems]);
     return changes.map((change, index) => {
       const proposed: ProposedChange = {
         path: change.path,
@@ -73,6 +76,11 @@ export class ChangeStore {
 
   get(id: string): ProposedChange | undefined {
     return this.changes.get(id);
+  }
+
+  /** The problems a set's changes leave in Python code; empty if none. */
+  problemsOf(setId: string): readonly string[] {
+    return this.problems.get(setId) ?? [];
   }
 
   /** The changes of one request, in the order proposed. */

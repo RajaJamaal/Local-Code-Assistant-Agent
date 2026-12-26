@@ -62,44 +62,124 @@ const STATUS_LABELS: Record<ChangeSummary['status'], string> = {
   expired: 'expired: the window was reloaded',
 };
 
-/** A row action. Its accessible name carries the file, so a list of them is not ten "Apply" buttons (UX-4). */
+/**
+ * A row action, styled as secondary: the card's one primary button is in its header.
+ * Its accessible name carries the file, so a list of them is not ten "Apply" buttons (UX-4).
+ */
 function changeButton(action: string, id: string, label: string, path: string): string {
   return (
-    `<button type="button" class="change-action" data-action="${action}" data-id="${escapeHtml(id)}"` +
+    `<button type="button" class="change-action secondary" data-action="${action}" data-id="${escapeHtml(id)}"` +
     ` aria-label="${escapeHtml(`${label} ${path}`)}">${label}</button>`
   );
 }
 
-/** The files an answer proposes to change, each with its status and actions. */
-export function renderChanges(changes: readonly ChangeSummary[], setId: string | undefined): string {
+/** A button for the whole set: Apply all, Reject all. */
+function setButton(action: string, setId: string, label: string, name: string, primary: boolean): string {
+  return (
+    `<button type="button" class="change-action${primary ? '' : ' secondary'}" data-action="${action}"` +
+    ` data-set="${escapeHtml(setId)}" aria-label="${escapeHtml(name)}">${escapeHtml(label)}</button>`
+  );
+}
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * Lines added and removed, as `+3 −1`; a screen reader hears "3 lines added, 1 removed".
+ * Empty for history saved before the counts existed.
+ */
+function renderStat(added: number | undefined, removed: number | undefined): string {
+  if (typeof added !== 'number' || typeof removed !== 'number') return '';
+  return (
+    `<span class="change-stat"><span aria-hidden="true"><span class="added">+${added}</span> ` +
+    `<span class="removed">−${removed}</span></span>` +
+    `<span class="visually-hidden">${plural(added, 'line')} added, ${removed} removed</span></span>`
+  );
+}
+
+/** A path as its file name, with the folder after it in a quieter colour, as VS Code lists files. */
+function renderPath(path: string): string {
+  const slash = path.lastIndexOf('/');
+  const name = path.slice(slash + 1);
+  const folder = slash > 0 ? ` <span class="change-folder">${escapeHtml(path.slice(0, slash))}</span>` : '';
+  return `<span class="change-path" title="${escapeHtml(path)}"><span class="change-name">${escapeHtml(name)}</span>${folder}</span>`;
+}
+
+export interface ChangeCardOptions {
+  /**
+   * Problems the changes leave in Python code (ADR-0014). They are shown while a change
+   * waits for review, and the primary button then says "anyway".
+   */
+  problems?: readonly string[];
+}
+
+/**
+ * The change set an answer proposes, reviewed as a whole (UX-5): a header with the files'
+ * count, the lines added and removed, and one primary button for the whole set; the
+ * problems the changes leave; then a row per file with its status and secondary actions.
+ * A single file waiting for review is applied or rejected from the header, so its row
+ * offers only Review.
+ */
+export function renderChanges(
+  changes: readonly ChangeSummary[],
+  setId: string | undefined,
+  options: ChangeCardOptions = {}
+): string {
   if (!changes.length) return '';
-  const pending = changes.some((c) => c.status === 'pending');
-  const all =
-    pending && setId && changes.length > 1
-      ? `<span class="change-all">` +
-        `<button type="button" class="change-action" data-action="applyAll" data-set="${escapeHtml(setId)}">Apply all</button>` +
-        `<button type="button" class="change-action secondary" data-action="rejectAll" data-set="${escapeHtml(setId)}">Reject all</button>` +
-        `</span>`
-      : '';
+  const waiting = changes.filter((c) => c.status === 'pending');
+  const problems = waiting.length ? (options.problems ?? []).filter((p) => typeof p === 'string') : [];
+
+  let all = '';
+  if (waiting.length && setId) {
+    const many = waiting.length > 1;
+    const anyway = problems.length ? ' anyway' : '';
+    const apply = `${many ? 'Apply all' : 'Apply'}${anyway}`;
+    const reject = many ? 'Reject all' : 'Reject';
+    const names = many ? `${waiting.length} changes` : waiting[0].path;
+    all =
+      `<span class="change-all">` +
+      setButton('applyAll', setId, apply, `${apply}: ${names}`, true) +
+      setButton('rejectAll', setId, reject, `${reject}: ${names}`, false) +
+      `</span>`;
+  }
+
+  const counted = changes.every((c) => typeof c.added === 'number' && typeof c.removed === 'number');
+  const total = (key: 'added' | 'removed') => changes.reduce((sum, c) => sum + (c[key] ?? 0), 0);
+  const totals =
+    `<span class="change-totals">${plural(changes.length, 'file')}` +
+    `${counted ? ` · ${renderStat(total('added'), total('removed'))}` : ''}</span>`;
+
+  const warning = problems.length
+    ? `<div class="change-problems" role="note"><strong>` +
+      `<span aria-hidden="true">⚠ </span>${plural(problems.length, 'problem')} ` +
+      `${problems.length === 1 ? 'remains' : 'remain'} in the changed code</strong>` +
+      `<ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul></div>`
+    : '';
+
   const rows = changes
     .map((change) => {
-      const actions =
-        change.status === 'pending'
-          ? changeButton('reviewChange', change.id, 'Review', change.path) +
+      let actions = '';
+      if (change.status === 'pending') {
+        actions = changeButton('reviewChange', change.id, 'Review', change.path);
+        if (waiting.length > 1) {
+          actions +=
             changeButton('applyChange', change.id, 'Apply', change.path) +
-            changeButton('rejectChange', change.id, 'Reject', change.path)
-          : change.status === 'applied'
-            ? changeButton('openChange', change.id, 'Open', change.path)
-            : '';
+            changeButton('rejectChange', change.id, 'Reject', change.path);
+        }
+      } else if (change.status === 'applied') {
+        actions = changeButton('openChange', change.id, 'Open', change.path);
+      }
       const kind = change.isNew ? ' <span class="badge">new</span>' : '';
       return `<li class="change ${escapeHtml(change.status)}" data-id="${escapeHtml(change.id)}">
-          <span class="change-path">${escapeHtml(change.path)}</span>${kind}
+          ${renderPath(change.path)}${kind}
+          ${renderStat(change.added, change.removed)}
           <span class="change-status">${STATUS_LABELS[change.status] ?? ''}</span>
           <span class="change-actions">${actions}</span>
         </li>`;
     })
     .join('');
-  return `<div class="changes"><div class="changes-header"><strong>Proposed changes</strong>${all}</div><ul>${rows}</ul></div>`;
+  return `<div class="changes"><div class="changes-header"><span class="changes-title"><strong>Proposed changes</strong> ${totals}</span>${all}</div>${warning}<ul>${rows}</ul></div>`;
 }
 
 /** A duration as the sidebar shows it: "4.2 s", "42 s", "1:04". */
@@ -216,7 +296,9 @@ export function renderEntry(entry: QueryResult, index: number): string {
       <div class="bubble user">${escapeHtml(prompt)}${contextBlock}</div>
       ${timeline}
       ${body}
-      ${renderChanges(Array.isArray(entry.changes) ? entry.changes : [], entry.changeSetId)}
+      ${renderChanges(Array.isArray(entry.changes) ? entry.changes : [], entry.changeSetId, {
+        problems: Array.isArray(entry.problems) ? entry.problems : [],
+      })}
       <div class="entry-footer">
         <span class="meta">${facts.join(' · ')}</span>
         <span class="actions">

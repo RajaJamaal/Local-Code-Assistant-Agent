@@ -30,6 +30,8 @@ export interface QueryResult {
   /** Changes proposed for review (ADR-0006), and the request they belong to. */
   changes?: ChangeSummary[];
   changeSetId?: string;
+  /** Problems the changes leave in Python code (ADR-0014), shown on the change card. */
+  problems?: string[];
   usage?: {
     promptTokens?: number;
     completionTokens?: number;

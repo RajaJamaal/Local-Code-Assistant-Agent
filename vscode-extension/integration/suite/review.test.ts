@@ -114,7 +114,26 @@ test('Apply creates a new file in a new folder', async () => {
     await vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', changeId(result, 'pkg/new.py')),
     true
   );
-  assert.strictEqual(fs.readFileSync(file('pkg/new.py'), 'utf8'), 'y = 3\n');
+  assert.strictEqual(fs.readFileSync(file('pkg/new.py'), 'utf8'), 'from a import y\n');
+});
+
+test('Apply all names the problems the changes leave, and applies only when asked to anyway', async () => {
+  const result = await propose();
+  assert.deepStrictEqual(result.problems, [
+    'pkg/new.py line 1: imports y from a, which does not define y; the line is `from a import y`',
+  ]);
+  const declined = await answering(undefined, () =>
+    Promise.resolve(vscode.commands.executeCommand('localCodeAssistant.applyAllChanges', result.changeSetId))
+  );
+  assert.deepStrictEqual(declined.asked, ['1 problem remains in the changed code.']);
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n', 'nothing is applied');
+  assert.strictEqual(fs.existsSync(file('pkg')), false);
+
+  await answering('Apply All Anyway', () =>
+    Promise.resolve(vscode.commands.executeCommand('localCodeAssistant.applyAllChanges', result.changeSetId))
+  );
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 2\n');
+  assert.strictEqual(fs.readFileSync(file('pkg/new.py'), 'utf8'), 'from a import y\n');
 });
 
 test('Reject leaves the files alone', async () => {

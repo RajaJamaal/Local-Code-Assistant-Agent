@@ -297,7 +297,8 @@ async function runQuery(
   }
   const response = result.response ?? '';
   output.appendLine(response);
-  const proposed = changeStore.add(cwd, result.changes);
+  const problems = result.problems ?? [];
+  const proposed = changeStore.add(cwd, result.changes, problems);
   return {
     outcome: 'answered',
     result: {
@@ -315,6 +316,7 @@ async function runQuery(
       elapsedSeconds: result.elapsedSeconds,
       changes: proposed.length ? proposed.map(summarize) : undefined,
       changeSetId: proposed[0]?.setId,
+      problems: proposed.length && problems.length ? problems : undefined,
       usage: {
         promptTokens: result.usage.inputTokens,
         completionTokens: result.usage.outputTokens,
@@ -355,8 +357,10 @@ function historyEntry(
 /** Tells the user about proposed changes, with the first steps one click away. */
 async function offerReview(changes: ProposedChange[]): Promise<void> {
   const files = changes.length === 1 ? changes[0].path : `${changes.length} files`;
+  const count = changeStore.problemsOf(changes[0].setId).length;
+  const problems = count ? `, which leave ${count === 1 ? 'a problem' : `${count} problems`} in the code` : '';
   const choice = await vscode.window.showInformationMessage(
-    `The assistant proposes changes to ${files}. Nothing is written until you apply them.`,
+    `The assistant proposes changes to ${files}${problems}. Nothing is written until you apply them.`,
     'Review',
     changes.length === 1 ? 'Apply' : 'Apply All',
     'Reject'

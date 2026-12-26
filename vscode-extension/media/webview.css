@@ -251,8 +251,20 @@ button:disabled { opacity: 0.5; cursor: default; }
   border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-panel-border)));
   border-radius: 4px;
 }
-.changes ul { list-style: none; margin: 0.3rem 0 0; padding: 0; }
+.changes > ul { list-style: none; margin: 0.3rem 0 0; padding: 0; }
 .changes-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.change-totals, .change-folder { color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+.change-stat { font-family: var(--vscode-editor-font-family); font-size: 0.85em; white-space: nowrap; }
+.change-stat .added { color: var(--vscode-gitDecoration-addedResourceForeground); }
+.change-stat .removed { color: var(--vscode-gitDecoration-deletedResourceForeground); }
+.change-problems {
+  margin: 0.4rem 0 0;
+  padding: 0.3rem 0.5rem;
+  border-left: 3px solid var(--vscode-editorWarning-foreground, var(--vscode-inputValidation-warningBorder));
+  background: var(--vscode-inputValidation-warningBackground, transparent);
+}
+.change-problems ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
+.change-problems li { font-family: var(--vscode-editor-font-family); font-size: 0.9em; word-break: break-word; }
 .change {
   display: flex;
   flex-wrap: wrap;
@@ -261,11 +273,12 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 0.25rem 0;
   border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder));
 }
-.change-path { font-family: var(--vscode-editor-font-family); word-break: break-all; }
+.change-path { word-break: break-all; }
+.change-name { font-family: var(--vscode-editor-font-family); }
 .change-status { color: var(--vscode-descriptionForeground); font-size: 0.85em; }
 .change-actions, .change-all { display: flex; gap: 0.3rem; margin-left: auto; }
-.change.applied .change-path { color: var(--vscode-gitDecoration-addedResourceForeground); }
-.change.rejected .change-path, .change.expired .change-path {
+.change.applied .change-name { color: var(--vscode-gitDecoration-addedResourceForeground); }
+.change.rejected .change-name, .change.expired .change-name {
   color: var(--vscode-disabledForeground);
   text-decoration: line-through;
 }

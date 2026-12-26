@@ -241,11 +241,13 @@ test('the change list posts each action with its id', () => {
   assert.deepEqual(names, ['Review a.py', 'Apply a.py', 'Reject a.py', 'Review b.py', 'Apply b.py', 'Reject b.py']);
   (doc.querySelector('[data-id="xs1-2"][data-action="applyChange"]') as HTMLButtonElement).click();
   (doc.querySelector('[data-action="rejectAll"]') as HTMLButtonElement).click();
+  (doc.querySelector('[data-action="applyAll"]') as HTMLButtonElement).click();
   assert.equal(
     JSON.stringify(posted),
     JSON.stringify([
       { command: 'applyChange', id: 'xs1-2' },
       { command: 'rejectAll', setId: 'xs1' },
+      { command: 'applyAll', setId: 'xs1' },
     ])
   );
 });
