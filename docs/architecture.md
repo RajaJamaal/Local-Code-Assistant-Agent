@@ -68,10 +68,11 @@ Stop sends `cancel` and ends the request at once. A command (`run_command`, off 
 | File | What it does |
 | --- | --- |
 | `extension.ts` | Activation, the sidebar view, settings, requests as a timeline, and the command approval dialog. |
-| `review.ts` | Proposed changes in the diff editor; Apply through `WorkspaceEdit`; Reject; conflict checks. |
+| `review.ts` | Proposed changes in the diff editor; Apply through `WorkspaceEdit`; Reject; Undo apply; Next proposed file; conflict checks. |
+| `proposals.ts` | Saves each change set, with its answer, in the workspace's storage and restores it after a reload ([ADR-0023](adr/0023-keep-proposals-across-reloads.md)). |
 | `ollamaStatus.ts` | The status bar item: is Ollama running, is the model installed, and a model picker ([ADR-0010](adr/0010-extension-reads-ollama-status.md)). |
 | `workspaceFiles.ts` | The `@` file index, kept current by a file watcher. |
-| `lib/` | Logic without VS Code, covered by `npm test`. It includes the agent client (`agentClient.ts`: one process, request ids, cancel, restart with backoff), the protocol types, the context, the timeline and outcome cards ([ADR-0016](adr/0016-show-a-run-as-a-timeline.md)), the per-workspace history ([ADR-0015](adr/0015-history-per-workspace.md)), Markdown ([ADR-0009](adr/0009-markdown-answers-in-the-sidebar.md)) and fuzzy matching. |
+| `lib/` | Logic without VS Code, covered by `npm test`. It includes the agent client (`agentClient.ts`: one process, request ids, cancel, restart with backoff), the protocol types, the context, the timeline and outcome cards ([ADR-0016](adr/0016-show-a-run-as-a-timeline.md)), the change card and its line counts, the per-workspace history ([ADR-0015](adr/0015-history-per-workspace.md)), Markdown ([ADR-0009](adr/0009-markdown-answers-in-the-sidebar.md)) and fuzzy matching. |
 | `../media/` | The sidebar's script and styles. Every node is built with `textContent`, under a nonce Content Security Policy. |
 
 ## Quality

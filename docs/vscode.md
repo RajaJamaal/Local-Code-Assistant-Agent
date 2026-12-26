@@ -74,14 +74,18 @@ Each workspace keeps its own history, so one project's prompts and answers never
 
 ## Reviewing changes
 
-The agent never writes files itself ([ADR-0006](adr/0006-review-changes-before-applying.md)). The changes it wants to make are listed under its answer, each with **Review**, **Apply** and **Reject**. When the sidebar is hidden, a notification offers the same.
+The agent never writes files itself ([ADR-0006](adr/0006-review-changes-before-applying.md)). The changes it wants to make are listed on a card under its answer. The card's header gives the number of files and the lines added and removed, such as "2 files · +3 −3", and holds its one primary button, **Apply all**, beside **Reject all** (**Apply** and **Reject** when one file waits). Each file's row shows its name, then its folder, its own lines added and removed, and its status. When the sidebar is hidden, a notification offers the same.
 
-- **Review**, or a file name in the list, opens VS Code's diff editor: the file as it is now on the left, the agent's proposal on the right.
-- **Apply** writes the change through the editor, so **Ctrl+Z** undoes it, then saves the file. The diff editor's title bar has Apply and Reject buttons too.
+- **Review** opens VS Code's diff editor: the file as it is now on the left, the agent's proposal on the right. The diff editor's title bar has **Apply**, **Reject** and **Next proposed file** (the down arrow), which opens the next file of the set that waits for review.
+- **Apply** writes the change through the editor, so **Ctrl+Z** undoes it, then saves the file. When more than one file waits, each row has its own **Apply** and **Reject**.
 - **Reject** drops the change. Nothing is written.
-- **Apply all** and **Reject all** appear when an answer proposes more than one file. The same actions are in the Command Palette while changes are pending.
+- **Problems.** When the changes leave problems in Python code, such as an import of a name that no longer exists, the card lists them, and its button says **Apply all anyway**. It asks before applying ([ADR-0014](adr/0014-cache-the-gate-and-hold-the-answer.md)).
+- **Undo apply** restores the files of the set's applied changes as they were before, in one step, and the changes wait for review again. A file the change created is deleted.
+- **Apply all** and **Reject all** are in the Command Palette too, while changes wait.
 
-If the file changed since the agent read it, for example because you edited it meanwhile, Apply asks before replacing your version. Changes still pending when VS Code closes are marked expired. Ask again to get them back.
+If the file changed since the agent read it, for example because you edited it meanwhile, Apply asks before replacing your version. Undo apply asks the same before replacing edits made since Apply.
+
+**Changes survive a reload.** Changes waiting for review, and what applied ones replaced, are kept in VS Code's storage for this workspace. A reload or a restart of VS Code keeps them, and Undo apply still works after it. A change set is deleted once nothing in it can be applied or undone, when its answer leaves the history (the last 20 are kept), or when you clear the history ([ADR-0023](adr/0023-keep-proposals-across-reloads.md)). Changes proposed by versions before 0.3 still come back expired.
 
 ## The status bar and the model
 
@@ -139,6 +143,7 @@ The extension contributes these settings (`File → Preferences → Settings →
 - **Files.** The agent reads and writes only inside the workspace. Paths are resolved to their real location, symlinks included, and `.git`, `.vscode`, `.venv` and `node_modules` are off limits ([ADR-0007](adr/0007-resolved-path-sandbox.md)). `@` references follow the same rule.
 - **Commands.** Off unless you turn on `allowCommands`. Then the agent may ask to run an allowlisted program (`python`, `python3`, `pytest`, `ruff`, `mypy`, `git`, `node`, `npm`) with a list of arguments and no shell. A dialog shows the exact command and folder, and it runs only if you choose **Run**. Arguments are shown quoted, with newlines and other control characters escaped, so nothing can hide in a long argument. An approved command runs with your permissions and can reach outside the workspace, so read it first ([ADR-0008](adr/0008-run-commands-allowlist-approval.md)).
 - **Changes.** Nothing is written until you choose Apply, and Apply asks before replacing a file that changed since the agent read it ([ADR-0006](adr/0006-review-changes-before-applying.md)).
+- **Proposals on disk.** Changes waiting for review, and the content that applied ones replaced, are kept on your machine in VS Code's storage for the workspace, so that a reload keeps them: on Linux, `~/.config/Code/User/workspaceStorage/<id>/local-dev.local-code-assistant/proposals/`. Clear history deletes them. A saved file is checked before use, and only for the workspace's own folders ([ADR-0023](adr/0023-keep-proposals-across-reloads.md)).
 - **The sidebar.** It loads only the extension's own script, under a Content Security Policy with a nonce. Answers are rendered as Markdown with raw HTML and images turned off, and links work only for `http`, `https` and `mailto` ([ADR-0009](adr/0009-markdown-answers-in-the-sidebar.md)). File names and prompts are always shown as text, and messages from the sidebar are validated.
 - **Ollama.** The extension only reads Ollama's status. It never pulls, deletes or loads a model ([ADR-0010](adr/0010-extension-reads-ollama-status.md)).
 - **The agent process.** The extension talks to it over its stdin and stdout only, so no port is opened and the context never appears on a command line, where other users could see it in `ps`.

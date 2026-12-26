@@ -18,7 +18,8 @@ Click the Local Assistant icon in the activity bar, type a request such as `Add 
 
 - **Context.** Add files or folders with `@` in the Context field. With **Local Code Assistant: Use Selection**, the selection goes too. Open editors are not sent: the agent reads what it needs.
 - **While it works**, the sidebar shows a clock, a row per action and the answer as it streams. Stop ends the request at once.
-- **When it finishes**, each proposed change has Review, Apply and Reject. Review opens a diff. An applied change is a normal edit that Ctrl+Z undoes.
+- **When it finishes**, its changes are listed on one card, with the lines each adds and removes and any problems they leave in Python code. Review opens a diff, and Next proposed file in the diff's title bar opens the next one. An applied change is a normal edit that Ctrl+Z undoes, and Undo apply restores the whole set.
+- **Changes waiting for review survive a reload.** They are kept on your machine, in VS Code's storage for the workspace, until they are settled or leave the history.
 - **Every request stays in the history** of this workspace. A failed one says what to do next.
 
 The status bar shows whether Ollama runs and the model is installed. Click it to choose another installed model.
