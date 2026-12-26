@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ChangeStatus } from '../src/lib/changes';
-import { FORM_KEY, HISTORY_KEY, LEGACY_KEY, loadState, reconcileChanges, saveState, StateStore } from '../src/lib/state';
+import { FORM_KEY, HISTORY_KEY, LEGACY_KEY, loadState, MODE_KEY, reconcileChanges, saveState, StateStore } from '../src/lib/state';
 import { FormState, QueryResult } from '../src/lib/types';
 
 /** An in-memory stand-in for `vscode.Memento`. */
@@ -24,6 +24,7 @@ const form: FormState = {
   strategy: 'constrained',
   model: 'qwen3:4b',
   temperature: 0.1,
+  mode: 'ask',
   tipsVisible: false
 };
 
@@ -56,6 +57,23 @@ test('the settings are shared, but the prompt and context entries are not saved 
 
   const loaded = loadState(global, new MemoryStore(), 20).form;
   assert.deepEqual(loaded, { strategy: 'constrained', model: 'qwen3:4b', temperature: 0.1, tipsVisible: false });
+});
+
+test('the mode is kept per workspace, not with the shared settings (ADR-0024)', async () => {
+  const global = new MemoryStore();
+  const projectA = new MemoryStore();
+  const projectB = new MemoryStore();
+  await saveState(global, projectA, form, []);
+
+  assert.equal(global.get<Partial<FormState>>(FORM_KEY)?.mode, undefined);
+  assert.equal(projectA.get(MODE_KEY), 'ask');
+  assert.equal(loadState(global, projectA, 20).form.mode, 'ask');
+  assert.equal(loadState(global, projectB, 20).form.mode, undefined, 'another workspace keeps the default');
+});
+
+test('a saved mode that is not ask or edit is ignored', () => {
+  const loaded = loadState(new MemoryStore(), new MemoryStore({ [MODE_KEY]: 'auto' }), 20);
+  assert.equal(loaded.form.mode, undefined);
 });
 
 test('the shared history from before 0.2 is not shown, and is left in place', async () => {

@@ -8,7 +8,7 @@
 
 import { CHANGE_ID, SET_ID } from './changes';
 import { OUTCOME_ACTIONS, OutcomeAction } from './outcome';
-import { FormMessage, STRATEGIES } from './types';
+import { FormMessage, isMode, Mode, STRATEGIES } from './types';
 
 export type WebviewMessage =
   | { command: 'runQuery'; data: FormMessage }
@@ -21,7 +21,8 @@ export type WebviewMessage =
   | { command: 'outcomeAction'; action: OutcomeAction; index: number }
   | { command: 'searchFiles'; query: string; requestId: number }
   | { command: 'selectModel' }
-  | { command: 'setModel'; model: string };
+  | { command: 'setModel'; model: string }
+  | { command: 'setMode'; mode: Mode };
 
 export const LIMITS = {
   promptChars: 32_000,
@@ -73,18 +74,19 @@ function isContexts(value: unknown): value is string[] {
 
 function parseForm(data: unknown): FormMessage | undefined {
   if (!isObject(data)) return undefined;
-  const { prompt, contexts, strategy, model, temperature, tipsVisible } = data;
+  const { prompt, contexts, strategy, model, temperature, mode, tipsVisible } = data;
   if (typeof prompt !== 'string' || prompt.length > LIMITS.promptChars) return undefined;
   if (
     !optional(contexts, isContexts) ||
     !optional(strategy, isOneOf(STRATEGIES)) ||
     !optional(model, isModel) ||
     !optional(temperature, isTemperature) ||
+    !optional(mode, isMode) ||
     !optional(tipsVisible, isBoolean)
   ) {
     return undefined;
   }
-  return { prompt, contexts, strategy, model, temperature, tipsVisible };
+  return { prompt, contexts, strategy, model, temperature, mode, tipsVisible };
 }
 
 /** Returns the message if it is well formed, otherwise undefined. */
@@ -103,6 +105,8 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return { command: 'selectModel' };
     case 'setModel':
       return isModel(raw.model) ? { command: 'setModel', model: raw.model } : undefined;
+    case 'setMode':
+      return isMode(raw.mode) ? { command: 'setMode', mode: raw.mode } : undefined;
     case 'reviewChange':
     case 'applyChange':
     case 'rejectChange':

@@ -12,7 +12,7 @@ import { ChangeSummary } from './changes';
 import { renderMarkdown } from './markdown';
 import { classifyFailure, Outcome, outcomeButtons, outcomeHint, outcomeTitle } from './outcome';
 import { FIRST_ACTION, TimelineStep } from './timeline';
-import { FormState, QueryResult, STRATEGIES } from './types';
+import { FormState, isMode, Mode, QueryResult, STRATEGIES } from './types';
 
 export interface WebviewHtmlInput {
   /** `webview.cspSource`. */
@@ -26,6 +26,32 @@ export interface WebviewHtmlInput {
   form: FormState;
   defaultStrategy: string;
   defaultModel: string;
+}
+
+/** What each mode lets a request do, beside the toggle (ADR-0024). */
+export const MODE_HINTS: Record<Mode, string> = {
+  ask: 'Reads and answers. Changes nothing.',
+  edit: 'Can propose changes for you to review.',
+};
+
+/** Under an answer given in Ask mode, so that a question that wanted a change is not left there. */
+export const ASK_NOTE = 'Ask mode: nothing was changed. To make changes, switch to Edit and run again.';
+
+/**
+ * Ask or Edit, as a pair of radio buttons styled as one control: arrow keys move between
+ * them, and the hint beside them says what the chosen mode does.
+ */
+function renderModeToggle(mode: Mode): string {
+  const option = (value: Mode, label: string) =>
+    `<input type="radio" name="mode" id="mode-${value}" value="${value}"${value === mode ? ' checked' : ''}>` +
+    `<label for="mode-${value}">${label}</label>`;
+  return `<div class="mode-row">
+      <fieldset class="mode-toggle" aria-describedby="mode-hint">
+        <legend class="visually-hidden">Mode</legend>
+        ${option('ask', 'Ask')}${option('edit', 'Edit')}
+      </fieldset>
+      <span class="mode-hint" id="mode-hint" data-ask="${escapeHtml(MODE_HINTS.ask)}" data-edit="${escapeHtml(MODE_HINTS.edit)}">${escapeHtml(MODE_HINTS[mode])}</span>
+    </div>`;
 }
 
 /** A fresh nonce for each render. */
@@ -253,6 +279,8 @@ function renderOutcome(entry: QueryResult, index: number, outcome: Outcome): str
 /** The facts behind a run, out of the way until asked for: model, settings, tokens, model calls. */
 function renderDetails(entry: QueryResult): string {
   const facts: [string, string][] = [['Model', String(entry.model)]];
+  // History saved before 0.2 has a `mode` of its own, such as "agent": only Ask and Edit show.
+  if (isMode(entry.mode)) facts.push(['Mode', entry.mode === 'ask' ? 'Ask' : 'Edit']);
   if (entry.strategy) facts.push(['Tool calling', String(entry.strategy)]);
   if (typeof entry.temperature === 'number') facts.push(['Temperature', String(entry.temperature)]);
   if (entry.usage) {
@@ -300,9 +328,10 @@ export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo 
   const timeline = steps.length
     ? `<details class="run-steps"><summary>${steps.length} ${steps.length === 1 ? 'action' : 'actions'}</summary>${renderTimeline(steps)}</details>`
     : '';
+  const askNote = outcome === 'answered' && entry.mode === 'ask' ? `<p class="mode-note">${escapeHtml(ASK_NOTE)}</p>` : '';
   const body =
     outcome === 'answered'
-      ? `<div class="bubble assistant markdown">${renderMarkdown(String(entry.response ?? ''))}</div>`
+      ? `<div class="bubble assistant markdown">${renderMarkdown(String(entry.response ?? ''))}</div>${askNote}`
       : renderOutcome(entry, index, outcome);
   const facts = [
     time,
@@ -345,6 +374,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
   const strategy = form.strategy || input.defaultStrategy || 'constrained';
   const model = form.model || input.defaultModel || 'qwen3:4b';
   const temperature = typeof form.temperature === 'number' ? form.temperature : 0.1;
+  const mode: Mode = form.mode === 'ask' ? 'ask' : 'edit';
   const tipsVisible = form.tipsVisible !== false;
   const tips = tipsVisible
     ? `<div class="tips">
@@ -352,6 +382,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
         <li>Ask for a change or a question about this folder, then Run.</li>
         <li>Type <code>@</code> in Context to add a file or folder; anything else there is a note sent with the prompt.</li>
         <li>Selected code in the editor is sent too. Changes wait for your Apply.</li>
+        <li>Choose Ask for an answer that changes nothing.</li>
       </ul>
       <button type="button" id="dismiss-tips" class="secondary">Dismiss</button>
     </div>`
@@ -398,6 +429,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
         <span class="temperature-display" id="temperature-label">${temperature.toFixed(2)}</span>
       </div>
     </details>
+    ${renderModeToggle(mode)}
     <button type="submit" id="run">Run</button>
   </form>
   <section id="live" class="live hidden" aria-label="Request in progress">

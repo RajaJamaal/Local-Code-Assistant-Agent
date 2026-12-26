@@ -2,7 +2,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { contentSecurityPolicy, createNonce, formatDuration, renderChanges, renderHistory, renderWebviewHtml } from '../src/lib/html';
+import {
+  ASK_NOTE,
+  contentSecurityPolicy,
+  createNonce,
+  formatDuration,
+  MODE_HINTS,
+  renderChanges,
+  renderHistory,
+  renderWebviewHtml,
+} from '../src/lib/html';
+import { QueryResult } from '../src/lib/types';
 import { formState, XSS_NAME } from './helpers';
 
 function render(overrides: Partial<Parameters<typeof renderWebviewHtml>[0]> = {}) {
@@ -62,7 +72,7 @@ test('history, prompt and context values are escaped', () => {
   assert.match(doc.querySelector('#responses .bubble.assistant')?.textContent ?? '', /<img src=x onerror=alert\(1\)>\.py/);
 });
 
-test('the form offers the tool-calling strategies and no backend or mode', () => {
+test('the form offers the tool-calling strategies, and neither the old backend nor the old mode select', () => {
   const doc = new JSDOM(render({ form: formState({ strategy: 'native' }) })).window.document;
   const select = doc.getElementById('strategy') as HTMLSelectElement;
   assert.deepEqual([...select.options].map((o) => o.value), ['constrained', 'native']);
@@ -71,13 +81,45 @@ test('the form offers the tool-calling strategies and no backend or mode', () =>
   assert.equal(doc.getElementById('mode'), null);
 });
 
+test('the form has an Ask and Edit toggle, set to the mode, with a hint (ADR-0024)', () => {
+  const doc = new JSDOM(render({ form: formState({ mode: 'ask' }) })).window.document;
+  const radios = [...doc.querySelectorAll<HTMLInputElement>('.mode-toggle input[name="mode"]')];
+  assert.deepEqual(radios.map((r) => [r.value, r.checked]), [['ask', true], ['edit', false]]);
+  const labels = [...doc.querySelectorAll('.mode-toggle label')].map((l) => [l.getAttribute('for'), l.textContent]);
+  assert.deepEqual(labels, [['mode-ask', 'Ask'], ['mode-edit', 'Edit']]);
+  assert.equal(doc.querySelector('.mode-toggle legend')?.textContent, 'Mode');
+  assert.equal(doc.querySelector('.mode-toggle')?.getAttribute('aria-describedby'), 'mode-hint');
+  assert.equal(doc.getElementById('mode-hint')?.textContent, MODE_HINTS.ask);
+
+  const plain = new JSDOM(render()).window.document;
+  assert.equal(plain.querySelector<HTMLInputElement>('#mode-edit')?.checked, true, 'Edit by default');
+});
+
+test('an answer in Ask mode says nothing was changed, and its details name the mode', () => {
+  const base: QueryResult = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm' };
+  const legacy = { ...base, mode: 'agent' } as unknown as QueryResult; // saved before 0.2
+  const entries: QueryResult[] = [
+    { ...base, mode: 'ask' },
+    { ...base, mode: 'edit' },
+    { ...base, mode: 'ask', outcome: 'failed', error: 'Cannot reach Ollama.' },
+    legacy,
+  ];
+  const doc = new JSDOM(renderHistory(entries)).window.document;
+  const notes = [...doc.querySelectorAll('.entry')].reverse().map((e) => e.querySelector('.mode-note')?.textContent);
+  assert.deepEqual(notes, [ASK_NOTE, undefined, undefined, undefined], 'only an Ask answer has the note');
+  const modes = [...doc.querySelectorAll('.entry')].reverse().map((e) =>
+    [...e.querySelectorAll('.run-details dt')].find((dt) => dt.textContent === 'Mode')?.nextElementSibling?.textContent
+  );
+  assert.deepEqual(modes, ['Ask', 'Edit', 'Ask', undefined]);
+});
+
 test('history shows time, duration and steps, the rest under Details, and tolerates entries saved before 0.2', () => {
   const entry = {
     response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', strategy: 'constrained', steps: 3, elapsedSeconds: 41.5,
     usage: { promptTokens: 900, completionTokens: 40, totalTokens: 940 },
     timings: [{ step: 0, seconds: 4.62 }, { step: 1, seconds: 12.3 }],
   };
-  const legacy = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', backend: 'langgraph', mode: 'agent' };
+  const legacy = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', backend: 'langgraph', mode: 'agent' } as unknown as QueryResult;
   const doc = new JSDOM(render({ history: [entry, legacy] })).window.document;
   const metas = [...doc.querySelectorAll('.meta')].map((m) => m.textContent ?? '');
   assert.doesNotMatch(metas[0], /·/, 'newest first; an old entry shows only its time');

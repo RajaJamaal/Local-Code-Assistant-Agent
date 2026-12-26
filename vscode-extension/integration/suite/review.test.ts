@@ -45,7 +45,7 @@ test('the extension activates in the test workspace', async () => {
   assert.ok(extension, 'the extension is installed');
   await extension.activate();
   const commands = await vscode.commands.getCommands(true);
-  const expected = ['runQuery', 'applyChange', 'rejectChange', 'applyAllChanges', 'rejectAllChanges', 'undoApply', 'nextChange'];
+  const expected = ['runQuery', 'setMode', 'applyChange', 'rejectChange', 'applyAllChanges', 'rejectAllChanges', 'undoApply', 'nextChange'];
   for (const command of expected) {
     assert.ok(commands.includes(`localCodeAssistant.${command}`), command);
   }

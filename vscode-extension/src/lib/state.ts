@@ -3,11 +3,12 @@
  *
  * The form's settings are shared by every window, so the chosen model follows the user.
  * The history belongs to one workspace, so one project's prompts and answers never show
- * in another's sidebar.
+ * in another's sidebar. So does the mode (ADR-0024): Ask chosen for one project does not
+ * stop another from proposing changes.
  */
 
 import { ChangeStatus } from './changes';
-import { FormState, QueryResult } from './types';
+import { FormState, isMode, QueryResult } from './types';
 
 /** The part of `vscode.Memento` this module uses, so tests need no VS Code. */
 export interface StateStore {
@@ -19,6 +20,8 @@ export interface StateStore {
 export const FORM_KEY = 'localCodeAssistant.form';
 /** Kept per workspace (`workspaceState`): the answers. */
 export const HISTORY_KEY = 'localCodeAssistant.history';
+/** Kept per workspace (`workspaceState`): Ask or Edit mode. */
+export const MODE_KEY = 'localCodeAssistant.mode';
 /**
  * Before 0.2 the form and the history were stored together in `globalState`, so every
  * workspace showed the same history. Its form is still read once, when `FORM_KEY` is
@@ -33,7 +36,7 @@ interface LegacyState {
 }
 
 export interface LoadedState {
-  /** The saved settings, without the prompt and the context entries. */
+  /** The saved settings, without the prompt and the context entries; the mode is this workspace's. */
   form: Partial<FormState>;
   /** The workspace's answers, oldest first, at most `maxHistory`. */
   history: QueryResult[];
@@ -49,6 +52,9 @@ export function loadState(global: StateStore, workspace: StateStore, maxHistory:
   const form: Partial<FormState> = { ...saved };
   delete form.prompt;
   delete form.contexts;
+  delete form.mode;
+  const mode = workspace.get<unknown>(MODE_KEY);
+  if (isMode(mode)) form.mode = mode;
 
   const stored = workspace.get<QueryResult[]>(HISTORY_KEY);
   const history = (Array.isArray(stored) ? stored : []).slice(-maxHistory);
@@ -79,7 +85,7 @@ export function reconcileChanges(
 }
 
 /**
- * Saves the settings for every window and the history for this workspace only.
+ * Saves the settings for every window, and the history and the mode for this workspace only.
  *
  * The prompt and the context entries name the workspace's code, so they are not saved
  * with the shared settings.
@@ -93,5 +99,10 @@ export async function saveState(
   const settings: Partial<FormState> = { ...form };
   delete settings.prompt;
   delete settings.contexts;
-  await Promise.all([global.update(FORM_KEY, settings), workspace.update(HISTORY_KEY, history)]);
+  delete settings.mode;
+  await Promise.all([
+    global.update(FORM_KEY, settings),
+    workspace.update(HISTORY_KEY, history),
+    workspace.update(MODE_KEY, form.mode),
+  ]);
 }

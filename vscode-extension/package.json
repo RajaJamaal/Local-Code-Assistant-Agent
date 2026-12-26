@@ -53,6 +53,11 @@
         "category": "Local Code Assistant"
       },
       {
+        "command": "localCodeAssistant.setMode",
+        "title": "Choose Ask or Edit Mode",
+        "category": "Local Code Assistant"
+      },
+      {
         "command": "localCodeAssistant.applyChange",
         "title": "Apply Proposed Change",
         "category": "Local Code Assistant",
