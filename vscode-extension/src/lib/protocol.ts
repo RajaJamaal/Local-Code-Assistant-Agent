@@ -44,12 +44,17 @@ export interface InitializeResult {
   tools: string[];
 }
 
+/** What the user lets a chat do (ADR-0024): `ask` only reads and answers; `edit` may propose changes. */
+export type Mode = 'ask' | 'edit';
+
 export interface ChatParams {
   prompt: string;
   context?: string;
   model?: string;
   strategy?: Strategy;
   temperature?: number;
+  /** The server's default is `edit`. An older server rejects the field, so it is sent only for `ask`. */
+  mode?: Mode;
 }
 
 export interface Usage {
@@ -158,6 +163,7 @@ const isInteger: Check = (v) => Number.isInteger(v);
 const isId: Check = (v) => typeof v === 'string' || Number.isInteger(v);
 const isStrings: Check = (v) => Array.isArray(v) && v.every(isString);
 const isStrategy: Check = (v) => v === 'constrained' || v === 'native';
+const isMode: Check = (v) => v === 'ask' || v === 'edit';
 const isTemperature: Check = (v) => isNumber(v) && (v as number) >= 0 && (v as number) <= 2;
 const nested =
   (shape: Shape): Check =>
@@ -191,6 +197,7 @@ export const SHAPES = {
     model: optional(isString),
     strategy: optional(isStrategy),
     temperature: optional(isTemperature),
+    mode: optional(isMode),
   },
   chatResult: {
     success: required(isBoolean),

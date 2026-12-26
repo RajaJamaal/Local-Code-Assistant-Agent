@@ -203,6 +203,36 @@ def test_a_chat_result_lists_the_problems_its_changes_leave(workspace: Path):
     run(scenario)
 
 
+def test_a_chat_in_ask_mode_only_reads(workspace: Path):
+    async def scenario():
+        h = Harness(action("write_file", file_path="a.py", content="x = 1\n"), final("I read it."))
+        await h.initialize(workspace)
+        h.send(1, "chat", {"prompt": "Create a.py", "mode": "ask"})
+        result = (await h.reply(1))["result"]
+        assert h.configs[-1].mode == "ask"
+        assert h.model.gate_calls == []
+        assert result["success"] and result["changes"] == [] and result["filesWritten"] == []
+        assert result["toolErrors"] == 1  # write_file is refused, not run
+        assert not (workspace / "a.py").exists()
+
+    run(scenario)
+
+
+def test_a_chat_without_a_mode_is_in_edit_mode_and_an_unknown_mode_is_rejected(workspace: Path):
+    async def scenario():
+        h = Harness(final("ok"))
+        await h.initialize(workspace)
+        h.send(1, "chat", {"prompt": "hi"})
+        await h.reply(1)
+        assert h.configs[-1].mode == "edit"
+        h.send(2, "chat", {"prompt": "hi", "mode": "auto"})
+        error = (await h.reply(2))["error"]
+        assert error["code"] == ErrorCode.INVALID_PARAMS
+        assert "mode" in error["message"]
+
+    run(scenario)
+
+
 def test_an_editor_can_ask_for_direct_writes(workspace: Path):
     async def scenario():
         h = Harness(action("write_file", file_path="a.txt", content="A"), final("Done."))

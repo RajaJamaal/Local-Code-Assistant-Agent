@@ -100,3 +100,10 @@ test('a chat result\'s problems are optional, since older servers send none, and
   assert.ok(isResultOf('chat', { ...result, problems: ['a.py line 1: undefined name'] }, true));
   assert.ok(!isResultOf('chat', { ...result, problems: [42] }), 'each problem is text');
 });
+
+test("a chat's mode is ask or edit, and optional", () => {
+  assert.ok(matches(REQUESTS.chat.params, { prompt: 'hi' }, true));
+  assert.ok(matches(REQUESTS.chat.params, { prompt: 'hi', mode: 'ask' }, true));
+  assert.ok(matches(REQUESTS.chat.params, { prompt: 'hi', mode: 'edit' }, true));
+  assert.ok(!matches(REQUESTS.chat.params, { prompt: 'hi', mode: 'auto' }, true));
+});

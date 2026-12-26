@@ -242,6 +242,7 @@ class Server:
             temperature=init.temperature if params.temperature is None else params.temperature,
             base_url=init.ollama_url,
             review_changes=init.review_changes,
+            mode=params.mode or "edit",
         )
         model = self._model_factory(config) if self._model_factory else None
         approver = self._approver(chat_id) if init.allow_commands else None

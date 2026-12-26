@@ -51,6 +51,19 @@
       }
     },
     {
+      "name": "chat in Ask mode",
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "chat",
+        "params": {
+          "prompt": "What does math_ops.py do?",
+          "mode": "ask"
+        }
+      }
+    },
+    {
       "name": "chat/event: model step",
       "from": "server",
       "message": {
