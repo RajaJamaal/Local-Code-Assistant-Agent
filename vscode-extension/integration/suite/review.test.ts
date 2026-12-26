@@ -3,22 +3,10 @@
 // not overwritten unasked.
 import * as assert from 'assert';
 import * as fs from 'fs';
-import * as path from 'path';
 import * as vscode from 'vscode';
 import { QueryResult } from '../../src/lib/types';
 import { test } from './harness';
-
-const EXTENSION_ID = 'local-dev.local-code-assistant';
-
-function workspaceRoot(): string {
-  const folder = vscode.workspace.workspaceFolders?.[0];
-  assert.ok(folder, 'the test workspace is open');
-  return folder.uri.fsPath;
-}
-
-function file(relative: string): string {
-  return path.join(workspaceRoot(), relative);
-}
+import { answering, changeId, EXTENSION_ID, file } from './helpers';
 
 async function until(condition: () => boolean, what: string): Promise<void> {
   for (let i = 0; i < 100; i++) {
@@ -52,34 +40,13 @@ async function propose(): Promise<QueryResult> {
   return result;
 }
 
-function changeId(result: QueryResult, relative: string): string {
-  const change = result.changes?.find((c) => c.path === relative);
-  assert.ok(change, `a change to ${relative} was proposed`);
-  return change.id;
-}
-
-/** Replaces a `vscode.window` function for one test, so modal dialogs answer themselves. */
-async function answering<T>(answer: string | undefined, work: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
-  const window = vscode.window as unknown as Record<string, unknown>;
-  const original = window.showWarningMessage;
-  const asked: string[] = [];
-  window.showWarningMessage = async (message: string) => {
-    asked.push(message);
-    return answer;
-  };
-  try {
-    return { result: await work(), asked };
-  } finally {
-    window.showWarningMessage = original;
-  }
-}
-
 test('the extension activates in the test workspace', async () => {
   const extension = vscode.extensions.getExtension(EXTENSION_ID);
   assert.ok(extension, 'the extension is installed');
   await extension.activate();
   const commands = await vscode.commands.getCommands(true);
-  for (const command of ['runQuery', 'applyChange', 'rejectChange', 'applyAllChanges', 'rejectAllChanges']) {
+  const expected = ['runQuery', 'applyChange', 'rejectChange', 'applyAllChanges', 'rejectAllChanges', 'undoApply', 'nextChange'];
+  for (const command of expected) {
     assert.ok(commands.includes(`localCodeAssistant.${command}`), command);
   }
 });
@@ -114,7 +81,26 @@ test('Apply creates a new file in a new folder', async () => {
     await vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', changeId(result, 'pkg/new.py')),
     true
   );
-  assert.strictEqual(fs.readFileSync(file('pkg/new.py'), 'utf8'), 'y = 3\n');
+  assert.strictEqual(fs.readFileSync(file('pkg/new.py'), 'utf8'), 'from a import y\n');
+});
+
+test('Apply all names the problems the changes leave, and applies only when asked to anyway', async () => {
+  const result = await propose();
+  assert.deepStrictEqual(result.problems, [
+    'pkg/new.py line 1: imports y from a, which does not define y; the line is `from a import y`',
+  ]);
+  const declined = await answering(undefined, () =>
+    Promise.resolve(vscode.commands.executeCommand('localCodeAssistant.applyAllChanges', result.changeSetId))
+  );
+  assert.deepStrictEqual(declined.asked, ['1 problem remains in the changed code.']);
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n', 'nothing is applied');
+  assert.strictEqual(fs.existsSync(file('pkg')), false);
+
+  await answering('Apply All Anyway', () =>
+    Promise.resolve(vscode.commands.executeCommand('localCodeAssistant.applyAllChanges', result.changeSetId))
+  );
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 2\n');
+  assert.strictEqual(fs.readFileSync(file('pkg/new.py'), 'utf8'), 'from a import y\n');
 });
 
 test('Reject leaves the files alone', async () => {
@@ -167,4 +153,91 @@ test('the diff editor shows the file and the proposal', async () => {
     .flatMap((group) => group.tabs)
     .some((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.toString() === input.modified.toString());
   assert.strictEqual(stillOpen, false, 'the diff closes once applied');
+});
+
+/** The proposal shown by the active diff editor. */
+function activeProposal(): string {
+  const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+  assert.ok(tab?.input instanceof vscode.TabInputTextDiff, 'a diff editor is open');
+  const modified = (tab.input as vscode.TabInputTextDiff).modified;
+  assert.strictEqual(modified.scheme, 'lca-proposed');
+  return modified.path;
+}
+
+test('Next proposed file goes through the set in the diff editor, and says when none is left', async () => {
+  const result = await propose();
+  const id = changeId(result, 'a.py');
+  await vscode.commands.executeCommand('localCodeAssistant.reviewChange', id);
+  assert.match(activeProposal(), /\/a\.py$/);
+  await vscode.commands.executeCommand('localCodeAssistant.nextChange');
+  assert.match(activeProposal(), /\/pkg\/new\.py$/, 'the next file of the set');
+  await vscode.commands.executeCommand('localCodeAssistant.nextChange');
+  assert.match(activeProposal(), /\/a\.py$/, 'round to the first again');
+
+  await vscode.commands.executeCommand('localCodeAssistant.applyChange', id);
+  await vscode.commands.executeCommand('localCodeAssistant.reviewChange', changeId(result, 'pkg/new.py'));
+  const window = vscode.window as unknown as Record<string, unknown>;
+  const original = window.showInformationMessage;
+  const told: string[] = [];
+  window.showInformationMessage = async (message: string) => {
+    told.push(message);
+    return undefined;
+  };
+  try {
+    await vscode.commands.executeCommand('localCodeAssistant.nextChange');
+  } finally {
+    window.showInformationMessage = original;
+  }
+  assert.deepStrictEqual(told, ['No other file in this change set waits for review.']);
+  assert.match(activeProposal(), /\/pkg\/new\.py$/, 'it stays on the last one');
+});
+
+test('Undo apply restores the files of a set as they were, and the changes wait again', async () => {
+  const result = await propose();
+  await answering('Apply All Anyway', () =>
+    Promise.resolve(vscode.commands.executeCommand('localCodeAssistant.applyAllChanges', result.changeSetId))
+  );
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 2\n');
+  assert.strictEqual(fs.existsSync(file('pkg/new.py')), true);
+
+  const undone = await vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId);
+  assert.strictEqual(undone, 2);
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n', 'the edited file is restored and saved');
+  assert.strictEqual(fs.existsSync(file('pkg/new.py')), false, 'the created file is deleted');
+  assert.strictEqual(
+    await vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', changeId(result, 'a.py')),
+    true,
+    'the change waits for review again'
+  );
+});
+
+test('Undo apply asks before it replaces edits made since Apply', async () => {
+  const result = await propose();
+  const id = changeId(result, 'a.py');
+  assert.strictEqual(await vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', id), true);
+  const editor = await vscode.window.showTextDocument(vscode.Uri.file(file('a.py')));
+  await editor.edit((edit) => edit.insert(new vscode.Position(1, 0), '# my unsaved line\n'));
+
+  const declined = await answering(undefined, () =>
+    Promise.resolve(vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId))
+  );
+  assert.strictEqual(declined.result, 0);
+  assert.match(declined.asked[0], /a\.py has changed since the change was applied/);
+  assert.strictEqual(editor.document.getText(), 'x = 2\n# my unsaved line\n', 'the edit is kept');
+
+  const accepted = await answering('Undo Anyway', () =>
+    Promise.resolve(vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId))
+  );
+  assert.strictEqual(accepted.result, 1);
+  assert.strictEqual(editor.document.getText(), 'x = 1\n');
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n');
+});
+
+// The last test of the first session: the window closes with this proposal waiting, and
+// integration/reopened checks it in the next session (ADR-0023).
+test('a proposal still waiting when the window closes is handed to the next session', async () => {
+  const result = await propose();
+  const handoff = process.env.LCA_INTEGRATION_HANDOFF;
+  assert.ok(handoff, 'runTests.ts names the file for the next session');
+  fs.writeFileSync(handoff, JSON.stringify(result));
 });

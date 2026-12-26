@@ -10,11 +10,20 @@ All notable changes to this project are documented here. The format follows [Kee
 - The evaluation's first baseline with these checks: 30 of 30 trials pass, and 27 of 30 answers are clean. The rename's answer says its proposed change is applied, in 3 of 3 trials ([report](docs/evals/README.md)).
 - Two evaluation tasks that change two files: `add-parameter` changes a function and its caller, and `move-function` moves a function into a new file. The evaluation now runs 12 tasks, 36 trials, in about 50 minutes. `move-function` fails in every trial: the model writes a NUL character into the new file, and the diagnostic reports it at "line None". It gets a fix of its own ([evals/README.md](evals/README.md)).
 - [ADR-0021](docs/adr/0021-keep-the-review-reply.md) records a measured attempt to stop the rename's answer saying its change is applied. A reply saying that the user decides whether to apply the change cleaned the rename's answers, but the bug fix's answers began to say "The fix is applied", and the run took more steps. It missed the criteria set beforehand, so it is reverted, and the change card stays the record. The shipped report measures the reverted code: 33 of 36 trials pass, and 31 of 34 answers are clean. The baseline's 10 tasks give the same results, steps and answers as the baseline ([report](docs/evals/README.md)).
+- Proposed changes survive a reload or a restart of VS Code. Each change set is kept, with the answer that proposed it, in VS Code's storage for the workspace, until nothing in it can be applied or undone, its answer leaves the history, or the history is cleared. A saved set is checked before use, and only for the workspace's own folders ([ADR-0023](docs/adr/0023-keep-proposals-across-reloads.md), UX-3).
+- The change card reviews a request's changes as one set. Its header gives the number of files and the lines added and removed, such as "2 files · +3 −3", and holds its one primary button. Each row shows the file's name, then its folder, and its own counts (UX-5).
+- The problems the changes leave in Python code are listed on the change card, and Apply all then says "Apply all anyway" and asks before applying (UX-5).
+- **Undo apply** on the change card restores the files of the set's applied changes as they were, in one edit, after checking that each still holds what Apply wrote. A file the change created is deleted, and the changes wait for review again (UX-5).
+- **Next proposed file**, in the diff editor's title bar, opens the next file of the set that waits for review (UX-5).
+- The chat result has `problems`: the problems the changes leave in Python code, which the response also ends with. It was added without a protocol version change. `lca run --json` includes them too ([docs/protocol.md](docs/protocol.md)).
 
 ### Changed
 
 - The roadmap records v0.2.0 as released, and the plan after it: an answer check in the evaluation, then Phase 12, then Phase 11.
 - The roadmap records that the project stays local: nothing is published to the VS Code Marketplace, Open VSX or PyPI until it is more refined.
+- Clear history says how many proposed changes that are not applied it discards.
+- The integration tests start VS Code twice on the same workspace and profile: the second session applies a proposal that the first left waiting. The mock agent's new file now imports a name that does not exist, so the tests cover the problems too.
+- The roadmap splits Phase 12 into three pull requests: review (12a), modes (12b) and commands in the transcript (12c).
 - `make evals` and `make evals-quick` block sleep while they run, through `systemd-inhibit` where it exists. An idle suspend had paused a trial for 17 s with the lid open. A closed lid still suspends the laptop by default.
 
 ### Fixed

@@ -134,6 +134,10 @@ class ChatResult(Message):
     tool_errors: int
     files_written: list[str]
     changes: list[FileChange] = Field(default_factory=list)
+    #: Problems the changes leave in Python code, also listed at the end of the
+    #: response, so that an editor can show them beside the changes without
+    #: parsing text. Added in protocol version 1 without a version change.
+    problems: list[str] = Field(default_factory=list)
     usage: Usage
     elapsed_seconds: float
 

@@ -16,13 +16,14 @@ afterEach(() => {
   for (const dom of opened.splice(0)) dom.window.close();
 });
 
-function loadSidebar(history: QueryResult[] = []) {
+function loadSidebar(history: QueryResult[] = [], canUndo?: (setId: string) => boolean) {
   const html = renderWebviewHtml({
     cspSource: 'test',
     nonce: 'n',
     scriptUri: 'about:blank',
     styleUri: 'about:blank',
     history,
+    canUndo,
     form: formState(),
     defaultStrategy: 'constrained',
     defaultModel: 'phi4-mini:3.8b',
@@ -241,13 +242,31 @@ test('the change list posts each action with its id', () => {
   assert.deepEqual(names, ['Review a.py', 'Apply a.py', 'Reject a.py', 'Review b.py', 'Apply b.py', 'Reject b.py']);
   (doc.querySelector('[data-id="xs1-2"][data-action="applyChange"]') as HTMLButtonElement).click();
   (doc.querySelector('[data-action="rejectAll"]') as HTMLButtonElement).click();
+  (doc.querySelector('[data-action="applyAll"]') as HTMLButtonElement).click();
   assert.equal(
     JSON.stringify(posted),
     JSON.stringify([
       { command: 'applyChange', id: 'xs1-2' },
       { command: 'rejectAll', setId: 'xs1' },
+      { command: 'applyAll', setId: 'xs1' },
     ])
   );
+});
+
+test('Undo apply posts its set id', () => {
+  const entry: QueryResult = {
+    response: 'Done.',
+    cwd: '/w',
+    timestamp: 0,
+    prompt: 'p',
+    model: 'm',
+    changeSetId: 'xs1',
+    changes: [{ id: 'xs1-1', path: 'a.py', isNew: false, status: 'applied' }],
+  };
+  assert.equal(loadSidebar([entry]).doc.querySelector('[data-action="undoApply"]'), null, 'only when it can undo');
+  const { doc, posted } = loadSidebar([entry], (setId) => setId === 'xs1');
+  (doc.querySelector('[data-action="undoApply"]') as HTMLButtonElement).click();
+  assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'undoApply', setId: 'xs1' }]));
 });
 
 // PERF-4: answers are added and updated in place, not by rebuilding the page.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FORM_KEY, HISTORY_KEY, LEGACY_KEY, loadState, saveState, StateStore } from '../src/lib/state';
+import { ChangeStatus } from '../src/lib/changes';
+import { FORM_KEY, HISTORY_KEY, LEGACY_KEY, loadState, reconcileChanges, saveState, StateStore } from '../src/lib/state';
 import { FormState, QueryResult } from '../src/lib/types';
 
 /** An in-memory stand-in for `vscode.Memento`. */
@@ -72,7 +73,7 @@ test('the shared history from before 0.2 is not shown, and is left in place', as
   assert.equal(loadState(global, workspace, 20).form.model, 'qwen3:4b', 'the new key wins once written');
 });
 
-test('only the latest answers are loaded, and pending changes come back expired', () => {
+test('only the latest answers are loaded, with their changes as saved', () => {
   const pending = answer('propose', 3);
   pending.changes = [
     { id: 'c1', path: 'a.py', isNew: false, status: 'pending' },
@@ -82,7 +83,23 @@ test('only the latest answers are loaded, and pending changes come back expired'
 
   const history = loadState(new MemoryStore(), workspace, 2).history;
   assert.deepEqual(history.map((entry) => entry.prompt), ['second', 'propose']);
-  assert.deepEqual(history[1].changes?.map((change) => change.status), ['expired', 'applied']);
+  assert.deepEqual(history[1].changes?.map((change) => change.status), ['pending', 'applied']);
+});
+
+// ADR-0023: a pending change survives a reload when its set was restored from storage.
+test('changes take their status from the restored proposals, and pending ones without any expire', () => {
+  const entry = answer('propose');
+  entry.changes = [
+    { id: 'as1-1', path: 'a.py', isNew: false, status: 'pending' },
+    { id: 'as1-2', path: 'b.py', isNew: false, status: 'pending' },
+    { id: 'bs1-1', path: 'c.py', isNew: false, status: 'pending' },
+    { id: 'bs1-2', path: 'd.py', isNew: false, status: 'applied' }
+  ];
+  const restored: Record<string, ChangeStatus> = { 'as1-1': 'pending', 'as1-2': 'applied' };
+  const history = [entry, answer('no changes')];
+  assert.equal(reconcileChanges(history, (id) => restored[id]), true);
+  assert.deepEqual(entry.changes.map((change) => change.status), ['pending', 'applied', 'expired', 'applied']);
+  assert.equal(reconcileChanges(history, (id) => restored[id]), false, 'nothing left to change');
 });
 
 test('a malformed history is ignored rather than crashing activation', () => {

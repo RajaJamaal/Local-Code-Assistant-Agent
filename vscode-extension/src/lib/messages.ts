@@ -15,7 +15,7 @@ export type WebviewMessage =
   | { command: 'clearHistory' }
   | { command: 'stop' }
   | { command: 'reviewChange' | 'applyChange' | 'rejectChange' | 'openChange'; id: string }
-  | { command: 'applyAll' | 'rejectAll'; setId: string }
+  | { command: 'applyAll' | 'rejectAll' | 'undoApply'; setId: string }
   | { command: 'copy'; index: number }
   | { command: 'openFile'; index: number }
   | { command: 'outcomeAction'; action: OutcomeAction; index: number }
@@ -110,6 +110,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return typeof raw.id === 'string' && CHANGE_ID.test(raw.id) ? { command: raw.command, id: raw.id } : undefined;
     case 'applyAll':
     case 'rejectAll':
+    case 'undoApply':
       return typeof raw.setId === 'string' && SET_ID.test(raw.setId)
         ? { command: raw.command, setId: raw.setId }
         : undefined;

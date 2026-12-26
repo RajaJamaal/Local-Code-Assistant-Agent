@@ -85,6 +85,11 @@ export interface ChatResult {
   toolErrors: number;
   filesWritten: string[];
   changes: FileChange[];
+  /**
+   * Problems the changes leave in Python code (ADR-0014), also listed at the end of
+   * `response`. Older servers do not send it.
+   */
+  problems?: string[];
   usage: Usage;
   elapsedSeconds: number;
 }
@@ -203,6 +208,7 @@ export const SHAPES = {
           matches({ path: required(isString), original: optional(isString), content: required(isString) }, change)
         )
     ),
+    problems: optional(isStrings),
     usage: required(
       nested({
         inputTokens: required(isInteger),

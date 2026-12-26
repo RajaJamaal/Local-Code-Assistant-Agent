@@ -72,6 +72,7 @@ def chat_result(result: AgentResult) -> ChatResult:
         changes=[
             FileChange(path=c.path, original=c.original, content=c.content) for c in result.changes
         ],
+        problems=result.problems,
         usage=Usage(
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,

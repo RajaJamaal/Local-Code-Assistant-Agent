@@ -203,6 +203,7 @@ def test_while_a_change_leaves_problems_the_final_answer_is_withdrawn(make_agent
     result = make_agent(model).run("Rename greet to welcome")
     assert result.success
     assert result.answer == "Renamed greet to welcome."
+    assert result.problems == []
     with_final = ["final_answer" in offered(kwargs) for kwargs in model.call_kwargs]
     assert with_final == [True, True, True, False, False, True]
 
@@ -220,6 +221,9 @@ def test_at_the_last_step_the_answer_is_offered_and_names_the_problems(make_agen
         "- a.py line 1: undefined name 'nope'; the line is `print(nope)`"
     )
     assert "".join(streamed) == result.answer
+    # Kept apart too, for the editor's change card and the CLI's JSON.
+    assert result.problems == ["a.py line 1: undefined name 'nope'; the line is `print(nope)`"]
+    assert result.to_json()["problems"] == result.problems
 
 
 def test_the_final_answer_stays_when_nothing_else_is_offered():

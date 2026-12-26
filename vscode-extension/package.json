@@ -20,7 +20,8 @@
   "activationEvents": [
     "onCommand:localCodeAssistant.runQuery",
     "onCommand:localCodeAssistant.runSelection",
-    "onView:localCodeAssistant.history"
+    "onView:localCodeAssistant.history",
+    "onFileSystem:lca-proposed"
   ],
   "main": "./dist/extension.js",
   "capabilities": {
@@ -77,6 +78,17 @@
         "command": "localCodeAssistant.reviewChange",
         "title": "Review Proposed Change",
         "category": "Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.undoApply",
+        "title": "Undo Applied Changes",
+        "category": "Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.nextChange",
+        "title": "Next Proposed File",
+        "category": "Local Code Assistant",
+        "icon": "$(arrow-down)"
       }
     ],
     "viewsContainers": {
@@ -155,6 +167,11 @@
           "command": "localCodeAssistant.rejectChange",
           "when": "resourceScheme == lca-proposed",
           "group": "navigation@2"
+        },
+        {
+          "command": "localCodeAssistant.nextChange",
+          "when": "resourceScheme == lca-proposed",
+          "group": "navigation@3"
         }
       ],
       "commandPalette": [
@@ -167,6 +184,10 @@
           "when": "resourceScheme == lca-proposed"
         },
         {
+          "command": "localCodeAssistant.nextChange",
+          "when": "resourceScheme == lca-proposed"
+        },
+        {
           "command": "localCodeAssistant.applyAllChanges",
           "when": "localCodeAssistant.hasPendingChanges"
         },
@@ -176,6 +197,10 @@
         },
         {
           "command": "localCodeAssistant.reviewChange",
+          "when": "false"
+        },
+        {
+          "command": "localCodeAssistant.undoApply",
           "when": "false"
         }
       ]

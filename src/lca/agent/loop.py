@@ -134,6 +134,9 @@ class AgentResult:
     files_written: list[str] = field(default_factory=list)
     #: In review mode, the changes proposed instead of written.
     changes: list[Change] = field(default_factory=list)
+    #: Problems the task's changes leave in Python code. An answer given with
+    #: problems ends with them too, so that the user sees them (ADR-0014).
+    problems: list[str] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
     elapsed_seconds: float = 0.0
@@ -153,6 +156,7 @@ class AgentResult:
             tool_errors=self.tool_errors,
             files_written=self.files_written,
             **({"changes": [asdict(change) for change in self.changes]} if self.changes else {}),
+            **({"problems": self.problems} if self.problems else {}),
             usage={
                 "input_tokens": self.input_tokens,
                 "output_tokens": self.output_tokens,
@@ -328,6 +332,7 @@ class Agent:
         return AgentResult(
             files_written=[] if self._files.review else list(self._files.written),
             changes=self._files.changes,
+            problems=list(self._files.problems),
             input_tokens=run.input_tokens,
             output_tokens=run.output_tokens,
             elapsed_seconds=time.monotonic() - started,
