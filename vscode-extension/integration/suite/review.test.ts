@@ -154,6 +154,47 @@ test('the diff editor shows the file and the proposal', async () => {
   assert.strictEqual(stillOpen, false, 'the diff closes once applied');
 });
 
+test('Undo apply restores the files of a set as they were, and the changes wait again', async () => {
+  const result = await propose();
+  await answering('Apply All Anyway', () =>
+    Promise.resolve(vscode.commands.executeCommand('localCodeAssistant.applyAllChanges', result.changeSetId))
+  );
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 2\n');
+  assert.strictEqual(fs.existsSync(file('pkg/new.py')), true);
+
+  const undone = await vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId);
+  assert.strictEqual(undone, 2);
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n', 'the edited file is restored and saved');
+  assert.strictEqual(fs.existsSync(file('pkg/new.py')), false, 'the created file is deleted');
+  assert.strictEqual(
+    await vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', changeId(result, 'a.py')),
+    true,
+    'the change waits for review again'
+  );
+});
+
+test('Undo apply asks before it replaces edits made since Apply', async () => {
+  const result = await propose();
+  const id = changeId(result, 'a.py');
+  assert.strictEqual(await vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', id), true);
+  const editor = await vscode.window.showTextDocument(vscode.Uri.file(file('a.py')));
+  await editor.edit((edit) => edit.insert(new vscode.Position(1, 0), '# my unsaved line\n'));
+
+  const declined = await answering(undefined, () =>
+    Promise.resolve(vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId))
+  );
+  assert.strictEqual(declined.result, 0);
+  assert.match(declined.asked[0], /a\.py has changed since the change was applied/);
+  assert.strictEqual(editor.document.getText(), 'x = 2\n# my unsaved line\n', 'the edit is kept');
+
+  const accepted = await answering('Undo Anyway', () =>
+    Promise.resolve(vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId))
+  );
+  assert.strictEqual(accepted.result, 1);
+  assert.strictEqual(editor.document.getText(), 'x = 1\n');
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n');
+});
+
 // The last test of the first session: the window closes with this proposal waiting, and
 // integration/reopened checks it in the next session (ADR-0023).
 test('a proposal still waiting when the window closes is handed to the next session', async () => {

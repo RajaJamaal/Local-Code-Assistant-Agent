@@ -5,7 +5,8 @@
  * shown in the diff editor next to the file as it is now. Apply goes
  * through a `WorkspaceEdit`, so Ctrl+Z undoes it and an open document keeps
  * its line endings, then saves the file. Nothing touches the workspace
- * before the user chooses Apply.
+ * before the user chooses Apply. Undo apply restores a set's files as they
+ * were before, in one `WorkspaceEdit`, and the changes wait for review again.
  */
 
 import * as vscode from 'vscode';
@@ -14,7 +15,9 @@ import {
   ChangeStore,
   changeIdOf,
   describeConflict,
+  describeUndoConflict,
   findConflict,
+  findUndoConflict,
   PROPOSED_SCHEME,
   ProposedChange,
   proposedUriPath,
@@ -51,6 +54,9 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
       ),
       vscode.commands.registerCommand('localCodeAssistant.rejectAllChanges', (setId: unknown) =>
         this.rejectAll(typeof setId === 'string' ? setId : undefined)
+      ),
+      vscode.commands.registerCommand('localCodeAssistant.undoApply', (setId: unknown) =>
+        this.undoApply(typeof setId === 'string' ? setId : undefined)
       )
     );
   }
@@ -164,6 +170,64 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
 
   rejectAll(setId?: string): void {
     for (const change of this.pendingIn(setId)) this.reject(change.id);
+  }
+
+  /**
+   * Restores the files of a set's applied changes as they were before Apply, in one
+   * `WorkspaceEdit`, so that Ctrl+Z redoes them. A file that no longer holds what Apply
+   * wrote is restored only if the user says so. The changes then wait for review again.
+   * Resolves to the number of changes undone.
+   */
+  async undoApply(setId: string | undefined): Promise<number> {
+    const applied = setId ? this.store.inSet(setId).filter((c) => c.status === 'applied') : [];
+    if (!applied.length) return 0;
+    const plans: Array<{ change: ProposedChange; target: vscode.Uri; current: string | undefined }> = [];
+    const conflicts: string[] = [];
+    for (const change of applied) {
+      const target = this.target(change);
+      if (!target) {
+        vscode.window.showErrorMessage(`Not undone: ${change.path} is outside the workspace or off limits.`);
+        return 0;
+      }
+      const current = await currentText(target);
+      const conflict = findUndoConflict(change, current);
+      if (conflict) conflicts.push(describeUndoConflict(conflict, change));
+      plans.push({ change, target, current });
+    }
+    if (conflicts.length) {
+      const many = conflicts.length > 1;
+      const choice = await vscode.window.showWarningMessage(
+        many ? `${conflicts.length} files have changed since the changes were applied.` : conflicts[0],
+        { modal: true, detail: many ? conflicts.join('\n') : undefined },
+        'Undo Anyway'
+      );
+      if (choice !== 'Undo Anyway') return 0;
+    }
+
+    const edit = new vscode.WorkspaceEdit();
+    const restored: vscode.Uri[] = [];
+    for (const { change, target, current } of plans) {
+      if (change.original === undefined) {
+        if (current !== undefined) edit.deleteFile(target, { ignoreIfNotExists: true });
+      } else if (current === undefined) {
+        edit.createFile(target, { ignoreIfExists: true });
+        edit.insert(target, new vscode.Position(0, 0), change.original);
+        restored.push(target);
+      } else {
+        const document = await vscode.workspace.openTextDocument(target);
+        const whole = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
+        edit.replace(target, whole, change.original);
+        restored.push(target);
+      }
+    }
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      vscode.window.showErrorMessage('Could not undo the applied changes.');
+      return 0;
+    }
+    for (const target of restored) await (await vscode.workspace.openTextDocument(target)).save();
+    for (const { change } of plans) this.store.reopen(change.id);
+    this.log(`[review] Undid ${plans.map((p) => p.change.path).join(', ')}`);
+    return plans.length;
   }
 
   /** Opens an applied change's file. */

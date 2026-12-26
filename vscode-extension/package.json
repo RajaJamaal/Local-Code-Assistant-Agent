@@ -78,6 +78,11 @@
         "command": "localCodeAssistant.reviewChange",
         "title": "Review Proposed Change",
         "category": "Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.undoApply",
+        "title": "Undo Applied Changes",
+        "category": "Local Code Assistant"
       }
     ],
     "viewsContainers": {
@@ -177,6 +182,10 @@
         },
         {
           "command": "localCodeAssistant.reviewChange",
+          "when": "false"
+        },
+        {
+          "command": "localCodeAssistant.undoApply",
           "when": "false"
         }
       ]

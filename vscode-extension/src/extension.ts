@@ -130,6 +130,9 @@ function updatePendingContext(): void {
   void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', changeStore.pending().length > 0);
 }
 
+/** Whether Undo apply can restore something in a set: the store still holds what it replaced. */
+const canUndo = (setId: string): boolean => changeStore.canUndo(setId);
+
 /** The change sets the history still shows. */
 function setsInHistory(): Set<string> {
   return new Set(responseHistory.flatMap((entry) => (entry.changeSetId ? [entry.changeSetId] : [])));
@@ -423,8 +426,8 @@ async function offerReview(changes: ProposedChange[]): Promise<void> {
   else if (choice === 'Reject') changeReview?.rejectAll(setId);
 }
 
-/** Keeps history and the sidebar in step with Apply and Reject. */
-function recordSettled(change: ProposedChange): void {
+/** Keeps history, the sidebar and the saved proposals in step with Apply, Reject and Undo apply. */
+function recordStatus(change: ProposedChange): void {
   responseHistory.forEach((entry, index) => {
     const summary = entry.changes?.find((c) => c.id === change.id);
     if (!summary) return;
@@ -539,7 +542,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const log = (line: string) => outputChannel.appendLine(line);
   changeReview = new ChangeReview(changeStore, log);
   changeReview.register(context);
-  changeStore.onDidSettle(recordSettled);
+  changeStore.onDidChangeStatus(recordStatus);
   proposalFiles = new ProposalFiles(
     context.storageUri ? vscode.Uri.joinPath(context.storageUri, 'proposals') : undefined,
     changeStore,
@@ -782,6 +785,9 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'rejectAll':
           changeReview?.rejectAll(message.setId);
           return;
+        case 'undoApply':
+          await changeReview?.undoApply(message.setId);
+          return;
         case 'clearHistory': {
           if (!responseHistory.length) return;
           const waiting = changeStore.pending().length;
@@ -799,7 +805,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           responseHistory.splice(0, responseHistory.length);
           persistState();
           forgetDroppedSets();
-          this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
+          this.post({ command: 'setEntries', html: renderHistory(responseHistory, canUndo) });
           return;
         }
         case 'copy': {
@@ -915,6 +921,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       scriptUri: media('webview.js'),
       styleUri: media('webview.css'),
       history: responseHistory,
+      canUndo,
       form: formState,
       defaultStrategy: config.strategy,
       defaultModel: config.model
@@ -929,17 +936,17 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     persistState();
     if (trimmed) {
       forgetDroppedSets();
-      this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
+      this.post({ command: 'setEntries', html: renderHistory(responseHistory, canUndo) });
     } else {
       const index = responseHistory.length - 1;
-      this.post({ command: 'addEntry', html: renderEntry(result, index) });
+      this.post({ command: 'addEntry', html: renderEntry(result, index, canUndo) });
     }
   }
 
   /** Redraws one answer, for example when one of its changes was applied. */
   updateEntry(index: number) {
     const entry = responseHistory[index];
-    if (entry) this.post({ command: 'replaceEntry', index, html: renderEntry(entry, index) });
+    if (entry) this.post({ command: 'replaceEntry', index, html: renderEntry(entry, index, canUndo) });
   }
 
   reveal() {

@@ -21,6 +21,8 @@ export interface WebviewHtmlInput {
   scriptUri: string;
   styleUri: string;
   history: readonly QueryResult[];
+  /** Whether Undo apply can restore something in a change set; see {@link CanUndo}. */
+  canUndo?: CanUndo;
   form: FormState;
   defaultStrategy: string;
   defaultModel: string;
@@ -112,7 +114,15 @@ export interface ChangeCardOptions {
    * waits for review, and the primary button then says "anyway".
    */
   problems?: readonly string[];
+  /** Offers Undo apply: the extension still holds what the set's applied changes replaced. */
+  canUndo?: boolean;
 }
+
+/**
+ * Whether Undo apply can restore something in a change set. Only the extension knows: it
+ * holds the content each applied change replaced, for the sets it still keeps.
+ */
+export type CanUndo = (setId: string) => boolean;
 
 /**
  * The change set an answer proposes, reviewed as a whole (UX-5): a header with the files'
@@ -131,6 +141,10 @@ export function renderChanges(
   const problems = waiting.length ? (options.problems ?? []).filter((p) => typeof p === 'string') : [];
 
   let all = '';
+  const undo =
+    options.canUndo && setId
+      ? setButton('undoApply', setId, 'Undo apply', `Undo apply: restore the files as they were before`, false)
+      : '';
   if (waiting.length && setId) {
     const many = waiting.length > 1;
     const anyway = problems.length ? ' anyway' : '';
@@ -141,7 +155,10 @@ export function renderChanges(
       `<span class="change-all">` +
       setButton('applyAll', setId, apply, `${apply}: ${names}`, true) +
       setButton('rejectAll', setId, reject, `${reject}: ${names}`, false) +
+      undo +
       `</span>`;
+  } else if (undo) {
+    all = `<span class="change-all">${undo}</span>`;
   }
 
   const counted = changes.every((c) => typeof c.added === 'number' && typeof c.removed === 'number');
@@ -261,7 +278,7 @@ function shortened(text: string, max: number): string {
  * position in the history, which its buttons send back. The prompt is escaped;
  * the answer and the error are Markdown, rendered without raw HTML (lib/markdown.ts).
  */
-export function renderEntry(entry: QueryResult, index: number): string {
+export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo = () => false): string {
   const outcome: Outcome = entry.outcome === 'failed' || entry.outcome === 'stopped' ? entry.outcome : 'answered';
   const time = escapeHtml(new Date(entry.timestamp).toLocaleTimeString());
   const prompt = String(entry.prompt);
@@ -298,6 +315,7 @@ export function renderEntry(entry: QueryResult, index: number): string {
       ${body}
       ${renderChanges(Array.isArray(entry.changes) ? entry.changes : [], entry.changeSetId, {
         problems: Array.isArray(entry.problems) ? entry.problems : [],
+        canUndo: typeof entry.changeSetId === 'string' && canUndo(entry.changeSetId),
       })}
       <div class="entry-footer">
         <span class="meta">${facts.join(' · ')}</span>
@@ -313,10 +331,10 @@ export function renderEntry(entry: QueryResult, index: number): string {
 const EMPTY_HISTORY = '<p class="empty" id="empty">No answers yet. Ask something above.</p>';
 
 /** Every entry, newest first, or a note that there are none. */
-export function renderHistory(history: readonly QueryResult[]): string {
+export function renderHistory(history: readonly QueryResult[], canUndo: CanUndo = () => false): string {
   return (
     history
-      .map((entry, index) => renderEntry(entry, index))
+      .map((entry, index) => renderEntry(entry, index, canUndo))
       .reverse()
       .join('\n') || EMPTY_HISTORY
   );
@@ -394,7 +412,7 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
   </section>
   <div id="announcer" class="visually-hidden" role="status"></div>
   <section id="responses">
-    ${renderHistory(input.history)}
+    ${renderHistory(input.history, input.canUndo)}
   </section>
   <script nonce="${escapeHtml(input.nonce)}" src="${escapeHtml(input.scriptUri)}"></script>
 </body>

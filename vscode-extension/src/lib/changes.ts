@@ -217,7 +217,22 @@ export class ChangeStore {
     return true;
   }
 
-  onDidSettle(listener: (change: ProposedChange) => void): void {
+  /** Puts an applied change back to waiting for review, once Undo apply has restored its file. */
+  reopen(id: string): boolean {
+    const change = this.changes.get(id);
+    if (!change || change.status !== 'applied') return false;
+    change.status = 'pending';
+    for (const listener of this.listeners) listener(change);
+    return true;
+  }
+
+  /** Whether Undo apply can restore something in a set: one of its changes was applied in this store. */
+  canUndo(setId: string): boolean {
+    return this.inSet(setId).some((change) => change.status === 'applied');
+  }
+
+  /** Hears every change of status: applied, rejected, or back to pending after an undo. */
+  onDidChangeStatus(listener: (change: ProposedChange) => void): void {
     this.listeners.push(listener);
   }
 }
@@ -266,6 +281,25 @@ export function findConflict(change: FileChange, current: string | undefined): C
   }
   if (current === undefined) return 'deleted';
   return sameText(current, change.original) ? undefined : 'changed';
+}
+
+/**
+ * Why undoing an applied change would overwrite something, or undefined if it would not.
+ * `current` is the file's text now; the change's `content` is what Apply wrote.
+ */
+export function findUndoConflict(change: FileChange, current: string | undefined): Conflict | undefined {
+  if (current === undefined) return change.original === undefined ? undefined : 'deleted';
+  return sameText(current, change.content) ? undefined : 'changed';
+}
+
+/** What undoing over a conflict would do, to ask before it does. */
+export function describeUndoConflict(conflict: Conflict, change: FileChange): string {
+  if (conflict === 'deleted') {
+    return `${change.path} has been deleted since the change was applied. Undoing creates it again as it was before.`;
+  }
+  return change.original === undefined
+    ? `${change.path} has changed since the assistant created it. Undoing deletes it, with those changes.`
+    : `${change.path} has changed since the change was applied. Undoing replaces those changes, including unsaved ones.`;
 }
 
 /** The question to ask before applying over a conflict. */

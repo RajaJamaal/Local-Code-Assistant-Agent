@@ -6,7 +6,9 @@ import {
   ChangeStore,
   changeIdOf,
   describeConflict,
+  describeUndoConflict,
   findConflict,
+  findUndoConflict,
   parseSavedSet,
   proposedUriPath,
   SavedSet,
@@ -61,7 +63,7 @@ test('a change is settled once, and listeners hear about it', () => {
   const store = new ChangeStore('t');
   const [change] = store.add('/w', [edit]);
   const heard: string[] = [];
-  store.onDidSettle((c) => heard.push(`${c.id}:${c.status}`));
+  store.onDidChangeStatus((c) => heard.push(`${c.id}:${c.status}`));
   assert.equal(store.settle(change.id, 'applied'), true);
   assert.equal(store.settle(change.id, 'rejected'), false, 'an applied change stays applied');
   assert.equal(store.settle('nope-1', 'applied'), false);
@@ -187,4 +189,35 @@ test('a saved set keeps the answer that proposed it, if it belongs to the set', 
     assert.ok(parsed, 'the set itself is still read');
     assert.equal(parsed.entry, undefined, JSON.stringify(wrong));
   }
+});
+
+// Undo apply (UX-5): an applied change goes back to waiting, after checking what Apply wrote is still there.
+test('only an applied change can be reopened, and a set can be undone while one is applied', () => {
+  const store = new ChangeStore('abc');
+  const heard: string[] = [];
+  store.onDidChangeStatus((c) => heard.push(`${c.id}:${c.status}`));
+  const [first, second] = store.add('/w', [edit, created]);
+  assert.equal(store.canUndo(first.setId), false);
+  assert.equal(store.reopen(first.id), false, 'a pending change is not reopened');
+  store.settle(first.id, 'applied');
+  store.settle(second.id, 'rejected');
+  assert.equal(store.canUndo(first.setId), true);
+  assert.equal(store.reopen(second.id), false, 'a rejected change is not reopened');
+  assert.equal(store.reopen(first.id), true);
+  assert.equal(store.get(first.id)?.status, 'pending');
+  assert.equal(store.canUndo(first.setId), false);
+  assert.deepEqual(heard, ['abcs1-1:applied', 'abcs1-2:rejected', 'abcs1-1:pending']);
+});
+
+test('undoing checks that each file still holds what Apply wrote', () => {
+  assert.equal(findUndoConflict(edit, 'x = 2\n'), undefined);
+  assert.equal(findUndoConflict(edit, 'x = 2\r\n'), undefined, 'line endings do not count');
+  assert.equal(findUndoConflict(edit, 'x = 3\n'), 'changed');
+  assert.equal(findUndoConflict(edit, undefined), 'deleted');
+  assert.equal(findUndoConflict(created, 'y = 1\n'), undefined);
+  assert.equal(findUndoConflict(created, undefined), undefined, 'a created file already gone has nothing to undo');
+  assert.equal(findUndoConflict(created, 'y = 9\n'), 'changed');
+  assert.match(describeUndoConflict('changed', edit), /src\/a\.py has changed since the change was applied\. Undoing replaces/);
+  assert.match(describeUndoConflict('changed', created), /b\.py has changed since the assistant created it\. Undoing deletes it/);
+  assert.match(describeUndoConflict('deleted', edit), /src\/a\.py has been deleted since the change was applied/);
 });

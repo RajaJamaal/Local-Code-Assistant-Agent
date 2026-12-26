@@ -449,7 +449,7 @@
       } else if (button.classList.contains('change-action')) {
         // Review actions (ADR-0006): the extension checks each id.
         const action = button.getAttribute('data-action');
-        if (action === 'applyAll' || action === 'rejectAll') {
+        if (action === 'applyAll' || action === 'rejectAll' || action === 'undoApply') {
           vscode.postMessage({ command: action, setId: button.getAttribute('data-set') });
         } else {
           vscode.postMessage({ command: action, id: button.getAttribute('data-id') });

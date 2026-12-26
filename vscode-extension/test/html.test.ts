@@ -196,6 +196,26 @@ test('history from before the line counts shows no counts', () => {
   assert.equal(renderChanges([], 'xs1'), '');
 });
 
+test('Undo apply is offered, as a secondary button, when the extension can undo the set', () => {
+  const applied = [
+    { id: 'xs1-1', path: 'a.py', isNew: false, status: 'applied' as const, added: 1, removed: 1 },
+    { id: 'xs1-2', path: 'b.py', isNew: false, status: 'pending' as const, added: 1, removed: 0 },
+  ];
+  const labels = (html: string) =>
+    [...new JSDOM(html).window.document.querySelectorAll('.changes-header button')].map((b) => [
+      b.getAttribute('data-action'),
+      b.classList.contains('secondary'),
+    ]);
+  assert.deepEqual(labels(renderChanges(applied, 'xs1', { canUndo: true })), [
+    ['applyAll', false],
+    ['rejectAll', true],
+    ['undoApply', true],
+  ]);
+  const done = applied.map((c) => ({ ...c, status: 'applied' as const }));
+  assert.deepEqual(labels(renderChanges(done, 'xs1', { canUndo: true })), [['undoApply', true]]);
+  assert.deepEqual(labels(renderChanges(done, 'xs1')), [], 'not after a reload of history from before 0.3');
+});
+
 test('problems the changes leave are shown, and the primary button says "anyway"', () => {
   const problems = ['tests/test_math_ops.py line 1: imports subtract from math_ops, which does not define subtract', XSS_NAME];
   const changes = [
