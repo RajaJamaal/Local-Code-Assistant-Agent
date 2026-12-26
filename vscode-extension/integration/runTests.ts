@@ -7,6 +7,10 @@
  * script of replies, so no Ollama is needed: the status bar and the model
  * picker talk to a stub Ollama API on a free local port. On Linux without a
  * display, run it under `xvfb-run -a`.
+ *
+ * VS Code is started twice. The first session runs `suite/` and closes the
+ * window with a proposal waiting; the second opens the same workspace and
+ * profile again and runs `reopened/`, which applies it (ADR-0023).
  */
 
 import * as fs from 'fs';
@@ -56,6 +60,7 @@ async function main(): Promise<void> {
   fs.mkdirSync(workspace);
   const script = path.join(scratch, 'script.json');
   fs.writeFileSync(script, JSON.stringify(SCRIPT));
+  const handoff = path.join(scratch, 'handoff.json');
   const python =
     process.env.LOCAL_CODE_ASSISTANT_PYTHON ??
     path.join(repository, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
@@ -63,11 +68,11 @@ async function main(): Promise<void> {
   const ollama = await startStubOllama();
   const { port } = ollama.address() as AddressInfo;
 
-  try {
-    await runTests({
+  const session = (tests: string) =>
+    runTests({
       version: process.env.VSCODE_VERSION ?? 'stable',
       extensionDevelopmentPath,
-      extensionTestsPath: path.resolve(__dirname, 'suite', 'index'),
+      extensionTestsPath: path.resolve(__dirname, tests, 'index'),
       launchArgs: [
         workspace,
         '--disable-extensions',
@@ -81,8 +86,13 @@ async function main(): Promise<void> {
         LCA_MOCK_SCRIPT: script,
         LOCAL_CODE_ASSISTANT_PYTHON: python,
         OLLAMA_HOST: `127.0.0.1:${port}`,
+        LCA_INTEGRATION_HANDOFF: handoff,
       },
     });
+
+  try {
+    await session('suite');
+    await session('reopened');
   } finally {
     ollama.close();
     fs.rmSync(scratch, { recursive: true, force: true });

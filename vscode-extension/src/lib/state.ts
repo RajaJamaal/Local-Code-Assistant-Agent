@@ -6,6 +6,7 @@
  * in another's sidebar.
  */
 
+import { ChangeStatus } from './changes';
 import { FormState, QueryResult } from './types';
 
 /** The part of `vscode.Memento` this module uses, so tests need no VS Code. */
@@ -39,10 +40,9 @@ export interface LoadedState {
 }
 
 /**
- * Reads the saved settings and this workspace's history.
- *
- * Proposed content is held in memory only, so a change still pending when the window
- * closed comes back marked `expired`.
+ * Reads the saved settings and this workspace's history. The changes' statuses are as
+ * saved: {@link reconcileChanges} brings them in line with the proposals restored from
+ * the workspace's storage.
  */
 export function loadState(global: StateStore, workspace: StateStore, maxHistory: number): LoadedState {
   const saved = global.get<Partial<FormState>>(FORM_KEY) ?? global.get<LegacyState>(LEGACY_KEY)?.form ?? {};
@@ -52,12 +52,30 @@ export function loadState(global: StateStore, workspace: StateStore, maxHistory:
 
   const stored = workspace.get<QueryResult[]>(HISTORY_KEY);
   const history = (Array.isArray(stored) ? stored : []).slice(-maxHistory);
+  return { form, history };
+}
+
+/**
+ * Brings the history's changes in line with the proposals restored from storage
+ * (ADR-0023): a change the store has takes its status from it. A change marked pending
+ * that the store does not have comes back `expired`: its set was saved by a version
+ * before 0.3, or could not be read. Returns whether any status changed.
+ */
+export function reconcileChanges(
+  history: readonly QueryResult[],
+  statusOf: (id: string) => ChangeStatus | undefined
+): boolean {
+  let changed = false;
   for (const entry of history) {
-    for (const change of entry.changes ?? []) {
-      if (change.status === 'pending') change.status = 'expired';
+    for (const change of Array.isArray(entry.changes) ? entry.changes : []) {
+      const status = statusOf(change.id) ?? (change.status === 'pending' ? 'expired' : change.status);
+      if (status !== change.status) {
+        change.status = status;
+        changed = true;
+      }
     }
   }
-  return { form, history };
+  return changed;
 }
 
 /**

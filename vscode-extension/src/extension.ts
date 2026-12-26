@@ -13,10 +13,11 @@ import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, ChatEventParams, Strategy } from './lib/protocol';
 import { formatCommand } from './lib/quote';
-import { loadState as readState, saveState } from './lib/state';
+import { loadState as readState, reconcileChanges, saveState } from './lib/state';
 import { Timeline, TimelineStep, TimelineUpdate } from './lib/timeline';
 import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
 import { OllamaStatusBar } from './ollamaStatus';
+import { ProposalFiles } from './proposals';
 import { ChangeReview } from './review';
 import { WorkspaceFiles } from './workspaceFiles';
 
@@ -45,6 +46,8 @@ const statusMessage = 'Ready';
 /** Changes proposed by the agent, waiting for Apply or Reject (ADR-0006). */
 const changeStore = new ChangeStore();
 let changeReview: ChangeReview | undefined;
+/** Saves the proposals in the workspace's storage, so that a reload keeps them (ADR-0023). */
+let proposalFiles: ProposalFiles | undefined;
 
 /** The agent for this window (ADR-0005); created by the first request. */
 let agent: AgentClient | undefined;
@@ -120,6 +123,55 @@ function loadState() {
   const saved = readState(extContext.globalState, extContext.workspaceState, MAX_HISTORY);
   formState = { ...formState, ...saved.form, prompt: '', contexts: [] };
   responseHistory.splice(0, responseHistory.length, ...saved.history);
+}
+
+/** Shows Apply All and Reject All in the Command Palette only while a change waits. */
+function updatePendingContext(): void {
+  void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', changeStore.pending().length > 0);
+}
+
+/** The change sets the history still shows. */
+function setsInHistory(): Set<string> {
+  return new Set(responseHistory.flatMap((entry) => (entry.changeSetId ? [entry.changeSetId] : [])));
+}
+
+/** Forgets the proposals of answers no longer in the history, and deletes their files. */
+function forgetDroppedSets(): void {
+  const kept = setsInHistory();
+  for (const setId of changeStore.setIds()) {
+    if (kept.has(setId)) continue;
+    changeStore.forget(setId);
+    void proposalFiles?.remove(setId);
+  }
+  updatePendingContext();
+}
+
+/**
+ * Restores the proposals saved before a reload, and brings the history in line with
+ * them (ADR-0023). A set whose answer the history has lost puts the answer back; a set
+ * without one is deleted, since no card could show it.
+ */
+async function restoreProposals(output: vscode.OutputChannel): Promise<void> {
+  const config = getConfig();
+  const roots = [...(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath), config.workingDirectory];
+  const restored = (await proposalFiles?.restore(roots.filter(Boolean))) ?? [];
+  const shown = setsInHistory();
+  let historyChanged = false;
+  for (const set of restored) {
+    if (shown.has(set.setId) || !set.entry) continue;
+    responseHistory.push(set.entry);
+    historyChanged = true;
+  }
+  if (historyChanged) {
+    responseHistory.sort((a, b) => a.timestamp - b.timestamp);
+    responseHistory.splice(0, Math.max(0, responseHistory.length - MAX_HISTORY));
+  }
+  forgetDroppedSets();
+  if (restored.length) {
+    output.appendLine(`[review] Restored ${restored.length} proposed change ${restored.length === 1 ? 'set' : 'sets'}.`);
+  }
+  if (reconcileChanges(responseHistory, (id) => changeStore.get(id)?.status) || historyChanged) persistState();
+  changeReview?.refresh(changeStore.pending());
 }
 
 function errorMessage(error: unknown): string {
@@ -380,7 +432,8 @@ function recordSettled(change: ProposedChange): void {
     chatViewProvider?.updateEntry(index);
   });
   persistState();
-  void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', changeStore.pending().length > 0);
+  void proposalFiles?.save(change.setId);
+  updatePendingContext();
 }
 
 /**
@@ -455,7 +508,9 @@ async function runWithProgress(
   chatViewProvider?.addResponse(entry);
   chatViewProvider?.setStatus(outcome === 'answered' ? 'Ready' : outcome === 'stopped' ? 'Stopped' : 'Failed');
   if (run.outcome === 'answered' && entry.changeSetId) {
-    void vscode.commands.executeCommand('setContext', 'localCodeAssistant.hasPendingChanges', true);
+    updatePendingContext();
+    // Saved before the request resolves, so that a reload straight after keeps it.
+    await proposalFiles?.save(entry.changeSetId);
   }
   if (!chatViewProvider?.visible) void notifyHidden(entry);
   return run.outcome === 'answered' ? entry : undefined;
@@ -477,13 +532,22 @@ async function notifyHidden(entry: QueryResult): Promise<void> {
   if (choice === 'Show') chatViewProvider?.reveal();
 }
 
-export function activate(context: vscode.ExtensionContext) {
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
   extContext = context;
   loadState();
   const outputChannel = vscode.window.createOutputChannel('Local Code Assistant');
-  changeReview = new ChangeReview(changeStore, (line) => outputChannel.appendLine(line));
+  const log = (line: string) => outputChannel.appendLine(line);
+  changeReview = new ChangeReview(changeStore, log);
   changeReview.register(context);
   changeStore.onDidSettle(recordSettled);
+  proposalFiles = new ProposalFiles(
+    context.storageUri ? vscode.Uri.joinPath(context.storageUri, 'proposals') : undefined,
+    changeStore,
+    (setId) => responseHistory.find((entry) => entry.changeSetId === setId),
+    log
+  );
+  // Before the sidebar is drawn, so that it shows the restored changes as waiting.
+  await restoreProposals(outputChannel);
   outputChannel.appendLine('[local-code-assistant] Extension activated');
 
   const baseConfig = getConfig();
@@ -642,7 +706,7 @@ export function activate(context: vscode.ExtensionContext) {
 /** Stops the agent process when the window closes. */
 export async function deactivate(): Promise<void> {
   activeRequest?.abort();
-  await agent?.dispose();
+  await Promise.all([agent?.dispose(), proposalFiles?.flush()]);
   agent = undefined;
 }
 
@@ -720,14 +784,21 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           return;
         case 'clearHistory': {
           if (!responseHistory.length) return;
+          const waiting = changeStore.pending().length;
           const choice = await vscode.window.showWarningMessage(
             `Clear all ${responseHistory.length} answers from the history?`,
-            { modal: true },
+            {
+              modal: true,
+              detail: waiting
+                ? `${waiting === 1 ? 'A proposed change that is' : `${waiting} proposed changes that are`} not applied will be discarded.`
+                : undefined
+            },
             'Clear'
           );
           if (choice !== 'Clear') return;
           responseHistory.splice(0, responseHistory.length);
           persistState();
+          forgetDroppedSets();
           this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
           return;
         }
@@ -857,6 +928,7 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     if (trimmed) responseHistory.splice(0, responseHistory.length - MAX_HISTORY);
     persistState();
     if (trimmed) {
+      forgetDroppedSets();
       this.post({ command: 'setEntries', html: renderHistory(responseHistory) });
     } else {
       const index = responseHistory.length - 1;

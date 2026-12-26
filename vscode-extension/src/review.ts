@@ -25,6 +25,10 @@ import { resolveTargetInsideRoot } from './lib/paths';
 const MAX_PROBLEMS_SHOWN = 5;
 
 export class ChangeReview implements vscode.TextDocumentContentProvider {
+  private readonly changed = new vscode.EventEmitter<vscode.Uri>();
+  /** Tells VS Code to read a proposal again: see {@link refresh}. */
+  readonly onDidChange = this.changed.event;
+
   constructor(
     private readonly store: ChangeStore,
     private readonly log: (line: string) => void
@@ -33,6 +37,7 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
   /** Registers the content provider and the commands. */
   register(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
+      this.changed,
       vscode.workspace.registerTextDocumentContentProvider(PROPOSED_SCHEME, this),
       vscode.commands.registerCommand('localCodeAssistant.reviewChange', (id: unknown) => this.review(asId(id))),
       vscode.commands.registerCommand('localCodeAssistant.applyChange', (target: unknown) =>
@@ -54,6 +59,14 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
     if (uri.query === 'empty') return '';
     const id = changeIdOf(uri.path);
     return (id && this.store.get(id)?.content) ?? '';
+  }
+
+  /**
+   * Has VS Code read these proposals again. After a reload, VS Code can restore a diff
+   * editor before the extension has restored the proposal it shows (ADR-0023).
+   */
+  refresh(changes: readonly ProposedChange[]): void {
+    for (const change of changes) this.changed.fire(this.proposedUri(change));
   }
 
   /** The proposal's URI: the right side of the diff. */

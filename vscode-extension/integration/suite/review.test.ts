@@ -3,22 +3,10 @@
 // not overwritten unasked.
 import * as assert from 'assert';
 import * as fs from 'fs';
-import * as path from 'path';
 import * as vscode from 'vscode';
 import { QueryResult } from '../../src/lib/types';
 import { test } from './harness';
-
-const EXTENSION_ID = 'local-dev.local-code-assistant';
-
-function workspaceRoot(): string {
-  const folder = vscode.workspace.workspaceFolders?.[0];
-  assert.ok(folder, 'the test workspace is open');
-  return folder.uri.fsPath;
-}
-
-function file(relative: string): string {
-  return path.join(workspaceRoot(), relative);
-}
+import { answering, changeId, EXTENSION_ID, file } from './helpers';
 
 async function until(condition: () => boolean, what: string): Promise<void> {
   for (let i = 0; i < 100; i++) {
@@ -50,28 +38,6 @@ async function propose(): Promise<QueryResult> {
   );
   assert.ok(result, 'the request finished');
   return result;
-}
-
-function changeId(result: QueryResult, relative: string): string {
-  const change = result.changes?.find((c) => c.path === relative);
-  assert.ok(change, `a change to ${relative} was proposed`);
-  return change.id;
-}
-
-/** Replaces a `vscode.window` function for one test, so modal dialogs answer themselves. */
-async function answering<T>(answer: string | undefined, work: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
-  const window = vscode.window as unknown as Record<string, unknown>;
-  const original = window.showWarningMessage;
-  const asked: string[] = [];
-  window.showWarningMessage = async (message: string) => {
-    asked.push(message);
-    return answer;
-  };
-  try {
-    return { result: await work(), asked };
-  } finally {
-    window.showWarningMessage = original;
-  }
 }
 
 test('the extension activates in the test workspace', async () => {
@@ -186,4 +152,13 @@ test('the diff editor shows the file and the proposal', async () => {
     .flatMap((group) => group.tabs)
     .some((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.toString() === input.modified.toString());
   assert.strictEqual(stillOpen, false, 'the diff closes once applied');
+});
+
+// The last test of the first session: the window closes with this proposal waiting, and
+// integration/reopened checks it in the next session (ADR-0023).
+test('a proposal still waiting when the window closes is handed to the next session', async () => {
+  const result = await propose();
+  const handoff = process.env.LCA_INTEGRATION_HANDOFF;
+  assert.ok(handoff, 'runTests.ts names the file for the next session');
+  fs.writeFileSync(handoff, JSON.stringify(result));
 });
