@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TextIO
 
 from lca import __version__
-from lca.agent import STRATEGIES, Agent, AgentConfig, AgentEvent
+from lca.agent import MODES, STRATEGIES, Agent, AgentConfig, AgentEvent
 from lca.agent.models import DEFAULT_MODEL
 from lca.sandbox import SandboxError, Workspace
 
@@ -42,6 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=STRATEGIES,
         default=defaults.strategy,
         help="How the model calls tools (%(default)s); see docs/adr/0002",
+    )
+    common.add_argument(
+        "--mode",
+        choices=MODES,
+        default=defaults.mode,
+        help="ask only reads and answers; edit may change files (%(default)s); see docs/adr/0024",
     )
     common.add_argument(
         "--temperature", type=float, default=defaults.temperature, help="(%(default)s)"
@@ -380,6 +386,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_steps=args.max_steps,
         budget=replace(defaults.budget, max_context_tokens=args.context_tokens),
         base_url=args.ollama_url,
+        mode=args.mode,
     )
     agent = Agent(workspace, config)
 
