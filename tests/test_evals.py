@@ -28,6 +28,7 @@ from lca.evals.runner import (
     EvalLocked,
     ModelSpec,
     Trial,
+    extends,
     plan,
     read_results,
     results_lock,
@@ -98,8 +99,9 @@ def test_the_recorded_comparison_matches_its_config():
     config = EvalConfig.load(REPO / "evals" / "comparisons" / "2026-12-model-choice.yaml")
     recorded = json.loads((REPO / "docs/evals/2026-12-model-choice/run.json").read_text())
     dump = config.model_dump()
-    # review_changes came after that run, which wrote its changes directly.
+    # review_changes and modes came after that run, which wrote its changes directly.
     assert dump.pop("review_changes") is False
+    assert dump.pop("modes") == ["edit"]
     assert json.loads(json.dumps(dump)) == recorded["config"]
 
 
@@ -377,10 +379,73 @@ def test_results_are_appended_and_a_run_resumes(tmp_path: Path):
     more = CONFIG.model_copy(update={"repeats": 3})
     assert [r.repeat for r in run(more, [ADD], results, model_factory=solving_model)] == [2]
     assert [r.key for r in read_results(results)] == [
-        ("add", "fake:1b", "constrained", 0),
-        ("add", "fake:1b", "constrained", 1),
-        ("add", "fake:1b", "constrained", 2),
+        ("add", "fake:1b", "constrained", 0, "edit"),
+        ("add", "fake:1b", "constrained", 1, "edit"),
+        ("add", "fake:1b", "constrained", 2, "edit"),
     ]
+
+
+# Ask mode (ADR-0024).
+
+QUESTION = task(
+    id="question",
+    category="read",
+    prompt="What does m.py do?",
+    files={"m.py": "x = 1\n"},
+    checks=[{"type": "unchanged"}],
+)
+ASKED = CONFIG.model_copy(update={"modes": ["edit", "ask"], "repeats": 1})
+
+
+def reading(trial: Trial) -> FakeChatModel:
+    return FakeChatModel(responses=[action("read_file", file_path="m.py"), final("x = 1.")])
+
+
+def test_ask_mode_runs_only_the_tasks_that_change_nothing():
+    trials = plan(ASKED, [ADD, QUESTION])
+    assert [(t.mode, t.task.id) for t in trials] == [
+        ("edit", "add"),
+        ("edit", "question"),
+        ("ask", "question"),
+    ]
+    assert plan(CONFIG, [QUESTION])[0].mode == "edit", "Edit mode alone by default"
+
+
+def test_an_ask_trial_runs_the_agent_in_ask_mode():
+    models: list[FakeChatModel] = []
+
+    def reader(trial: Trial) -> FakeChatModel:
+        models.append(reading(trial))
+        return models[-1]
+
+    ask = next(t for t in plan(ASKED, [QUESTION]) if t.mode == "ask")
+    result = run_trial(ask, ASKED, reader)
+    assert result.passed and result.mode == "ask"
+    assert models[0].gate_calls == [], "Ask mode does not ask the gate"
+    assert result.key == ("question", "fake:1b", "constrained", 0, "ask")
+
+
+def test_adding_ask_mode_keeps_the_edit_trials_recorded(tmp_path: Path):
+    results = tmp_path / "results.jsonl"
+    edit_only = ASKED.model_copy(update={"modes": ["edit"]})
+    list(run(edit_only, [QUESTION], results, model_factory=reading, commit="aaa"))
+    # A row recorded before modes existed has no mode: it is an Edit trial.
+    row = json.loads(results.read_text())
+    del row["mode"], row["commit"]
+    results.write_text(json.dumps(row) + "\n")
+    added = list(run(ASKED, [QUESTION], results, model_factory=reading, commit="bbb"))
+    assert [(r.mode, r.commit) for r in added] == [("ask", "bbb")]
+    assert [(r.mode, r.commit) for r in read_results(results)] == [("edit", None), ("ask", "bbb")]
+
+
+def test_a_config_that_adds_a_mode_extends_the_recorded_one():
+    recorded = json.loads(json.dumps(CONFIG.model_dump()))
+    del recorded["modes"]  # recorded before modes existed
+    asked = json.loads(json.dumps(CONFIG.model_dump())) | {"modes": ["edit", "ask"]}
+    assert extends(recorded, asked)
+    assert extends(asked, asked)
+    assert not extends(asked, recorded), "dropping a mode leaves trials of another config"
+    assert not extends(recorded, asked | {"repeats": 5})
 
 
 def test_an_unreachable_ollama_stops_the_run_without_recording_failures(tmp_path: Path):
@@ -454,6 +519,32 @@ def test_a_report_without_answer_checks_shows_none(tmp_path: Path):
     text = render_markdown(results, [ADD], {"models": {}}, CONFIG.model_dump())
     assert "| fake:1b · constrained | 2/2 (100%) | 34%–100% | 2/2 | – |" in text
     assert "## Answers flagged" not in text
+
+
+def test_the_report_compares_ask_and_edit_on_the_same_tasks_and_names_each_commit(
+    tmp_path: Path,
+):
+    results = tmp_path / "results.jsonl"
+    edit_only = ASKED.model_copy(update={"modes": ["edit"]})
+    list(run(edit_only, [ADD, QUESTION], results, model_factory=reading))
+    list(run(ASKED, [ADD, QUESTION], results, model_factory=reading, commit="bbb"))
+    recorded = read_results(results)
+    assert [configuration(r) for r in recorded][-1] == "fake:1b · constrained · ask"
+    text = render_markdown(
+        recorded, [ADD, QUESTION], {"commit": "aaa", "models": {}}, ASKED.model_dump()
+    )
+    assert "Configurations marked *ask* ran in Ask mode" in text
+    assert "## Ask and Edit on the same tasks" in text
+    assert "| fake:1b · constrained | 1/1 |" in text  # the question alone, in Edit mode
+    assert "| fake:1b · constrained · ask | 1/1 |" in text
+    assert "at commits `aaa` (2 trials) and `bbb` (1 trials)" in text
+    assert "a rate rests on 1 to 2 trials" in text
+
+
+def test_a_report_of_one_mode_and_one_commit_says_so_plainly(tmp_path: Path):
+    text = render_markdown(_results(tmp_path), [ADD], {"commit": "aaa"}, CONFIG.model_dump())
+    assert "at commit `aaa`;" in text
+    assert "Ask and Edit" not in text and "Ask mode" not in text
 
 
 def test_the_report_and_its_charts_are_written(tmp_path: Path):
@@ -578,6 +669,31 @@ def test_a_resumed_run_keeps_its_record_and_refuses_another_configuration(tmp_pa
     assert other.returncode == 1
     assert "another configuration" in other.stderr
     assert not (tmp_path / "out" / LOCK_NAME).exists()
+
+
+def test_a_resumed_run_adds_the_trials_of_an_added_mode(tmp_path: Path):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    for name in ("greeting", "create-hello"):
+        (tasks / f"{name}.yaml").write_text((TASKS / f"{name}.yaml").read_text())
+    config = tmp_path / "config.yaml"
+    config.write_text("models: [{name: mock}]\nstrategies: [constrained]\nrepeats: 1\n")
+    common = ["--tasks", "tasks", "--out", "out"]
+    assert _lca_eval(tmp_path, "run", "--config", "config.yaml", *common).returncode == 0
+    first = json.loads((tmp_path / "out" / "run.json").read_text())
+
+    config.write_text(config.read_text() + "modes: [edit, ask]\n")
+    added = _lca_eval(tmp_path, "run", "--config", "config.yaml", *common)
+    assert added.returncode == 0, added.stderr
+    assert "2 of 3 trials are already recorded" in added.stderr
+    assert "ask r0 greeting" in added.stderr and "create-hello" not in added.stderr
+    record = json.loads((tmp_path / "out" / "run.json").read_text())
+    assert record["config"]["modes"] == ["edit", "ask"]
+    assert record["environment"] == first["environment"], "the first run's environment stays"
+    rows = [
+        json.loads(line) for line in (tmp_path / "out" / "results.jsonl").read_text().splitlines()
+    ]
+    assert [row["mode"] for row in rows] == ["edit", "edit", "ask"]
 
 
 def test_the_report_links_work_from_any_folder(tmp_path: Path):

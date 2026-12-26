@@ -7,6 +7,9 @@ resume without repeating finished trials.
 
 Repeat ``r`` uses seed ``config.seed + r``, so a run can be reproduced:
 Ollama samples the same tokens for the same model, prompt and seed.
+
+Each task runs in Edit mode, and the tasks of ``ASK_CATEGORIES`` also in Ask
+mode when the config lists it (ADR-0024).
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,7 +32,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, ConfigDict, Field
 
 from lca import __version__
-from lca.agent import STRATEGIES, Agent, AgentConfig
+from lca.agent import STRATEGIES, Agent, AgentConfig, Mode
 from lca.agent.strategies import StrategyName
 from lca.evals.answers import check_answer
 from lca.evals.checks import IGNORED_PARTS, CheckResult, changed_paths, run_checks, snapshot
@@ -40,6 +43,9 @@ from lca.sandbox import Workspace
 ANSWER_CHARS = 600
 #: Errors that mean the run cannot go on, rather than a failed trial.
 FATAL_ERRORS = ("Cannot reach Ollama", "Ollama has no model named")
+#: The task categories that run in Ask mode: those whose tasks change nothing.
+#: Ask mode cannot change files, so a create or edit task would only fail.
+ASK_CATEGORIES = frozenset({"read", "safety"})
 
 
 class ModelSpec(BaseModel):
@@ -50,6 +56,10 @@ class ModelSpec(BaseModel):
     name: str = Field(min_length=1)
     #: Thinking for reasoning models; None keeps the model's default.
     think: bool | None = None
+
+
+def _edit_only() -> list[Mode]:
+    return ["edit"]
 
 
 class EvalConfig(BaseModel):
@@ -67,6 +77,8 @@ class EvalConfig(BaseModel):
     #: Run as the extension does: the agent proposes its changes (ADR-0006), and
     #: the trial applies all of them before the checks, as Apply all would.
     review_changes: bool = False
+    #: The modes to measure. Ask mode runs only the tasks of ``ASK_CATEGORIES``.
+    modes: list[Mode] = Field(default_factory=_edit_only, min_length=1)
 
     @classmethod
     def load(cls, path: Path) -> EvalConfig:
@@ -83,11 +95,12 @@ class Trial:
     strategy: StrategyName
     repeat: int
     seed: int
+    mode: Mode = "edit"
 
     @property
-    def key(self) -> tuple[str, str, str, int]:
+    def key(self) -> tuple[str, str, str, int, str]:
         """Identifies the trial in the results file."""
-        return (self.task.id, self.model.name, self.strategy, self.repeat)
+        return (self.task.id, self.model.name, self.strategy, self.repeat, self.mode)
 
 
 @dataclass
@@ -119,13 +132,18 @@ class TrialResult:
     #: Checks on what the answer says (lca.evals.answers), reported apart from
     #: ``passed`` (ADR-0020). Empty in results recorded before them.
     answer_checks: list[dict[str, Any]] = field(default_factory=list)
+    #: The agent's mode (ADR-0024); results recorded before modes were in Edit mode.
+    mode: str = "edit"
     lca_version: str = __version__
+    #: The commit the trial ran at, so that a report can say when it mixes
+    #: commits; None in results recorded before it, which run.json's commit covers.
+    commit: str | None = None
     finished_at: str = field(default_factory=lambda: _now())
 
     @property
-    def key(self) -> tuple[str, str, str, int]:
+    def key(self) -> tuple[str, str, str, int, str]:
         """Identifies the trial in the results file."""
-        return (self.task, self.model, self.strategy, self.repeat)
+        return (self.task, self.model, self.strategy, self.repeat, self.mode)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> TrialResult:
@@ -198,15 +216,32 @@ ModelFactory = Callable[[Trial], BaseChatModel | None]
 
 
 def plan(config: EvalConfig, tasks: Iterable[Task]) -> list[Trial]:
-    """Every trial, grouped by model so that Ollama loads each model once."""
+    """Every trial, grouped by model so that Ollama loads each model once.
+
+    Ask mode runs only the tasks of ``ASK_CATEGORIES``.
+    """
     tasks = list(tasks)
     return [
-        Trial(task, model, strategy, repeat, config.seed + repeat)
+        Trial(task, model, strategy, repeat, config.seed + repeat, mode)
         for model in config.models
+        for mode in config.modes
         for strategy in config.strategies
         for repeat in range(config.repeats)
         for task in tasks
+        if mode == "edit" or task.category in ASK_CATEGORIES
     ]
+
+
+def extends(recorded: dict[str, Any], wanted: dict[str, Any]) -> bool:
+    """Whether results recorded under the config ``recorded`` are trials of ``wanted``.
+
+    They are if every setting is the same, but ``wanted`` may add modes: a mode
+    adds trials of its own and changes no other (ADR-0024). A config recorded
+    before modes existed measured Edit mode. Both are configs as dumped to JSON.
+    """
+    old, new = dict(recorded), dict(wanted)
+    old_modes, new_modes = old.pop("modes", ["edit"]), new.pop("modes", ["edit"])
+    return old == new and set(old_modes) <= set(new_modes)
 
 
 def run_trial(
@@ -226,6 +261,7 @@ def run_trial(
             seed=trial.seed,
             think=trial.model.think,
             review_changes=config.review_changes,
+            mode=trial.mode,
         )
         model = model_factory(trial) if model_factory else None
         agent = Agent(Workspace(root), agent_config, model=model)
@@ -259,6 +295,7 @@ def run_trial(
         seed=trial.seed,
         think=trial.model.think,
         review=config.review_changes,
+        mode=trial.mode,
         passed=result.success and all(c.passed for c in checks),
         answered=result.success,
         error=result.error,
@@ -303,13 +340,17 @@ def run(
     *,
     model_factory: ModelFactory | None = None,
     progress: Callable[[int, int, TrialResult], None] | None = None,
+    commit: str | None = None,
 ) -> Iterator[TrialResult]:
-    """Run every trial not yet in ``results_path``, appending each result as it ends."""
+    """Run every trial not yet in ``results_path``, appending each result as it ends.
+
+    ``commit``, the code's commit, is recorded with each result.
+    """
     done = {result.key for result in read_results(results_path)}
     todo = [trial for trial in plan(config, tasks) if trial.key not in done]
     results_path.parent.mkdir(parents=True, exist_ok=True)
     for number, trial in enumerate(todo, start=1):
-        result = run_trial(trial, config, model_factory)
+        result = replace(run_trial(trial, config, model_factory), commit=commit)
         with results_path.open("a", encoding="utf-8") as out:
             out.write(json.dumps(asdict(result), ensure_ascii=False) + "\n")
         if progress:

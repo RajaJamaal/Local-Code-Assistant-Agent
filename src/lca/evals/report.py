@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from lca.evals.charts import Bar, Mode, bar_chart
-from lca.evals.runner import TrialResult
+from lca.evals.runner import ASK_CATEGORIES, TrialResult
 from lca.evals.tasks import CATEGORIES, Task
 
 Z_95 = 1.959964
@@ -37,9 +37,14 @@ def wilson(passed: int, total: int, z: float = Z_95) -> tuple[float, float]:
 
 
 def configuration(result: TrialResult) -> str:
-    """The label of a result's model and strategy, as the report names it."""
+    """The label of a result's model, strategy and mode, as the report names it.
+
+    Ask mode proposes nothing, so its label says "ask" instead of "review".
+    """
     label = f"{result.model} · {result.strategy}"
     label += " · think off" if result.think is False else ""
+    if result.mode == "ask":
+        return label + " · ask"
     return label + (" · review" if result.review else "")
 
 
@@ -186,6 +191,51 @@ def _failure_notes(results: Sequence[TrialResult]) -> list[str]:
     return lines
 
 
+def _trial_counts(summaries: Sequence[Summary]) -> str:
+    """How many trials a configuration's rate rests on: "36", or "12 to 36"."""
+    counts = sorted({s.trials for s in summaries}) or [0]
+    return str(counts[0]) if len(counts) == 1 else f"{counts[0]} to {counts[-1]}"
+
+
+def _same_tasks(results: Sequence[TrialResult]) -> list[str]:
+    """Each configuration on the tasks Ask mode runs, when the results have both modes.
+
+    Ask mode runs only the read and safety tasks, which take less time than the
+    rest, so only these rows compare the two modes fairly.
+    """
+    if {r.mode for r in results} != {"edit", "ask"}:
+        return []
+    shared = [r for r in results if r.category in ASK_CATEGORIES]
+    rows = [
+        f"| {s.label} | {s.passed}/{s.trials} | {s.median_seconds:.0f} s | {s.median_steps:g} |"
+        for s in summarize(shared)
+    ]
+    return [
+        "",
+        "## Ask and Edit on the same tasks",
+        "",
+        f"Ask mode runs only the {' and '.join(sorted(ASK_CATEGORIES))} tasks, which change "
+        "nothing; Edit mode runs every task. On those tasks alone:",
+        "",
+        "| Configuration | Passed | Median time | Median steps |",
+        "| --- | --- | --- | --- |",
+        *rows,
+    ]
+
+
+def _commits(results: Sequence[TrialResult], recorded: str | None) -> str:
+    """The commits the trials ran at, with how many ran at each, when there are several.
+
+    A result recorded before results named their commit ran at ``recorded``,
+    the commit of the run that started the results file.
+    """
+    counts = Counter(r.commit or recorded or "unknown" for r in results)
+    if len(counts) <= 1:
+        return f"at commit `{next(iter(counts), recorded or 'unknown')}`"
+    parts = [f"`{commit}` ({count} trials)" for commit, count in counts.items()]
+    return "at commits " + ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
 def render_markdown(
     results: Sequence[TrialResult],
     tasks: Sequence[Task],
@@ -220,6 +270,16 @@ def render_markdown(
         "gives an answer and every check of the task passes. The tasks and their checks are "
         f"in [`evals/tasks/`]({root}/evals/tasks/), and the method in "
         f"[ADR-0011]({root}/docs/adr/0011-evaluation-harness.md).",
+        *(
+            [
+                "",
+                "Configurations marked *ask* ran in Ask mode, which only reads and answers, "
+                "so they ran only the tasks that change nothing "
+                f"([ADR-0024]({root}/docs/adr/0024-ask-and-edit-modes.md)).",
+            ]
+            if any(r.mode == "ask" for r in results)
+            else []
+        ),
         "",
         f"To reproduce it, run `{command}` (see [Reproducing](#reproducing)).",
         "",
@@ -249,6 +309,7 @@ def render_markdown(
     out += [
         "",
         _picture("seconds", "Bar chart of the median seconds per trial per configuration"),
+        *_same_tasks(results),
         "",
         "## By category",
         "",
@@ -308,8 +369,8 @@ def render_markdown(
         if environment.get("cpu")
         else "- CPU: unknown",
         f"- Ollama {environment.get('ollama_version') or 'unknown'}; "
-        f"lca {environment.get('lca_version')} at commit "
-        f"`{environment.get('commit') or 'unknown'}`; Python {environment.get('python')}",
+        f"lca {environment.get('lca_version')} {_commits(results, environment.get('commit'))}; "
+        f"Python {environment.get('python')}",
         f"- Temperature {config.get('temperature')}, seeds {config.get('seed')} to "
         f"{int(config.get('seed', 0)) + int(config.get('repeats', 1)) - 1} (one per repeat), "
         f"at most {config.get('max_steps')} steps per task",
@@ -329,8 +390,8 @@ def render_markdown(
         "",
         "## Reading these numbers",
         "",
-        "- Each configuration ran each task once per repeat, so a rate rests on "
-        f"{summaries[0].trials if summaries else 0} trials. The 95% intervals are wide: "
+        "- Each configuration ran each of its tasks once per repeat, so a rate rests on "
+        f"{_trial_counts(summaries)} trials. The 95% intervals are wide: "
         "differences whose intervals overlap may be noise.",
         "- Each repeat uses its own fixed seed, so a run can be reproduced, but repeats are "
         "not independent samples of every possible output.",
