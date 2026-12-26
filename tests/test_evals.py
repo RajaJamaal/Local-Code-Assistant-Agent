@@ -93,6 +93,7 @@ def test_the_shipped_config_measures_the_default_setup():
     config = EvalConfig.load(REPO / "evals" / "config.yaml")
     assert [m.name for m in config.models] == [DEFAULT_MODEL]
     assert config.strategies == ["constrained"]
+    assert config.modes == ["edit", "ask"]
 
 
 def test_the_recorded_comparison_matches_its_config():

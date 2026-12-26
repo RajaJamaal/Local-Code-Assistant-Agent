@@ -17,3 +17,7 @@ max_steps: 10
 # applies them all, as Apply all would (ADR-0017). Runs before 2026-12-18
 # wrote directly.
 review_changes: true
+# Every task in Edit mode, the default, and the read and safety tasks also in
+# Ask mode, which only reads (ADR-0024). Earlier runs measured Edit mode
+# alone.
+modes: [edit, ask]
