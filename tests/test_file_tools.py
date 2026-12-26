@@ -213,6 +213,33 @@ def test_edit_does_not_create_a_file_from_a_mistyped_path(tools, workspace: Path
     assert sorted(p.name for p in workspace.iterdir()) == ["math_ops.py"]
 
 
+@pytest.mark.parametrize("review", [False, True])
+def test_text_with_a_nul_character_is_refused(workspace: Path, review: bool):
+    """qwen3:4b, moving ``slugify`` into a new file, wrote ``[^a-z0-9]+`` as
+    ``[^\\u0000-\\u0100a-z0-9]+``. JSON decodes ``\\u0000`` to a NUL character,
+    which Python cannot parse, and the model kept copying it (ADR-0022)."""
+    (workspace / "app.py").write_text("x = 1\n")
+    state = FileToolState(review=review)
+    tools = {t.name: t for t in make_file_tools(Workspace(workspace), state)}
+    tools["read_file"].invoke({"file_path": "app.py"})
+    replies = [
+        tools["write_file"].invoke({"file_path": "text_utils.py", "content": "a = '\x00'\n"}),
+        tools["write_file"].invoke({"file_path": "app.py", "content": "x = '\x00'\n"}),
+        edit(tools, "app.py", "x = 1", "x = '\x00'"),
+        edit(tools, "app.py", "", "y = '\x00'"),
+    ]
+    refusal = (
+        "Error: '{}' was not changed: the text has a NUL character (\\u0000), which a text "
+        "file cannot contain. Write it again without one, copying any code exactly as "
+        "read_file showed it."
+    )
+    assert replies == [refusal.format("text_utils.py")] + [refusal.format("app.py")] * 3
+    assert (workspace / "app.py").read_text() == "x = 1\n"
+    assert not (workspace / "text_utils.py").exists()
+    assert state.changes == []
+    assert state.written == []
+
+
 def test_edit_stays_in_the_workspace(tools, tmp_path: Path):
     assert edit(tools, "../x.py", "", "x").startswith("Error:")
     assert not (tmp_path / "x.py").exists()
