@@ -30,6 +30,10 @@ from langchain_core.tools import BaseTool, StructuredTool
 from lca.sandbox import SandboxError, Workspace
 from lca.tools.diagnostics import format_problems, task_problems
 
+#: The character JSON's ``\u0000`` decodes to. No text file has a use for it,
+#: and Python cannot parse a file that contains one.
+NUL = "\x00"
+
 
 @dataclass(frozen=True)
 class Change:
@@ -186,6 +190,8 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         """Create a new text file, or replace a whole file you have read, with the content given."""
         try:
             target = workspace.resolve(file_path)
+            if NUL in content:
+                return _nul_refused(file_path)
             if state.exists(target) and target not in state.seen:
                 return (
                     f"Error: '{file_path}' already exists. Read it with read_file first, "
@@ -207,6 +213,8 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
         """
         try:
             target = workspace.resolve(file_path)
+            if NUL in new_text:
+                return _nul_refused(file_path)
             if not old_text:
                 if not state.exists(target):
                     # A mistyped path would otherwise become a new file; in the
@@ -251,6 +259,22 @@ def make_file_tools(workspace: Workspace, state: FileToolState | None = None) ->
 
     functions = (list_directory, read_file, write_file, edit_file)
     return [StructuredTool.from_function(f) for f in functions]
+
+
+def _nul_refused(file_path: str) -> str:
+    """The reply to a change whose text has a NUL character, which is refused.
+
+    Moving ``slugify`` into a new file, qwen3:4b wrote ``[^a-z0-9]+`` as
+    ``[^\\u0000-\\u0100a-z0-9]+``. JSON decodes ``\\u0000`` to a NUL
+    character, which Python cannot parse, and the model kept copying it into
+    each edit until its steps ran out (ADR-0022). A text file has no use for
+    one, so the change is refused before it is written or proposed.
+    """
+    return (
+        f"Error: '{file_path}' was not changed: the text has a NUL character (\\u0000), "
+        "which a text file cannot contain. Write it again without one, copying any code "
+        "exactly as read_file showed it."
+    )
 
 
 def _append(existing: str, addition: str, suffix: str) -> str:

@@ -151,7 +151,9 @@ def _problems(workspace: Workspace, state: _Files, target: Path) -> list[str]:
     try:
         tree = ast.parse(source, filename=shown)
     except SyntaxError as exc:
-        return [f"{shown} line {exc.lineno}: syntax error: {exc.msg}{_quote(source, exc.lineno)}"]
+        # Python gives no line number for some errors, such as a NUL character.
+        where = f" line {exc.lineno}" if exc.lineno is not None else ""
+        return [f"{shown}{where}: syntax error: {exc.msg}{_quote(source, exc.lineno)}"]
     modules = _project_modules(workspace, state)
     problems = _undefined_names(workspace, state, target, source, tree, modules)
     problems += _broken_imports(workspace, state, target, source, tree, modules)

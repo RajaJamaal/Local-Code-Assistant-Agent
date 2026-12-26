@@ -2,6 +2,11 @@
 
 PY_REQS := .venv/audit-requirements.txt
 
+# The evaluations' timings count, and an idle suspend once paused a trial for
+# 17 s with the lid open. Where systemd-inhibit exists, sleep is blocked while
+# they run; elsewhere they run as they are.
+AWAKE := $(shell command -v systemd-inhibit >/dev/null 2>&1 && echo systemd-inhibit --what=sleep:idle --who=lca --why=\"An evaluation is measuring\")
+
 .PHONY: setup check lint format typecheck test test-integration evals evals-quick evals-report audit build-extension package-extension clean
 
 setup:            ## Install Python and extension dependencies from the lockfiles
@@ -31,10 +36,10 @@ test-integration: ## The extension inside VS Code (downloads it once; opens a wi
 	cd vscode-extension && npm run test:integration
 
 evals:            ## Measure the shipped model setup, 36 trials (about 50 min on the laptop; resumes)
-	uv run --locked lca eval run
+	$(AWAKE) uv run --locked lca eval run
 
 evals-quick:      ## One repeat of every task in a fresh temporary folder (about 10 min), to check a change
-	uv run --locked lca eval run --repeats 1 --out "$$(mktemp -d -t lca-evals-quick-XXXXXX)"
+	$(AWAKE) uv run --locked lca eval run --repeats 1 --out "$$(mktemp -d -t lca-evals-quick-XXXXXX)"
 
 evals-report:     ## Rebuild docs/evals/README.md from docs/evals/results.jsonl, without a model
 	uv run --locked lca eval report

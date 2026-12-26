@@ -15,7 +15,7 @@ To reproduce it, run `make evals` (see [Reproducing](#reproducing)).
 
 | Configuration | Passed | 95% interval | Answered | Clean answers | Median time | Median steps | Mean tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| qwen3:4b · constrained · think off · review | 33/36 (92%) | 78%–97% | 34/36 | 31/34 | 49 s | 4.5 | 4253 |
+| qwen3:4b · constrained · think off · review | 33/36 (92%) | 78%–97% | 34/36 | 31/34 | 50 s | 4.5 | 4158 |
 
 *Clean answers* counts the answers that passed every answer check: no claim that a proposed change was applied, no narrated mistake or promised work, and no code that is in no file. They are not part of *Passed*, which counts the task's own checks ([ADR-0020](../../docs/adr/0020-check-what-the-answer-says.md)).
 
@@ -76,7 +76,7 @@ Answers that failed an answer check, by task, configuration and check, with the 
 ## Environment
 
 - CPU: Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz (x86_64), no GPU
-- Ollama 0.18.0; lca 0.2.0 at commit `f540589`; Python 3.12.3
+- Ollama 0.18.0; lca 0.2.0 at commit `81c28d2`; Python 3.12.3
 - Temperature 0.1, seeds 1 to 3 (one per repeat), at most 10 steps per task
 
 | Model | Parameters | Quantization | Size | Digest | Thinking |

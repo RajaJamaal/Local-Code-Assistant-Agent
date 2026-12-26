@@ -56,7 +56,7 @@ Stop sends `cancel` and ends the request at once. A command (`run_command`, off 
 | `agent/strategies.py` | How the model calls tools: `constrained` (the default) or `native`. |
 | `agent/gate.py` | The request gate. |
 | `agent/prompt.py`, `agent/budget.py`, `agent/models.py` | The system prompt, laid out so Ollama can reuse its cache; the token budget; the Ollama chat model and the mock used without a model. |
-| `tools/files.py` | `list_directory`, `read_file`, `write_file` and `edit_file`, writing directly or proposing changes. |
+| `tools/files.py` | `list_directory`, `read_file`, `write_file` and `edit_file`, writing directly or proposing changes. Text with a NUL character is refused ([ADR-0022](adr/0022-refuse-a-nul-character.md)). |
 | `tools/diagnostics.py` | The Python checks: syntax errors, undefined names (pyflakes) and broken project imports. |
 | `tools/commands.py` | `run_command`: allowlisted programs, no shell, a timeout, after approval. |
 | `sandbox.py` | Confines every path to the workspace by its resolved real path, symlinks included. `.git/` and similar folders are off limits ([ADR-0007](adr/0007-resolved-path-sandbox.md)). |

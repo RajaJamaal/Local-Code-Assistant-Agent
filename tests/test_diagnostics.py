@@ -207,6 +207,16 @@ def test_a_problem_quotes_its_line_for_the_model_to_copy(workspace: Path):
     ) in reply
 
 
+def test_a_syntax_error_without_a_line_number_is_reported_without_one(workspace: Path):
+    """Python gives no line number for a NUL character, and the reply said
+    "text_utils.py line None" (ADR-0022)."""
+    (workspace / "text_utils.py").write_text("PATTERN = '[^\x00-a-z]'\n")
+    problems = diagnostics.python_problems(
+        Workspace(workspace), FileToolState(), workspace / "text_utils.py"
+    )
+    assert problems == ["text_utils.py: syntax error: source code string cannot contain null bytes"]
+
+
 def test_a_syntax_error_quotes_its_line(tools, workspace: Path):
     reply = write(tools, "broken.py", "x = (1,\n")
     assert "broken.py line 1: syntax error" in reply

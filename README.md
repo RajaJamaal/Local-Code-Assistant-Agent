@@ -36,7 +36,7 @@ A task takes a median of 49 s, and the slowest that passes, writing tests, about
 
 - The model is small and runs on a CPU, so a request takes about a minute.
 - Answers can overclaim: after a rename, the model says "The changes are now applied" for a change that was only proposed, in 3 of 3 trials and in no other task. The change card under each answer shows what is applied. A measured attempt to stop it moved the claim to the bug fix, so it was reverted ([ADR-0021](docs/adr/0021-keep-the-review-reply.md)).
-- Moving a function into a new file fails in every trial. The model writes a NUL character into the copied code, the check reports it at "line None", and the model keeps copying the character until its steps run out. It needs a fix of its own.
+- Moving a function into a new file fails in every trial: the model does not copy the function accurately. It garbles the regular expression, and once a version with a NUL character is refused, it writes one with a syntax error and repeats edits that change nothing until its steps run out ([ADR-0022](docs/adr/0022-refuse-a-nul-character.md)).
 - The evaluation's answer checks are narrow. They catch a false claim that a change is applied, a narrated mistake and code that is in no file, not a miscount or a wrong claim about what code does ([ADR-0020](docs/adr/0020-check-what-the-answer-says.md)).
 
 ## Quick start

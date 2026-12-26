@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - The roadmap records v0.2.0 as released, and the plan after it: an answer check in the evaluation, then Phase 12, then Phase 11.
 - The roadmap records that the project stays local: nothing is published to the VS Code Marketplace, Open VSX or PyPI until it is more refined.
+- `make evals` and `make evals-quick` block sleep while they run, through `systemd-inhibit` where it exists. An idle suspend had paused a trial for 17 s with the lid open. A closed lid still suspends the laptop by default.
+
+### Fixed
+
+- `write_file` and `edit_file` refuse text that has a NUL character, and tell the model why. Moving a function into a new file, the model wrote `\u0000` into a regular expression, which JSON decodes to a NUL character: Python could not parse the file, the broken file was proposed to the user, and the model copied the character into every edit until its steps ran out ([ADR-0022](docs/adr/0022-refuse-a-nul-character.md)). The other tasks are unchanged, trial for trial. `move-function` still fails: once refused, the model writes the file without the character but with a syntax error.
+- A syntax error that Python gives no line number, such as a NUL character, is reported as "text_utils.py: syntax error: …" instead of "text_utils.py line None: …".
 
 ## [0.2.0] - 2026-12-20
 
