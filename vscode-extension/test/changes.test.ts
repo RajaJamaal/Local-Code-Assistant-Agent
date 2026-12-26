@@ -31,7 +31,15 @@ test('each request becomes a set of pending changes with unique ids', () => {
     ['src/a.py', 'b.py']
   );
   assert.equal(store.pending().length, 3);
-  assert.deepEqual(summarize(first[1]), { id: 'abcs1-2', path: 'b.py', isNew: true, status: 'pending' });
+  assert.deepEqual(summarize(first[1]), {
+    id: 'abcs1-2',
+    path: 'b.py',
+    isNew: true,
+    status: 'pending',
+    added: 1,
+    removed: 0,
+  });
+  assert.deepEqual([summarize(first[0]).added, summarize(first[0]).removed], [1, 1], 'a changed line');
 });
 
 test('stores in different sessions do not reuse ids', () => {

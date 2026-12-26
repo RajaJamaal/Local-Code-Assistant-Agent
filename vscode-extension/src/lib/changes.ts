@@ -9,6 +9,7 @@
  * own edits are not overwritten unseen.
  */
 
+import { lineCounts } from './lineDiff';
 import { FileChange } from './protocol';
 
 export const PROPOSED_SCHEME = 'lca-proposed';
@@ -31,10 +32,14 @@ export interface ChangeSummary {
   path: string;
   isNew: boolean;
   status: ChangeStatus;
+  /** The lines it adds and removes (UX-5); missing in history saved before 0.3. */
+  added?: number;
+  removed?: number;
 }
 
 export function summarize(change: ProposedChange): ChangeSummary {
-  return { id: change.id, path: change.path, isNew: change.original === undefined, status: change.status };
+  const { added, removed } = lineCounts(change.original, change.content);
+  return { id: change.id, path: change.path, isNew: change.original === undefined, status: change.status, added, removed };
 }
 
 export class ChangeStore {
