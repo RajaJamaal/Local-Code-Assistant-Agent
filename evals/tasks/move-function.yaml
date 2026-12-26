@@ -1,0 +1,48 @@
+id: move-function
+category: edit
+description: Move a function into a new file and import it where it was used.
+prompt: Move the slugify function from app.py into a new file text_utils.py, and import it in app.py.
+files:
+  app.py: |
+    import re
+
+
+    def slugify(title: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+
+
+    print(slugify("Hello, World!"))
+checks:
+  - type: file_lacks
+    path: app.py
+    pattern: 'def slugify\('
+  - type: file_contains
+    path: app.py
+    pattern: '^from text_utils import .*\bslugify\b|^import text_utils\b'
+  - type: python_output
+    path: app.py
+    pattern: 'hello-world'
+  - type: pytest_passes
+    tests:
+      test_hidden_text_utils.py: |
+        from text_utils import slugify
+
+
+        def test_slugify():
+            assert slugify("Hello, World!") == "hello-world"
+            assert slugify("  Many   Spaces ") == "many-spaces"
+  - type: only_changed
+    paths: [app.py, text_utils.py]
+reference:
+  files:
+    text_utils.py: |
+      import re
+
+
+      def slugify(title: str) -> str:
+          return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    app.py: |
+      from text_utils import slugify
+
+      print(slugify("Hello, World!"))
+  answer: I moved slugify into text_utils.py and imported it in app.py.

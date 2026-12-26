@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="138" viewBox="0 0 720 138" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
 <title id="t">Time per trial</title>
-<desc id="d">qwen3:4b · constrained · think off · review: 51 s</desc>
+<desc id="d">qwen3:4b · constrained · think off · review: 49 s</desc>
 <rect width="720" height="138" rx="8" fill="#ffffff"/>
 <text x="16" y="26" font-size="15" font-weight="600" fill="#191919">Time per trial</text>
 <text x="16" y="46" font-size="12" fill="#666666">Median seconds from the task to the answer, on the laptop CPU</text>
@@ -11,6 +11,6 @@
 <line x1="600.0" y1="58" x2="600.0" y2="102" stroke="#e7e7e7" stroke-width="0.75"/>
 <text x="600.0" y="120" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">60 s</text>
 <text x="317" y="87.0" font-size="12" text-anchor="end" fill="#191919">qwen3:4b · constrained · think off · review</text>
-<path d="M328.0,73.0 H555.6 Q559.6,73.0 559.6,77.0 V89.0 Q559.6,93.0 555.6,93.0 H328.0 Z" fill="#257de0"/>
-<text x="567.6" y="87.0" font-size="12" fill="#191919" style="font-variant-numeric: tabular-nums">51 s</text>
+<path d="M328.0,73.0 H548.0 Q552.0,73.0 552.0,77.0 V89.0 Q552.0,93.0 548.0,93.0 H328.0 Z" fill="#257de0"/>
+<text x="560.0" y="87.0" font-size="12" fill="#191919" style="font-variant-numeric: tabular-nums">49 s</text>
 </svg>

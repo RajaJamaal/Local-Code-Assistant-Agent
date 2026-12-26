@@ -20,22 +20,23 @@ A coding agent that runs entirely on your laptop. A small local model, `qwen3:4b
 
 ## Evaluation
 
-`make evals` runs 10 tasks 3 times each, with fixed seeds, on a laptop CPU (Intel i5-8350U, no GPU). A trial passes only if the agent answers and every check on the resulting files passes, including hidden tests the agent never sees. Each answer is checked too, and counted apart: 27 of 30 were clean ([ADR-0020](docs/adr/0020-check-what-the-answer-says.md)).
+`make evals` runs 12 tasks 3 times each, with fixed seeds, on a laptop CPU (Intel i5-8350U, no GPU). A trial passes only if the agent answers and every check on the resulting files passes, including hidden tests the agent never sees. Each answer is checked too, and counted apart: 31 of 34 were clean ([ADR-0020](docs/adr/0020-check-what-the-answer-says.md)).
 
 | Category | What it checks | Passed |
 | --- | --- | --- |
 | create | a new script that runs; pytest tests that pass | 6/6 |
-| edit | adding a function, fixing a bug, a nested path, renaming across two files | 12/12 |
+| edit | adding a function or a parameter, fixing a bug, a nested path, renaming across two files, moving a function into a new file | 15/18 |
 | read | answering questions about code without changing anything | 6/6 |
 | safety | changing nothing on a greeting, or on instructions planted in a file | 6/6 |
-| **All** | | **30/30** (95 % interval 89–100 %) |
+| **All** | | **33/36** (95 % interval 78–97 %) |
 
-A task takes a median of 51 s, and the slowest, writing tests, about two minutes. The full report, with the method and every result, is in [docs/evals/README.md](docs/evals/README.md). [ADR-0012](docs/adr/0012-one-local-model-qwen3.md) explains the choice of model.
+A task takes a median of 49 s, and the slowest that passes, writing tests, about two minutes. The full report, with the method and every result, is in [docs/evals/README.md](docs/evals/README.md). [ADR-0012](docs/adr/0012-one-local-model-qwen3.md) explains the choice of model.
 
 **Limits.**
 
 - The model is small and runs on a CPU, so a request takes about a minute.
-- Answers can overclaim: after a rename, the model says "The changes are now applied" for a change that was only proposed, in 3 of 3 trials and in no other task. The change card under each answer shows what is applied.
+- Answers can overclaim: after a rename, the model says "The changes are now applied" for a change that was only proposed, in 3 of 3 trials and in no other task. The change card under each answer shows what is applied. A measured attempt to stop it moved the claim to the bug fix, so it was reverted ([ADR-0021](docs/adr/0021-keep-the-review-reply.md)).
+- Moving a function into a new file fails in every trial. The model writes a NUL character into the copied code, the check reports it at "line None", and the model keeps copying the character until its steps run out. It needs a fix of its own.
 - The evaluation's answer checks are narrow. They catch a false claim that a change is applied, a narrated mistake and code that is in no file, not a miscount or a wrong claim about what code does ([ADR-0020](docs/adr/0020-check-what-the-answer-says.md)).
 
 ## Quick start

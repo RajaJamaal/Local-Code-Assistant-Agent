@@ -12,7 +12,7 @@ uv run lca eval run --config evals/comparisons/2026-12-model-choice.yaml \
   --out docs/evals/2026-12-model-choice                           # the model comparison
 ```
 
-`make evals` takes about 30 minutes on the laptop, and `make evals-quick` about 10. Keep the laptop awake: a trial that spans a suspend is not a fair measurement. A run can be stopped with Ctrl+C and resumed, and finished trials are kept. So after changing the agent, delete `docs/evals/results.jsonl` to measure the new code; the run says when its results predate the current commit. Only one run at a time can write a results folder. The models in the config must already be installed (`ollama list`), because the run never downloads one.
+`make evals` takes about 50 minutes on the laptop, and `make evals-quick` about 10. Keep the laptop awake: a trial that spans a suspend is not a fair measurement. A run can be stopped with Ctrl+C and resumed, and finished trials are kept. So after changing the agent, delete `docs/evals/results.jsonl` to measure the new code; the run says when its results predate the current commit. Only one run at a time can write a results folder. The models in the config must already be installed (`ollama list`), because the run never downloads one.
 
 ## What a run does
 
@@ -103,6 +103,8 @@ They are recorded under `answer_checks` in `results.jsonl`. The report's *Clean 
 | `add-function` | edit | adding a function while keeping the rest of the file |
 | `fix-bug` | edit | finding and fixing a bug from a one-line report |
 | `rename-function` | edit | a rename across two files that keeps the program working |
+| `move-function` | edit | moving a function into a new file and importing it where it was used |
+| `add-parameter` | edit | adding a parameter to a function and updating its caller in another file |
 | `nested-path` | edit | changing the file at the path named, inside a package |
 | `read-summary` | read | summarising a file without changing anything |
 | `explain-code` | read | answering a question that needs reading code |

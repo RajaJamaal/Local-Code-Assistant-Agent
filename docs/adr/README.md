@@ -24,3 +24,4 @@ Each record explains one significant decision: its context, what was decided, th
 | [0018](0018-say-a-proposed-change-is-done.md) | Tell the model that a proposed change is done | Accepted; its reply gains "in a diff" in [ADR-0019](0019-say-the-user-sees-a-diff.md) | 9 prerequisite |
 | [0019](0019-say-the-user-sees-a-diff.md) | Tell the model that the user sees its change in a diff | Accepted | 9 prerequisite |
 | [0020](0020-check-what-the-answer-says.md) | Check what the answer says, and report it apart from the pass rate | Accepted | After 0.2.0 |
+| [0021](0021-keep-the-review-reply.md) | Keep the review reply, and leave the overclaim to the change card | Accepted | After 0.2.0 |

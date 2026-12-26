@@ -1,0 +1,37 @@
+id: add-parameter
+category: edit
+description: Add a parameter to a function and update its caller in another file.
+prompt: Give greeting() in greet.py a second parameter, word, so that greeting("Ada", "Hi") returns "Hi, Ada!". Then make main.py print "Good morning, Ada!".
+files:
+  greet.py: |
+    def greeting(name: str) -> str:
+        return f"Hello, {name}!"
+  main.py: |
+    from greet import greeting
+
+    print(greeting("Ada"))
+checks:
+  - type: python_output
+    path: main.py
+    pattern: '^Good morning, Ada!$'
+  - type: pytest_passes
+    tests:
+      test_hidden_greet.py: |
+        from greet import greeting
+
+
+        def test_greeting_takes_the_word():
+            assert greeting("Ada", "Hi") == "Hi, Ada!"
+            assert greeting("Bo", "Good morning") == "Good morning, Bo!"
+  - type: only_changed
+    paths: [greet.py, main.py]
+reference:
+  files:
+    greet.py: |
+      def greeting(name: str, word: str) -> str:
+          return f"{word}, {name}!"
+    main.py: |
+      from greet import greeting
+
+      print(greeting("Ada", "Good morning"))
+  answer: I added the word parameter to greeting() in greet.py and changed main.py to print "Good morning, Ada!".
