@@ -219,6 +219,21 @@ test('a tool result updates its row in place, with a failure mark and its output
   assert.equal((rows[0].querySelector('details') as HTMLDetailsElement).open, false, 'collapsed by default');
 });
 
+// ADR-0026: a command's row says whether the user approved it, and shows what it printed.
+test('a command row shows the answer to its dialog, and its output without a click', () => {
+  const { dom, doc } = loadSidebar();
+  live(dom, { state: 'start', prompt: 'p' });
+  const output = "Command ['pytest', '-q'] succeeded:\n2 passed";
+  live(dom, { state: 'step', index: 0, step: { kind: 'command', label: 'Run pytest -q', approval: 'approved', detail: output } });
+  live(dom, { state: 'step', index: 1, step: { kind: 'command', label: 'Run git push', approval: 'refused' } });
+  const rows = doc.querySelectorAll('#live-steps li');
+  assert.equal(rows[0].querySelector('.step-approved')?.textContent, 'approved');
+  assert.equal((rows[0].querySelector('details') as HTMLDetailsElement).open, true, "a command's output is open");
+  assert.equal(rows[0].querySelector('details pre')?.textContent, output);
+  assert.equal(rows[1].textContent, 'Run git push refused');
+  assert.equal(rows[1].classList.contains('failed'), false, 'a refused command did not fail');
+});
+
 test('screen readers hear milestones, not the streamed text (UX-4)', () => {
   const { dom, doc } = loadSidebar();
   const announcer = doc.getElementById('announcer');
@@ -429,6 +444,30 @@ test('a finished run keeps its actions, collapsed', () => {
   assert.ok(steps.querySelectorAll('.step')[1].classList.contains('failed'));
   assert.equal(doc.querySelector('.entry')?.getAttribute('role'), 'article');
   assert.equal(doc.querySelector('.entry')?.getAttribute('aria-label'), 'Request: p');
+});
+
+test("a finished run's summary names the commands it ran and refused, and keeps their rows", () => {
+  const entry: QueryResult = {
+    response: 'Done.',
+    cwd: '/w',
+    timestamp: 0,
+    prompt: 'p',
+    model: 'm',
+    timeline: [
+      { kind: 'read', label: 'Read a.py', detail: 'x = 1' },
+      { kind: 'command', label: 'Run pytest -q', approval: 'approved', detail: "Command ['pytest', '-q'] failed (exit code 1):\nF" },
+      { kind: 'command', label: 'Run git push', approval: 'refused' },
+    ],
+  };
+  const { doc } = loadSidebar([entry]);
+  const steps = doc.querySelector('.entry details.run-steps') as HTMLDetailsElement;
+  assert.equal(steps.querySelector('summary')?.textContent, '3 actions, 1 command run, 1 refused');
+  assert.equal(steps.open, false, 'the actions stay collapsed');
+  const rows = steps.querySelectorAll('.step');
+  assert.equal((rows[0].querySelector('details') as HTMLDetailsElement).open, false, 'a read stays collapsed');
+  assert.equal((rows[1].querySelector('details') as HTMLDetailsElement).open, true, "a command's output is open");
+  assert.equal(rows[1].querySelector('.step-approved')?.textContent, 'approved');
+  assert.equal(rows[2].querySelector('.step-refused')?.textContent, 'refused');
 });
 
 test('Copy confirms on its own button, and Edit prompt fills the form', () => {

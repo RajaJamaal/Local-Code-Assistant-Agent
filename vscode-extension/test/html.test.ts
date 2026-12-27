@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import {
+  actionsSummary,
   ASK_NOTE,
   contentSecurityPolicy,
   createNonce,
@@ -278,4 +279,32 @@ test('problems the changes leave are shown, and the primary button says "anyway"
   const settled = changes.map((c) => ({ ...c, status: 'applied' as const }));
   const done = new JSDOM(renderChanges(settled, 'xs1', { problems })).window.document;
   assert.equal(done.querySelector('.change-problems'), null, 'shown only while a change waits');
+});
+
+// ADR-0026: a run's collapsed actions say whether it ran or refused a command.
+test("the actions' summary counts the commands run and refused", () => {
+  const read = { kind: 'read' as const, label: 'Read a.py' };
+  const ran = { kind: 'command' as const, label: 'Run pytest', approval: 'approved' as const };
+  const refused = { kind: 'command' as const, label: 'Run git push', approval: 'refused' as const };
+  assert.equal(actionsSummary([read]), '1 action');
+  assert.equal(actionsSummary([read, ran]), '2 actions, 1 command run');
+  assert.equal(actionsSummary([read, refused, refused]), '3 actions, 2 commands refused');
+  assert.equal(actionsSummary([ran, ran, refused]), '3 actions, 2 commands run, 1 refused');
+  const unknown = { kind: 'command' as const, label: 'Run x', approval: 'maybe' } as unknown as typeof ran;
+  assert.equal(actionsSummary([unknown]), '1 action', 'an answer saved by no version of the extension counts for nothing');
+});
+
+test('an answer saved in history is shown only if it is one the extension writes', () => {
+  const entry: QueryResult = {
+    response: 'r',
+    cwd: '/w',
+    timestamp: 0,
+    prompt: 'p',
+    model: 'm',
+    timeline: [{ kind: 'command', label: 'Run x', approval: XSS_NAME as unknown as 'approved' }],
+  };
+  const dom = new JSDOM(renderHistory([entry]));
+  const doc = dom.window.document;
+  assert.equal(doc.querySelector('.step')?.textContent, 'Run x');
+  assert.equal(doc.querySelector('img'), null);
 });

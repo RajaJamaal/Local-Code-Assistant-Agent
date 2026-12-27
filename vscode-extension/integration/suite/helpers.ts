@@ -64,20 +64,27 @@ export function changeId(result: QueryResult, relative: string): string {
   return change.id;
 }
 
-/** Replaces a `vscode.window` function for one test, so modal dialogs answer themselves. */
+/**
+ * Replaces a `vscode.window` function for one test, so modal dialogs answer
+ * themselves. `asked` has each message, and `details` the detail of each
+ * dialog that has one, such as the command dialog's.
+ */
 export async function answering<T>(
   answer: string | undefined,
   work: () => Promise<T>
-): Promise<{ result: T; asked: string[] }> {
+): Promise<{ result: T; asked: string[]; details: string[] }> {
   const window = vscode.window as unknown as Record<string, unknown>;
   const original = window.showWarningMessage;
   const asked: string[] = [];
-  window.showWarningMessage = async (message: string) => {
+  const details: string[] = [];
+  window.showWarningMessage = async (message: string, options?: unknown) => {
     asked.push(message);
+    const detail = (options as vscode.MessageOptions | undefined)?.detail;
+    if (typeof detail === 'string') details.push(detail);
     return answer;
   };
   try {
-    return { result: await work(), asked };
+    return { result: await work(), asked, details };
   } finally {
     window.showWarningMessage = original;
   }
