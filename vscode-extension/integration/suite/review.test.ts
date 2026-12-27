@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { QueryResult } from '../../src/lib/types';
 import { test } from './harness';
-import { answering, changeId, EXTENSION_ID, file, resetWorkspace } from './helpers';
+import { A_PY, answering, changeId, EXTENSION_ID, file, resetWorkspace } from './helpers';
 
 /** Resets the workspace, then asks the agent (the scripted mock) for its changes. */
 async function propose(): Promise<QueryResult> {
@@ -17,6 +17,28 @@ async function propose(): Promise<QueryResult> {
   );
   assert.ok(result, 'the request finished');
   return result;
+}
+
+/**
+ * Runs `work` with a.py read-only on disk, so that VS Code cannot save it. The editor can
+ * still change it: VS Code opens such a file read-only only if `files.readonlyFromPermissions`
+ * is set.
+ */
+async function withReadOnlyA<T>(work: () => Thenable<T>): Promise<T> {
+  assert.notStrictEqual(process.getuid?.(), 0, 'root can write a read-only file, so this cannot run as root');
+  fs.chmodSync(file('a.py'), 0o444);
+  try {
+    return await work();
+  } finally {
+    fs.chmodSync(file('a.py'), 0o644);
+  }
+}
+
+/** The document VS Code holds for a.py. */
+function documentOfA(): vscode.TextDocument {
+  const document = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file('a.py'));
+  assert.ok(document, 'VS Code holds a document for a.py');
+  return document;
 }
 
 test('the extension activates in the test workspace', async () => {
@@ -210,6 +232,62 @@ test('Undo apply asks before it replaces edits made since Apply', async () => {
   assert.strictEqual(accepted.result, 1);
   assert.strictEqual(editor.document.getText(), 'x = 1\n');
   assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n');
+});
+
+// ADR-0025
+test('a change VS Code cannot save stays applied in the editor, and a warning says so', async () => {
+  const result = await propose();
+  const { result: applied, asked } = await answering(undefined, () =>
+    withReadOnlyA(() => vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', changeId(result, 'a.py')))
+  );
+  assert.strictEqual(applied, true, 'Apply reports the change applied');
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), A_PY, 'the disk keeps the old text');
+  assert.strictEqual(documentOfA().getText(), 'x = 2\n', 'the editor holds the change');
+  assert.strictEqual(documentOfA().isDirty, true, 'unsaved');
+  assert.deepStrictEqual(asked, [
+    'The change is applied, but VS Code did not save a.py. The agent reads files from disk, so save it before your next request.',
+  ]);
+  assert.strictEqual(
+    await vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId),
+    1,
+    'the change counts as applied, so Undo apply takes it back'
+  );
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), A_PY);
+});
+
+// ADR-0025
+test('Apply all names the files VS Code cannot save in one warning, and applies the rest', async () => {
+  const result = await propose();
+  const { asked } = await answering('Apply All Anyway', () =>
+    withReadOnlyA(() => vscode.commands.executeCommand('localCodeAssistant.applyAllChanges', result.changeSetId))
+  );
+  assert.strictEqual(fs.readFileSync(file('pkg/new.py'), 'utf8'), 'from a import y\n', 'the other change is saved');
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), A_PY, 'the disk keeps the old text');
+  assert.strictEqual(documentOfA().getText(), 'x = 2\n', 'the editor holds the change');
+  assert.strictEqual(asked.length, 2, 'the problems, then the files not saved');
+  assert.strictEqual(
+    asked[1],
+    'Applied 2 of 2 changes, but VS Code did not save a.py. The agent reads files from disk, so save it before your next request.'
+  );
+});
+
+// ADR-0025
+test('Undo apply restores a file VS Code cannot save in the editor, and a warning says so', async () => {
+  const result = await propose();
+  assert.strictEqual(
+    await vscode.commands.executeCommand<boolean>('localCodeAssistant.applyChange', changeId(result, 'a.py')),
+    true
+  );
+  const { result: undone, asked } = await answering(undefined, () =>
+    withReadOnlyA(() => vscode.commands.executeCommand<number>('localCodeAssistant.undoApply', result.changeSetId))
+  );
+  assert.strictEqual(undone, 1, 'Undo apply reports the change undone');
+  assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 2\n', 'the disk keeps the change');
+  assert.strictEqual(documentOfA().getText(), A_PY, 'the editor holds the restored text');
+  assert.strictEqual(documentOfA().isDirty, true, 'unsaved');
+  assert.deepStrictEqual(asked, [
+    'The change is undone, but VS Code did not save a.py. The agent reads files from disk, so save it before your next request.',
+  ]);
 });
 
 // The last test of the first session: the window closes with this proposal waiting, and

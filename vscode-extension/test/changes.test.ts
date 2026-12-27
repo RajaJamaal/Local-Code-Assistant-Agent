@@ -6,6 +6,7 @@ import {
   ChangeStore,
   changeIdOf,
   describeConflict,
+  describeNotSaved,
   describeUndoConflict,
   findConflict,
   findUndoConflict,
@@ -220,4 +221,17 @@ test('undoing checks that each file still holds what Apply wrote', () => {
   assert.match(describeUndoConflict('changed', edit), /src\/a\.py has changed since the change was applied\. Undoing replaces/);
   assert.match(describeUndoConflict('changed', created), /b\.py has changed since the assistant created it\. Undoing deletes it/);
   assert.match(describeUndoConflict('deleted', edit), /src\/a\.py has been deleted since the change was applied/);
+});
+
+// ADR-0025: a change VS Code did not save stays applied, and the warning names the files to save.
+test('the warning for files VS Code did not save names them, and says why they need saving', () => {
+  assert.equal(
+    describeNotSaved('The change is applied', ['src/a.py']),
+    'The change is applied, but VS Code did not save src/a.py. The agent reads files from disk, so save it before your next request.'
+  );
+  assert.equal(
+    describeNotSaved('Applied 3 of 3 changes', ['a.py', 'b.py', 'c.py']),
+    'Applied 3 of 3 changes, but VS Code did not save a.py, b.py and c.py. The agent reads files from disk, so save them before your next request.'
+  );
+  assert.match(describeNotSaved('The changes are undone', ['a.py', 'b.py']), /did not save a\.py and b\.py\. .* save them /);
 });

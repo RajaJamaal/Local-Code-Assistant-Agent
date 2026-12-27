@@ -7,6 +7,8 @@
  * its line endings, then saves the file. Nothing touches the workspace
  * before the user chooses Apply. Undo apply restores a set's files as they
  * were before, in one `WorkspaceEdit`, and the changes wait for review again.
+ * A file VS Code does not save stays changed in the editor, and a warning
+ * says so (ADR-0025).
  */
 
 import * as vscode from 'vscode';
@@ -15,6 +17,7 @@ import {
   ChangeStore,
   changeIdOf,
   describeConflict,
+  describeNotSaved,
   describeUndoConflict,
   findConflict,
   findUndoConflict,
@@ -115,14 +118,26 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
     return next.id;
   }
 
-  /** Applies one change after checking for conflicts. Resolves to whether it was applied. */
+  /**
+   * Applies one change after checking for conflicts. Resolves to whether it was applied.
+   * A change VS Code did not save still counts as applied, with a warning (ADR-0025).
+   */
   async apply(id: string | undefined): Promise<boolean> {
+    const applied = await this.applyOne(id);
+    if (applied && !applied.saved) {
+      void vscode.window.showWarningMessage(describeNotSaved('The change is applied', [applied.change.path]));
+    }
+    return applied !== undefined;
+  }
+
+  /** Applies one change, without the warning about saving. Resolves to the change and whether VS Code saved it. */
+  private async applyOne(id: string | undefined): Promise<{ change: ProposedChange; saved: boolean } | undefined> {
     const change = id ? this.store.get(id) : undefined;
-    if (!change || change.status !== 'pending') return false;
+    if (!change || change.status !== 'pending') return undefined;
     const target = this.target(change);
     if (!target) {
       vscode.window.showErrorMessage(`Not applied: ${change.path} is outside the workspace or off limits.`);
-      return false;
+      return undefined;
     }
     const current = await currentText(target);
     const conflict = findConflict(change, current);
@@ -132,7 +147,7 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
         { modal: true },
         'Apply'
       );
-      if (choice !== 'Apply') return false;
+      if (choice !== 'Apply') return undefined;
     }
 
     const edit = new vscode.WorkspaceEdit();
@@ -146,14 +161,15 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
     }
     if (!(await vscode.workspace.applyEdit(edit))) {
       vscode.window.showErrorMessage(`Could not apply the change to ${change.path}.`);
-      return false;
+      return undefined;
     }
-    // Save, so that the agent's next request reads what the user sees.
-    await (await vscode.workspace.openTextDocument(target)).save();
+    // Save, so that the agent's next request reads what the user sees. VS Code can refuse,
+    // for example when the file changed on disk meanwhile, and then says why itself.
+    const saved = await (await vscode.workspace.openTextDocument(target)).save();
     this.store.settle(change.id, 'applied');
-    this.log(`[review] Applied ${change.path}`);
+    this.log(`[review] Applied ${change.path}${saved ? '' : ', but VS Code did not save it'}`);
     await this.closeDiff(change);
-    return true;
+    return { change, saved };
   }
 
   reject(id: string | undefined): void {
@@ -183,11 +199,18 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
       if (choice !== anyway) return;
     }
     let applied = 0;
+    const unsaved: string[] = [];
     for (const change of changes) {
-      if (await this.apply(change.id)) applied++;
+      const result = await this.applyOne(change.id);
+      if (!result) continue;
+      applied++;
+      if (!result.saved) unsaved.push(result.change.path);
     }
-    if (changes.length > 1) {
-      vscode.window.showInformationMessage(`Applied ${applied} of ${changes.length} changes.`);
+    const done = changes.length > 1 ? `Applied ${applied} of ${changes.length} changes` : 'The change is applied';
+    if (unsaved.length) {
+      void vscode.window.showWarningMessage(describeNotSaved(done, unsaved));
+    } else if (changes.length > 1) {
+      vscode.window.showInformationMessage(`${done}.`);
     }
   }
 
@@ -199,7 +222,8 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
    * Restores the files of a set's applied changes as they were before Apply, in one
    * `WorkspaceEdit`, so that Ctrl+Z redoes them. A file that no longer holds what Apply
    * wrote is restored only if the user says so. The changes then wait for review again.
-   * Resolves to the number of changes undone.
+   * Resolves to the number of changes undone. A file VS Code did not save still counts as
+   * restored, with a warning (ADR-0025).
    */
   async undoApply(setId: string | undefined): Promise<number> {
     const applied = setId ? this.store.inSet(setId).filter((c) => c.status === 'applied') : [];
@@ -228,28 +252,36 @@ export class ChangeReview implements vscode.TextDocumentContentProvider {
     }
 
     const edit = new vscode.WorkspaceEdit();
-    const restored: vscode.Uri[] = [];
+    const restored: Array<{ change: ProposedChange; target: vscode.Uri }> = [];
     for (const { change, target, current } of plans) {
       if (change.original === undefined) {
         if (current !== undefined) edit.deleteFile(target, { ignoreIfNotExists: true });
       } else if (current === undefined) {
         edit.createFile(target, { ignoreIfExists: true });
         edit.insert(target, new vscode.Position(0, 0), change.original);
-        restored.push(target);
+        restored.push({ change, target });
       } else {
         const document = await vscode.workspace.openTextDocument(target);
         const whole = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
         edit.replace(target, whole, change.original);
-        restored.push(target);
+        restored.push({ change, target });
       }
     }
     if (!(await vscode.workspace.applyEdit(edit))) {
       vscode.window.showErrorMessage('Could not undo the applied changes.');
       return 0;
     }
-    for (const target of restored) await (await vscode.workspace.openTextDocument(target)).save();
+    const unsaved: string[] = [];
+    for (const { change, target } of restored) {
+      if (!(await (await vscode.workspace.openTextDocument(target)).save())) unsaved.push(change.path);
+    }
     for (const { change } of plans) this.store.reopen(change.id);
-    this.log(`[review] Undid ${plans.map((p) => p.change.path).join(', ')}`);
+    const notSaved = unsaved.length ? `; VS Code did not save ${unsaved.join(', ')}` : '';
+    this.log(`[review] Undid ${plans.map((p) => p.change.path).join(', ')}${notSaved}`);
+    if (unsaved.length) {
+      const done = plans.length > 1 ? 'The changes are undone' : 'The change is undone';
+      void vscode.window.showWarningMessage(describeNotSaved(done, unsaved));
+    }
     return plans.length;
   }
 

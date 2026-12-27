@@ -313,3 +313,14 @@ export function describeConflict(conflict: Conflict, path: string): string {
       return `${path} has been deleted since the assistant read it. Applying creates it again.`;
   }
 }
+
+/**
+ * The warning when VS Code did not save files that Apply or Undo apply changed in the
+ * editor (ADR-0025). `done` says what happened, such as "The change is applied". The
+ * agent reads files from disk, so its next request would not see what the editor shows.
+ */
+export function describeNotSaved(done: string, paths: readonly string[]): string {
+  const one = paths.length === 1;
+  const names = one ? paths[0] : `${paths.slice(0, -1).join(', ')} and ${paths[paths.length - 1]}`;
+  return `${done}, but VS Code did not save ${names}. The agent reads files from disk, so save ${one ? 'it' : 'them'} before your next request.`;
+}
