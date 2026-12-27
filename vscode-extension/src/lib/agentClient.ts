@@ -68,6 +68,12 @@ export interface AgentClientOptions {
 export interface ChatHandlers {
   onText?(delta: string): void;
   onEvent?(event: ChatEventParams): void;
+  /**
+   * Ask the user whether to run one of this chat's commands, in place of the
+   * client's `approve`, so the dialog and the run's timeline know which
+   * request asked (ADR-0026). Resolves to true only for an explicit yes.
+   */
+  approve?(request: ApprovalRequestedParams): Promise<boolean>;
 }
 
 /** A failure the user should read: the agent could not start, died, or refused a request. */
@@ -415,7 +421,11 @@ export class AgentClient {
         return;
       case 'approval/requested': {
         const request = message.params;
-        const asking = this.chats.has(request.chatId) ? this.options.approve(request) : Promise.resolve(false);
+        const chat = this.chats.get(request.chatId);
+        // A command of no running chat is refused without asking.
+        const asking = chat
+          ? Promise.resolve().then(() => (chat.approve ? chat.approve(request) : this.options.approve(request)))
+          : Promise.resolve(false);
         asking
           .catch((error: Error) => {
             this.log(`[agent] Approval failed: ${error.message}`);
