@@ -35,6 +35,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `write_file` and `edit_file` refuse text that has a NUL character, and tell the model why. Moving a function into a new file, the model wrote `\u0000` into a regular expression, which JSON decodes to a NUL character: Python could not parse the file, the broken file was proposed to the user, and the model copied the character into every edit until its steps ran out ([ADR-0022](docs/adr/0022-refuse-a-nul-character.md)). The other tasks are unchanged, trial for trial. `move-function` still fails: once refused, the model writes the file without the character but with a syntax error.
 - A syntax error that Python gives no line number, such as a NUL character, is reported as "text_utils.py: syntax error: …" instead of "text_utils.py line None: …".
+- The integration tests reset `a.py` through the document VS Code holds for it, and save it, as Apply does. They wrote the file behind VS Code's back, and a save made before the file watcher reported such a write is refused as "File Modified Since" if the file's size changed. That failed two tests on `main` once, in VS Code 1.85.0, and they passed on a rerun.
 
 ## [0.2.0] - 2026-12-20
 
