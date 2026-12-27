@@ -67,6 +67,26 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 #run { width: 100%; margin-top: 0.6rem; }
 
+/* Ask or Edit (ADR-0024): two radio buttons drawn as one segmented control. */
+.mode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.6rem; margin-top: 0.6rem; }
+.mode-toggle {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, var(--vscode-button-secondaryBackground)));
+  border-radius: 2px;
+}
+.mode-toggle input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.mode-toggle label { display: inline-block; margin: 0; padding: 0.15rem 0.7rem; cursor: pointer; color: var(--vscode-foreground); }
+.mode-toggle input:checked + label {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  box-shadow: inset 0 0 0 1px var(--vscode-contrastActiveBorder, transparent);
+}
+.mode-toggle input:focus-visible + label { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.mode-hint { color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+.mode-note { margin: 0.3rem 0 0; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+
 /* Layout */
 
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }

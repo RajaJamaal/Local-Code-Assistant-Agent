@@ -28,6 +28,9 @@ test('well-formed messages pass', () => {
     command: 'setModel',
     model: 'qwen2.5-coder:3b',
   });
+  assert.deepEqual(parseWebviewMessage({ command: 'setMode', mode: 'ask' }), { command: 'setMode', mode: 'ask' });
+  const asked = parseWebviewMessage({ command: 'runQuery', data: { prompt: 'Why?', mode: 'ask' } });
+  assert.ok(asked && asked.command === 'runQuery' && asked.data.mode === 'ask');
   assert.deepEqual(parseWebviewMessage({ command: 'searchFiles', query: 'ext', requestId: 3 }), {
     command: 'searchFiles',
     query: 'ext',
@@ -67,6 +70,9 @@ const invalid: Array<[string, unknown]> = [
   ['search without a request id', { command: 'searchFiles', query: 'x' }],
   ['model to set that looks like an option', { command: 'setModel', model: '--help' }],
   ['model to set missing', { command: 'setModel' }],
+  ['mode to set that is not ask or edit', { command: 'setMode', mode: 'auto' }],
+  ['mode to set missing', { command: 'setMode' }],
+  ['request in an unknown mode', { ...valid, data: { ...valid.data, mode: 'bypass' } }],
   ['search query not a string', { command: 'searchFiles', query: 1, requestId: 1 }],
 ];
 

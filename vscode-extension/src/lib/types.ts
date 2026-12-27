@@ -23,6 +23,8 @@ export interface QueryResult {
   contexts?: string[];
   /** The tool-calling strategy; missing in history saved before 0.2. */
   strategy?: string;
+  /** The request's mode; missing in history saved before 0.3, when every request was in Edit mode. */
+  mode?: Mode;
   model: string;
   temperature?: number;
   steps?: number;
@@ -46,6 +48,7 @@ export interface FormMessage {
   strategy?: Strategy;
   model?: string;
   temperature?: number;
+  mode?: Mode;
   tipsVisible?: boolean;
 }
 
@@ -55,7 +58,20 @@ export interface FormState {
   strategy: string;
   model: string;
   temperature: number;
+  /** Kept per workspace, unlike the other settings (ADR-0024). */
+  mode: Mode;
   tipsVisible: boolean;
+}
+
+/**
+ * What the user lets a request do (ADR-0024). Ask only reads and answers: the agent is
+ * offered no tool that changes anything. Edit, the default, may propose changes for review.
+ */
+export const MODES = ['ask', 'edit'] as const;
+export type Mode = (typeof MODES)[number];
+
+export function isMode(value: unknown): value is Mode {
+  return value === 'ask' || value === 'edit';
 }
 
 /** How the model calls tools: `lca run --strategy` (see docs/adr/0002). */

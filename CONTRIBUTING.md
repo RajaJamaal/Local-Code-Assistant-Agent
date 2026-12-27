@@ -37,7 +37,7 @@ make audit             # known vulnerabilities in the locked dependencies
 make build-extension   # build the VS Code extension
 make package-extension # build and package it into a .vsix
 make evals             # measure the agent with the real model (about 35 minutes)
-make evals-quick       # one repeat of every task, in a temporary folder (about 10 minutes)
+make evals-quick       # one repeat of every task, in a temporary folder (about 13 minutes)
 make evals-report      # rebuild the evaluation report from its results, without a model
 ```
 
@@ -47,7 +47,7 @@ make evals-report      # rebuild the evaluation report from its results, without
 
 **Every behaviour change ships with tests.** A known bug gets a strict `xfail` test marked with its audit finding, `@pytest.mark.finding("SEC-2")`, and the fix removes the marker in the same commit.
 
-**Changes to what the model reads are measured.** A change to the system prompt, to a tool's reply or to the model is judged by `make evals`, not by a run by hand. Delete `docs/evals/results.jsonl` first, run on an idle machine that stays awake, and commit the new report. It takes about 35 minutes on a laptop CPU. `make evals-quick` (about 10 minutes, in a temporary folder) is a first check. ADRs [0017](docs/adr/0017-measure-review-mode.md) to [0019](docs/adr/0019-say-the-user-sees-a-diff.md) show why the full run counts: a reply change that fixed one task broke another.
+**Changes to what the model reads are measured.** A change to the system prompt, to a tool's reply or to the model is judged by `make evals`, not by a run by hand. Delete `docs/evals/results.jsonl` first, run on an idle machine that stays awake, and commit the new report. It takes about 60 minutes on a laptop CPU. `make evals-quick` (about 13 minutes, in a temporary folder) is a first check. ADRs [0017](docs/adr/0017-measure-review-mode.md) to [0019](docs/adr/0019-say-the-user-sees-a-diff.md) show why the full run counts: a reply change that fixed one task broke another.
 
 ## Working on the extension
 

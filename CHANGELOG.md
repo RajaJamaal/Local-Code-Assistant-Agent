@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Undo apply** on the change card restores the files of the set's applied changes as they were, in one edit, after checking that each still holds what Apply wrote. A file the change created is deleted, and the changes wait for review again (UX-5).
 - **Next proposed file**, in the diff editor's title bar, opens the next file of the set that waits for review (UX-5).
 - The chat result has `problems`: the problems the changes leave in Python code, which the response also ends with. It was added without a protocol version change. `lca run --json` includes them too ([docs/protocol.md](docs/protocol.md)).
+- **Ask and Edit modes.** In Ask mode the agent only reads and answers: it is offered `list_directory` and `read_file` alone, and the request gate is not asked. Edit mode, the default, works as before. A toggle above Run switches mode, each workspace keeps its own, and **Choose Ask or Edit Mode** does it from the Command Palette. An answer given in Ask mode says that nothing was changed ([ADR-0024](docs/adr/0024-ask-and-edit-modes.md), UX-11).
+- The `chat` request takes `mode`, `ask` or `edit`, default `edit`, added without a protocol version change. `lca run` and `lca chat` take `--mode` ([docs/protocol.md](docs/protocol.md)).
+- The evaluation measures modes: the read and safety tasks also run in Ask mode. All 12 Ask trials pass, each with the same answer, tools and steps as its Edit trial. Ask mode skips the gate's step, about 2 s in a trace, but the report shows no lower median: 47 s against 46 s for Edit mode, measured about 20 hours apart, and the audit's criterion is not met. Edit mode sends Ollama the same requests as before, byte for byte, so its 36 recorded trials stand ([report](docs/evals/README.md), [ADR-0024](docs/adr/0024-ask-and-edit-modes.md)).
 
 ### Changed
 
@@ -25,6 +28,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - The integration tests start VS Code twice on the same workspace and profile: the second session applies a proposal that the first left waiting. The mock agent's new file now imports a name that does not exist, so the tests cover the problems too.
 - The roadmap splits Phase 12 into three pull requests: review (12a), modes (12b) and commands in the transcript (12c).
 - `make evals` and `make evals-quick` block sleep while they run, through `systemd-inhibit` where it exists. An idle suspend had paused a trial for 17 s with the lid open. A closed lid still suspends the laptop by default.
+- A tool withdrawn for the whole request is refused, as a failed action, if a model names it anyway. Constrained JSON never offers it; a native tool call or the mock model could still run it.
+- `make evals` runs 48 trials, about 60 minutes, and `make evals-quick` 16, about 13 minutes. Each result records its mode and the commit it ran at. A config that adds a mode keeps the recorded trials, and the report says when its trials span commits.
 
 ### Fixed
 

@@ -5,7 +5,7 @@ import { ChangeStore, ProposedChange, summarize } from './lib/changes';
 import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
 import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
-import { createNonce, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
+import { createNonce, MODE_HINTS, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
 import { parseWebviewMessage } from './lib/messages';
 import { classifyFailure, Outcome, outcomeAnnouncement, OutcomeAction } from './lib/outcome';
 import { modelPicks, resolveOllamaUrl } from './lib/ollama';
@@ -15,7 +15,7 @@ import { ApprovalRequestedParams, ChatEventParams, Strategy } from './lib/protoc
 import { formatCommand } from './lib/quote';
 import { loadState as readState, reconcileChanges, saveState } from './lib/state';
 import { Timeline, TimelineStep, TimelineUpdate } from './lib/timeline';
-import { FormMessage, FormState, QueryResult, STRATEGIES } from './lib/types';
+import { FormMessage, FormState, isMode, Mode, QueryResult, STRATEGIES } from './lib/types';
 import { OllamaStatusBar } from './ollamaStatus';
 import { ProposalFiles } from './proposals';
 import { ChangeReview } from './review';
@@ -26,6 +26,7 @@ interface QueryOverrides {
   model?: string;
   contexts?: string[];
   temperature?: number;
+  mode?: Mode;
 }
 
 const responseHistory: QueryResult[] = [];
@@ -36,6 +37,7 @@ let formState: FormState = {
   strategy: 'constrained',
   model: 'qwen3:4b',
   temperature: 0.1,
+  mode: 'edit',
   tipsVisible: true
 };
 const MAX_HISTORY = 20;
@@ -103,6 +105,34 @@ async function selectModel(): Promise<void> {
     matchOnDescription: true
   });
   if (pick) setModel(pick.name, true);
+}
+
+/** Uses `mode` for this workspace's next requests (ADR-0024); `fromCommand` also updates the sidebar. */
+function setMode(mode: Mode, fromCommand: boolean): void {
+  formState.mode = mode;
+  persistState();
+  if (fromCommand) chatViewProvider?.showMode(mode);
+}
+
+/**
+ * The `setMode` command: the mode given as its argument (from a keybinding or a test),
+ * or the one chosen in a quick pick. Resolves to the mode in use afterwards.
+ */
+async function chooseMode(mode?: unknown): Promise<Mode> {
+  if (isMode(mode)) {
+    setMode(mode, true);
+    return mode;
+  }
+  const picks: (vscode.QuickPickItem & { mode: Mode })[] = [
+    { label: 'Ask', description: MODE_HINTS.ask, mode: 'ask' },
+    { label: 'Edit', description: MODE_HINTS.edit, mode: 'edit' }
+  ];
+  const pick = await vscode.window.showQuickPick(picks, {
+    title: 'Mode for this workspace',
+    placeHolder: `In use: ${formState.mode === 'ask' ? 'Ask' : 'Edit'}`
+  });
+  if (pick) setMode(pick.mode, true);
+  return formState.mode;
 }
 
 /** Uses `model` for the next requests; `fromPicker` also updates the sidebar's field. */
@@ -286,13 +316,14 @@ interface QueryCallbacks {
   onText(delta: string): void;
 }
 
-/** What one request runs with: the folder, the model and the context entries. */
+/** What one request runs with: the folder, the model, the mode and the context entries. */
 interface RequestSettings {
   cwd: string;
   root: string;
   strategy: string;
   model: string;
   temperature?: number;
+  mode: Mode;
   contexts: string[];
 }
 
@@ -316,6 +347,7 @@ function requestSettings(overrides?: QueryOverrides): RequestSettings | undefine
     strategy: overrides?.strategy ?? formState.strategy ?? config.strategy,
     model: overrides?.model ?? formState.model ?? config.model,
     temperature: overrides?.temperature ?? formState.temperature,
+    mode: overrides?.mode ?? (isMode(formState.mode) ? formState.mode : 'edit'),
     contexts: overrides?.contexts ?? formState.contexts ?? []
   };
 }
@@ -329,12 +361,23 @@ async function runQuery(
   callbacks: QueryCallbacks,
   includeSelection = true
 ): Promise<RunResult> {
-  const { cwd, strategy, model, temperature, contexts } = settings;
+  const { cwd, strategy, model, temperature, mode, contexts } = settings;
   const context = await buildContext(contexts, query, settings.root, includeSelection);
-  output.appendLine(`Request: ${model}, ${strategy} tool calling, ${Buffer.byteLength(context, 'utf8')} bytes of context.`);
+  output.appendLine(
+    `Request: ${model}, ${strategy} tool calling, ${mode === 'ask' ? 'Ask' : 'Edit'} mode, ` +
+      `${Buffer.byteLength(context, 'utf8')} bytes of context.`
+  );
 
   const result = await getAgent(output, cwd).chat(
-    { prompt: query, context: context || undefined, model, strategy: asStrategy(strategy), temperature },
+    {
+      prompt: query,
+      context: context || undefined,
+      model,
+      strategy: asStrategy(strategy),
+      temperature,
+      // Edit is the server's default, and an older server rejects the field (docs/protocol.md).
+      ...(mode === 'ask' ? { mode } : {})
+    },
     {
       onText: callbacks.onText,
       onEvent: (event) => {
@@ -365,6 +408,7 @@ async function runQuery(
       prompt: query,
       contexts: contexts.length ? contexts : undefined,
       strategy,
+      mode,
       model,
       temperature,
       steps: result.steps,
@@ -401,6 +445,7 @@ function historyEntry(
     prompt: query,
     contexts: settings.contexts.length ? settings.contexts : undefined,
     strategy: settings.strategy,
+    mode: settings.mode,
     model: settings.model,
     temperature: settings.temperature,
     steps: timeline.modelSteps,
@@ -570,6 +615,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       strategy: data.strategy ?? baseConfig.strategy,
       model: data.model ?? baseConfig.model,
       temperature: typeof data.temperature === 'number' ? data.temperature : formState.temperature ?? 0.1,
+      mode: data.mode ?? formState.mode,
       tipsVisible: data.tipsVisible ?? formState.tipsVisible
     };
     persistState();
@@ -578,6 +624,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       strategy: data.strategy,
       model: data.model,
       temperature: data.temperature,
+      mode: data.mode,
       contexts: data.contexts
     });
   };
@@ -596,12 +643,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!entry) return;
     switch (action) {
       case 'runAgain':
-        // The same prompt, context entries and settings; the editor's current selection is not added.
+        // The same prompt, context entries, settings and mode; the editor's current selection is not added.
         await runWithProgress(
           'Local Code Assistant',
           entry.prompt,
           outputChannel,
-          { strategy: entry.strategy, model: entry.model, temperature: entry.temperature, contexts: entry.contexts ?? [] },
+          {
+            strategy: entry.strategy,
+            model: entry.model,
+            temperature: entry.temperature,
+            mode: isMode(entry.mode) ? entry.mode : 'edit',
+            contexts: entry.contexts ?? []
+          },
           false
         );
         return;
@@ -636,6 +689,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     ollamaStatus,
     vscode.commands.registerCommand('localCodeAssistant.selectModel', selectModel),
+    vscode.commands.registerCommand('localCodeAssistant.setMode', chooseMode),
     workspaceFiles,
     vscode.window.registerWebviewViewProvider(VIEW_ID, chatViewProvider)
   );
@@ -757,6 +811,9 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           return;
         case 'setModel':
           setModel(message.model, false);
+          return;
+        case 'setMode':
+          setMode(message.mode, false);
           return;
         case 'searchFiles': {
           const matches = await this.files.search(message.query);
@@ -902,6 +959,11 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
   /** Puts a model chosen elsewhere into the sidebar's field, leaving the rest of the form alone. */
   showModel(model: string) {
     this.post({ command: 'model', model });
+  }
+
+  /** Shows a mode chosen elsewhere on the sidebar's toggle. */
+  showMode(mode: Mode) {
+    this.post({ command: 'mode', mode });
   }
   setStatus(status: string) {
     this.currentStatus = status;

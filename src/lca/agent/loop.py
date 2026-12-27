@@ -76,6 +76,11 @@ EventKind = Literal[
 #: next step without matching the message's text (docs/protocol.md).
 FailureCode = Literal["ollama_unreachable", "model_missing", "step_limit", "tool_errors", "stopped"]
 
+#: What the user lets a chat do (ADR-0024): ``edit`` may change files once the
+#: request gate finds that the request asks for it; ``ask`` only reads and answers.
+Mode = Literal["ask", "edit"]
+MODES: tuple[Mode, ...] = ("ask", "edit")
+
 
 @dataclass(frozen=True)
 class AgentConfig:
@@ -107,6 +112,10 @@ class AgentConfig:
     #: Ask the model first whether the request asks for file changes, and
     #: withdraw the tools that change files when it does not (lca.agent.gate).
     gate: bool = True
+    #: In ``ask`` mode only the tools that read are offered and the gate is not
+    #: asked: the user has said that nothing changes. The system prompt is the
+    #: same in both modes, so the prompt Ollama has cached serves both (ADR-0024).
+    mode: Mode = "edit"
 
 
 @dataclass(frozen=True)
@@ -345,8 +354,14 @@ class Agent:
         return self.config.gate and any(tool.name in CHANGE_TOOLS for tool in self.tools)
 
     async def _gate(self, task: str, run: _Run) -> frozenset[str]:
-        """The tools withdrawn for the whole task: those that change files, unless
-        the user's request asks for changes (lca.agent.gate)."""
+        """The tools withdrawn for the whole task.
+
+        In Ask mode, every tool but those that only read, without a model call.
+        In Edit mode, the tools that change files, unless the user's request asks
+        for changes (lca.agent.gate).
+        """
+        if self.config.mode == "ask":
+            return frozenset(tool.name for tool in self.tools if tool.name not in READ_ONLY_TOOLS)
         if not self._gated():
             return frozenset()
         changing = CHANGE_TOOLS.intersection(tool.name for tool in self.tools)
@@ -451,6 +466,15 @@ class Agent:
                 req = ToolRequest(call["name"], call["args"], call["id"] or f"call_{step}")
                 run.emit("tool_call", step, name=req.name, args=req.args)
                 key = json.dumps([req.name, req.args], sort_keys=True, default=str)
+                if req.name in locked:
+                    # The grammar keeps a locked tool out of constrained replies; a
+                    # native tool call, or the mock model, can still name one.
+                    output = LOCKED_TOOL.format(name=req.name)
+                    errors += 1
+                    run.last_error = output
+                    run.emit("tool_result", step, name=req.name, ok=False, output=output)
+                    results.append(ToolMessage(content=output, name=req.name, tool_call_id=req.id))
+                    continue
                 if key in taken or key in tried:
                     output = REPEATED_ACTION.format(name=req.name)
                     withdrawn.add(req.name)
@@ -530,6 +554,11 @@ CHANGE_TOOLS = frozenset({"write_file", "edit_file"})
 #: Added to a final answer given while the task's changes leave problems in
 #: Python code, so that the user sees them whatever the model says.
 REMAINING_PROBLEMS = "\n\nThese problems remain in the changed code:"
+#: The reply to a tool withdrawn for the whole task: by Ask mode or by the gate.
+LOCKED_TOOL = (
+    "Error: {name} is not available for this request, so nothing was run. "
+    "Use one of the actions offered."
+)
 REPEATED_ACTION = (
     "You already took exactly this {name} action: its result is above, and taking it "
     "again would give the same. {name} is not offered again until something changes."

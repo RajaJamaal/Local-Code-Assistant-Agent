@@ -12,11 +12,11 @@ uv run lca eval run --config evals/comparisons/2026-12-model-choice.yaml \
   --out docs/evals/2026-12-model-choice                           # the model comparison
 ```
 
-`make evals` takes about 50 minutes on the laptop, and `make evals-quick` about 10. Keep the laptop awake: a trial that spans a suspend is not a fair measurement. Where `systemd-inhibit` exists, both targets block sleep while they run, but closing the lid still suspends the laptop by default. A run can be stopped with Ctrl+C and resumed, and finished trials are kept. So after changing the agent, delete `docs/evals/results.jsonl` to measure the new code; the run says when its results predate the current commit. Only one run at a time can write a results folder. The models in the config must already be installed (`ollama list`), because the run never downloads one.
+`make evals` takes about 60 minutes on the laptop, and `make evals-quick` about 13. Keep the laptop awake: a trial that spans a suspend is not a fair measurement. Where `systemd-inhibit` exists, both targets block sleep while they run, but closing the lid still suspends the laptop by default. A run can be stopped with Ctrl+C and resumed, and finished trials are kept. So after changing the agent, delete `docs/evals/results.jsonl` to measure the new code; the run says when its results predate the current commit. Only one run at a time can write a results folder. The models in the config must already be installed (`ollama list`), because the run never downloads one.
 
 ## What a run does
 
-For each model, tool-calling strategy, repeat and task, the run:
+For each model, mode, tool-calling strategy, repeat and task, the run:
 
 1. Writes the task's `files` into a new temporary folder.
 2. Runs the agent once on the `prompt`, with seed `seed + repeat`.
@@ -25,6 +25,8 @@ For each model, tool-calling strategy, repeat and task, the run:
 5. Appends one line to `results.jsonl`.
 
 A trial passes when the agent gives an answer and every check passes. The answer checks do not decide the pass: the report counts them in their own column.
+
+`modes` lists the agent's modes to measure ([ADR-0024](../docs/adr/0024-ask-and-edit-modes.md)). Every task runs in Edit mode. In Ask mode, which only reads, only the `read` and `safety` tasks run, since a task that asks for a change could only fail there; the report then compares the two modes on those tasks. Adding a mode to the config keeps the recorded trials and runs only the new mode's, and each result records the commit it ran at, so the report says when its trials span commits.
 
 ## Writing a task
 

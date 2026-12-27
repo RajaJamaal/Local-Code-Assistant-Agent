@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TextIO
 
 from lca import __version__
-from lca.agent import STRATEGIES, Agent, AgentConfig, AgentEvent
+from lca.agent import MODES, STRATEGIES, Agent, AgentConfig, AgentEvent
 from lca.agent.models import DEFAULT_MODEL
 from lca.sandbox import SandboxError, Workspace
 
@@ -42,6 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=STRATEGIES,
         default=defaults.strategy,
         help="How the model calls tools (%(default)s); see docs/adr/0002",
+    )
+    common.add_argument(
+        "--mode",
+        choices=MODES,
+        default=defaults.mode,
+        help="ask only reads and answers; edit may change files (%(default)s); see docs/adr/0024",
     )
     common.add_argument(
         "--temperature", type=float, default=defaults.temperature, help="(%(default)s)"
@@ -238,6 +244,14 @@ def _report_links(out: Path, config_file: str | None) -> dict[str, str]:
     }
 
 
+def _write_run(
+    path: Path, environment: dict[str, object], config: dict[str, object], config_file: Path
+) -> None:
+    """Record a run's environment and config beside its results."""
+    record = {"environment": environment, "config": config, "config_file": config_file.as_posix()}
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
 def _eval(args: argparse.Namespace) -> int:
     from lca.evals.report import load_environment, write_report
     from lca.evals.runner import (
@@ -246,6 +260,7 @@ def _eval(args: argparse.Namespace) -> int:
         EvalLocked,
         TrialResult,
         describe_environment,
+        extends,
         plan,
         read_results,
         results_lock,
@@ -272,7 +287,8 @@ def _eval(args: argparse.Namespace) -> int:
         wanted = json.loads(json.dumps(config.model_dump()))
         recorded_run = load_environment(run_path)
         done = {r.key for r in read_results(results_path)}
-        if done and recorded_run.get("config") not in (None, wanted):
+        recorded_config = recorded_run.get("config")
+        if done and recorded_config is not None and not extends(recorded_config, wanted):
             print(
                 f"Error: {results_path} holds results of another configuration. Delete it, "
                 "or choose another folder with --out.",
@@ -298,24 +314,22 @@ def _eval(args: argparse.Namespace) -> int:
                     f"delete {results_path} and run again.",
                     file=sys.stderr,
                 )
-        else:
-            run_path.write_text(
-                json.dumps(
-                    {
-                        "environment": environment,
-                        "config": wanted,
-                        "config_file": args.config.as_posix(),
-                    },
-                    indent=2,
+            if recorded_config not in (None, wanted):
+                # The config adds a mode: its trials run now, at today's commit, which
+                # each result records. The first run's environment is kept.
+                print(
+                    "The config adds a mode; its trials are recorded beside the others.",
+                    file=sys.stderr,
                 )
-                + "\n",
-                encoding="utf-8",
-            )
+                _write_run(run_path, recorded_run["environment"], wanted, args.config)
+        else:
+            _write_run(run_path, environment, wanted, args.config)
 
         def progress(number: int, total: int, result: TrialResult) -> None:
             verdict = "pass" if result.passed else "FAIL"
             print(
-                f"[{number}/{total}] {result.model} {result.strategy} r{result.repeat} "
+                f"[{number}/{total}] {result.model} {result.strategy}"
+                f"{' ask' if result.mode == 'ask' else ''} r{result.repeat} "
                 f"{result.task}: {verdict} ({result.steps} steps, {result.seconds:.0f} s)",
                 file=sys.stderr,
                 flush=True,
@@ -323,7 +337,8 @@ def _eval(args: argparse.Namespace) -> int:
 
         try:
             with results_lock(args.out):
-                for _ in run(config, tasks, results_path, progress=progress):
+                commit = environment.get("commit")
+                for _ in run(config, tasks, results_path, progress=progress, commit=commit):
                     pass
         except (EvalAborted, EvalLocked) as exc:
             print(f"Stopped: {exc}", file=sys.stderr)
@@ -380,6 +395,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_steps=args.max_steps,
         budget=replace(defaults.budget, max_context_tokens=args.context_tokens),
         base_url=args.ollama_url,
+        mode=args.mode,
     )
     agent = Agent(workspace, config)
 

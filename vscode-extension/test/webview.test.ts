@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { renderWebviewHtml } from '../src/lib/html';
-import { QueryResult } from '../src/lib/types';
+import { MODE_HINTS, renderWebviewHtml } from '../src/lib/html';
+import { FormState, QueryResult } from '../src/lib/types';
 import { formState, XSS_NAME } from './helpers';
 
 const SCRIPT = readFileSync(join(__dirname, '..', '..', 'media', 'webview.js'), 'utf8');
@@ -16,7 +16,7 @@ afterEach(() => {
   for (const dom of opened.splice(0)) dom.window.close();
 });
 
-function loadSidebar(history: QueryResult[] = [], canUndo?: (setId: string) => boolean) {
+function loadSidebar(history: QueryResult[] = [], canUndo?: (setId: string) => boolean, form: Partial<FormState> = {}) {
   const html = renderWebviewHtml({
     cspSource: 'test',
     nonce: 'n',
@@ -24,7 +24,7 @@ function loadSidebar(history: QueryResult[] = [], canUndo?: (setId: string) => b
     styleUri: 'about:blank',
     history,
     canUndo,
-    form: formState(),
+    form: formState(form),
     defaultStrategy: 'constrained',
     defaultModel: 'phi4-mini:3.8b',
   });
@@ -130,7 +130,44 @@ test('submitting posts a runQuery message', () => {
   const message = posted[0] as { command: string; data: Record<string, unknown> };
   assert.equal(message.command, 'runQuery');
   assert.equal(message.data.strategy, 'constrained');
-  assert.equal('backend' in message.data || 'mode' in message.data, false);
+  assert.equal(message.data.mode, 'edit');
+  assert.equal('backend' in message.data, false);
+});
+
+// ADR-0024: Ask or Edit, kept by the extension for this workspace.
+test('the mode toggle shows the mode, posts a change at once, and submits it', () => {
+  const { dom, doc, posted } = loadSidebar([], undefined, { mode: 'ask' });
+  const ask = doc.getElementById('mode-ask') as HTMLInputElement;
+  const edit = doc.getElementById('mode-edit') as HTMLInputElement;
+  const hint = doc.getElementById('mode-hint') as HTMLElement;
+  assert.equal(ask.checked, true);
+  assert.equal(hint.textContent, MODE_HINTS.ask);
+
+  edit.checked = true;
+  edit.dispatchEvent(new dom.window.Event('change'));
+  assert.deepEqual(JSON.parse(JSON.stringify(posted.pop())), { command: 'setMode', mode: 'edit' });
+  assert.equal(hint.textContent, MODE_HINTS.edit);
+
+  ask.checked = true;
+  ask.dispatchEvent(new dom.window.Event('change'));
+  (doc.getElementById('prompt') as HTMLTextAreaElement).value = 'What does main.py do?';
+  doc.getElementById('assistant-form')?.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+  const message = posted.pop() as { command: string; data: Record<string, unknown> };
+  assert.equal(message.command, 'runQuery');
+  assert.equal(message.data.mode, 'ask');
+});
+
+test('a mode chosen from the Command Palette, or restored, shows on the toggle', () => {
+  const { dom, doc } = loadSidebar();
+  const send = (data: Record<string, unknown>) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data }));
+  const ask = doc.getElementById('mode-ask') as HTMLInputElement;
+  send({ command: 'mode', mode: 'ask' });
+  assert.equal(ask.checked, true);
+  assert.equal(doc.getElementById('mode-hint')?.textContent, MODE_HINTS.ask);
+  send({ command: 'mode', mode: 'bypass' });
+  assert.equal(ask.checked, true, 'an unknown mode is ignored');
+  send({ command: 'hydrate', formState: formState({ mode: 'edit' }) });
+  assert.equal((doc.getElementById('mode-edit') as HTMLInputElement).checked, true);
 });
 
 // Phase 4: the request in progress streams into the sidebar, and Stop asks the extension to stop it.

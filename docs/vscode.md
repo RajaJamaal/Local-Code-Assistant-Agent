@@ -32,14 +32,22 @@ The sidebar has:
 - A prompt.
 - A Context field for `@` references and notes.
 - Under **Model and settings**: the model, the tool-calling strategy and a temperature slider.
+- The **Ask | Edit** toggle, then **Run**.
 
 Its colours come from your VS Code theme, so light, dark and high-contrast themes all work.
+
+**Ask and Edit modes** ([ADR-0024](adr/0024-ask-and-edit-modes.md)). The toggle above Run says what the next request may do, with a one-line hint beside it:
+
+- **Edit**, the default: the agent may propose changes for you to review. A short first call decides whether your request asks for any; a greeting or a question cannot change files (ADR-0013).
+- **Ask**: the agent only reads and answers. It is offered `list_directory` and `read_file` alone, even with commands allowed, and skips that first call, which takes about 2 s on the test laptop. Its answer ends with "Ask mode: nothing was changed. To make changes, switch to Edit and run again."
+
+Each workspace keeps its own mode, so Ask chosen in one project does not stop another from proposing changes. **Local Code Assistant: Choose Ask or Edit Mode** switches it from the Command Palette. A request's **Details** name its mode, and **Run again** uses the same one.
 
 **`@` references.** Type `@` in the Context field to search every file and folder in the workspace. The search is fuzzy: `@extts` finds `src/extension.ts`, and matches in the file name rank first. The matched characters are highlighted. Use the arrow keys and Enter or Tab to pick, and Escape to close the list. The file list is built on the first search and follows files as they are created and deleted. It skips `.git`, `.vscode`, `.venv` and `node_modules`, and holds at most 50,000 files.
 
 **While a request runs**, the sidebar shows it as a timeline ([ADR-0016](adr/0016-show-a-run-as-a-timeline.md)):
 
-- A header with a clock and what the agent is doing now: `Working · 0:42 · Reading math_ops.py`. It starts with "Reading the request": a short call that decides whether you asked for files to change. If you did not, for example on a greeting or a question, the agent cannot propose a change during that request (ADR-0013).
+- A header with a clock and what the agent is doing now: `Working · 0:42 · Reading math_ops.py`. In Edit mode it starts with "Reading the request": a short call that decides whether you asked for files to change. If you did not, for example on a greeting or a question, the agent cannot propose a change during that request (ADR-0013). Ask mode skips it.
 - One row per action, such as `Read README.md` or `Run python3 -m pytest -q`. A failed action is marked **failed**; expand a row to see the tool's output.
 - The answer as the model writes it. If its changes leave problems in Python code, such as a name used but no longer defined, it cannot answer until it fixes them; if it runs out of steps first, its answer ends with the list of problems (ADR-0014).
 

@@ -32,8 +32,21 @@
   const runBtn = byId('run');
   const chooseModelBtn = byId('choose-model');
   const modelOptions = byId('model-options');
+  const modeInputs = Array.prototype.slice.call(document.querySelectorAll('input[name="mode"]'));
+  const modeHint = byId('mode-hint');
 
   // Form state, kept by VS Code while the sidebar is hidden.
+
+  // Ask or Edit (ADR-0024): the checked radio button, Edit if none is.
+  function readMode() {
+    const checked = modeInputs.find(function (input) { return input.checked; });
+    return checked && checked.value === 'ask' ? 'ask' : 'edit';
+  }
+
+  function showMode(mode) {
+    modeInputs.forEach(function (input) { input.checked = input.value === mode; });
+    if (modeHint) modeHint.textContent = modeHint.getAttribute(mode === 'ask' ? 'data-ask' : 'data-edit') || '';
+  }
 
   function readFormState() {
     const rawContext = contextEl ? contextEl.value : '';
@@ -42,7 +55,8 @@
       contexts: rawContext.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
       strategy: strategyEl ? strategyEl.value : 'constrained',
       model: modelEl ? modelEl.value : '',
-      temperature: tempSlider ? Number(tempSlider.value) : 0.1
+      temperature: tempSlider ? Number(tempSlider.value) : 0.1,
+      mode: readMode()
     };
   }
 
@@ -63,6 +77,7 @@
     if (modelEl) modelEl.value = state.model || '';
     if (tempSlider) tempSlider.value = String(typeof state.temperature === 'number' ? state.temperature : 0.1);
     showTemperature(state.temperature);
+    showMode(state.mode === 'ask' ? 'ask' : 'edit');
     if (!state.tipsVisible && tipsContainer) tipsContainer.remove();
   }
 
@@ -77,6 +92,14 @@
     if (el) el.addEventListener('input', saveStateFromForm);
   });
   if (strategyEl) strategyEl.addEventListener('change', saveStateFromForm);
+  // The extension keeps the mode for this workspace as soon as it changes.
+  modeInputs.forEach(function (input) {
+    input.addEventListener('change', function () {
+      saveStateFromForm();
+      showMode(state.mode);
+      vscode.postMessage({ command: 'setMode', mode: state.mode });
+    });
+  });
 
   // The model: typed, picked from the installed ones, or chosen in VS Code's
   // picker. The extension keeps the status bar in step.
@@ -286,6 +309,7 @@
           strategy: current.strategy,
           model: current.model,
           temperature: current.temperature,
+          mode: current.mode,
           tipsVisible: state.tipsVisible
         }
       });
@@ -523,6 +547,12 @@
       case 'model':
         if (typeof message.model === 'string' && modelEl) {
           modelEl.value = message.model;
+          saveStateFromForm();
+        }
+        return;
+      case 'mode':
+        if (message.mode === 'ask' || message.mode === 'edit') {
+          showMode(message.mode);
           saveStateFromForm();
         }
         return;

@@ -76,6 +76,7 @@ def test_context_is_read_from_stdin(run_cli):
         ["run"],
         ["run", "--context-stdin", "--context", "x", "q"],
         ["run", "--strategy", "telepathy", "q"],
+        ["run", "--mode", "auto", "q"],
         ["chat", "--context-stdin"],
     ],
 )
@@ -118,6 +119,15 @@ def test_run_in_process_with_the_fake_model(fake_llm, workspace: Path, capsys):
     payload = last_json(capsys.readouterr().out)
     assert payload["files_written"] == ["hello.py"]
     assert (workspace / "hello.py").exists()
+
+
+def test_run_in_ask_mode_changes_nothing(fake_llm, workspace: Path, capsys):
+    model = fake_llm(action("write_file", file_path="hello.py", content="x\n"), final("Done"))
+    assert cli.main(["run", "--json", "--mode", "ask", "Create hello.py"]) == 0
+    payload = last_json(capsys.readouterr().out)
+    assert payload["files_written"] == [] and payload["tool_errors"] == 1
+    assert not (workspace / "hello.py").exists()
+    assert model.gate_calls == []
 
 
 def test_chat_runs_each_line_as_a_task(run_cli):

@@ -35,10 +35,10 @@ test:             ## pytest with branch coverage, and the extension's unit tests
 test-integration: ## The extension inside VS Code (downloads it once; opens a window, or use xvfb-run)
 	cd vscode-extension && npm run test:integration
 
-evals:            ## Measure the shipped model setup, 36 trials (about 50 min on the laptop; resumes)
+evals:            ## Measure the shipped model setup, 48 trials (about 60 min on the laptop; resumes)
 	$(AWAKE) uv run --locked lca eval run
 
-evals-quick:      ## One repeat of every task in a fresh temporary folder (about 10 min), to check a change
+evals-quick:      ## One repeat of every task in a fresh temporary folder (about 13 min), to check a change
 	$(AWAKE) uv run --locked lca eval run --repeats 1 --out "$$(mktemp -d -t lca-evals-quick-XXXXXX)"
 
 evals-report:     ## Rebuild docs/evals/README.md from docs/evals/results.jsonl, without a model

@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from lca.agent.loop import FailureCode
+from lca.agent.loop import FailureCode, Mode
 from lca.agent.models import DEFAULT_MODEL
 from lca.agent.strategies import StrategyName
 
@@ -98,6 +98,9 @@ class ChatParams(Message):
     model: str | None = None
     strategy: StrategyName | None = None
     temperature: float | None = Field(default=None, ge=0, le=2)
+    #: ``ask`` only reads and answers; ``edit``, the default, may propose changes
+    #: (ADR-0024). Added in protocol version 1 without a version change.
+    mode: Mode | None = None
 
 
 class Usage(Message):

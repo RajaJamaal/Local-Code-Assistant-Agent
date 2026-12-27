@@ -10,6 +10,7 @@ A coding agent that runs entirely on your laptop. A small local model, `qwen3:4b
 
 - **Works on your files, inside one folder.** It lists, reads, creates and edits files, and can run allowlisted commands after you approve each one. Every path is checked against the folder by its real path, symlinks included ([ADR-0007](docs/adr/0007-resolved-path-sandbox.md), [ADR-0008](docs/adr/0008-run-commands-allowlist-approval.md)).
 - **Proposes, never writes.** Each change opens in VS Code's diff editor with Apply and Reject. An applied change is a normal editor edit, so Ctrl+Z undoes it ([ADR-0006](docs/adr/0006-review-changes-before-applying.md)). A card shows each request's changes as one set, with the lines added and removed, the problems they leave, and an undo for the whole set. Changes waiting for review survive a reload: they are kept, on your machine, in VS Code's storage for the workspace ([ADR-0023](docs/adr/0023-keep-proposals-across-reloads.md)).
+- **Asks before it edits, or only answers.** In Edit mode, the default, it may propose changes. In Ask mode it only reads and answers: it is offered no tool that changes anything, and it skips the model call that decides whether a request asks for changes. A toggle under the prompt switches mode, and each workspace keeps its own ([ADR-0024](docs/adr/0024-ask-and-edit-modes.md)).
 - **Made reliable for a 4B model.**
   - Every model step is decoded under a JSON schema, so each reply is a valid action ([ADR-0002](docs/adr/0002-constrained-json-tool-calling.md)).
   - A greeting or a question cannot change files ([ADR-0013](docs/adr/0013-guard-the-agent-in-the-grammar.md)).
@@ -72,6 +73,7 @@ You need Ollama, [uv](https://docs.astral.sh/uv/) and VS Code 1.85 or later.
 ```bash
 lca run "Create a file hello.py that prints 'Hello, world!'"
 lca run --json "Read README.md and summarise it"   # one JSON object on stdout
+lca run --mode ask "What does main.py do?"           # Ask mode: reads, changes nothing
 lca chat                                             # one task per line
 lca doctor                                           # check the setup
 lca run --help                                       # every option
