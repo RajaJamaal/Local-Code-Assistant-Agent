@@ -483,4 +483,4 @@ Decided:
 | 12b | `feat/ux-ask-edit-modes` | [#41](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/41) | Merged |
 | 12b follow-up | `test/integration-reset` | [#42](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/42) | Merged |
 | 12b follow-up | `fix/apply-unsaved` | [#43](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/43) | Merged |
-| 12c | `feat/ux-command-transcript` | Not opened yet | In progress |
+| 12c | `feat/ux-command-transcript` | [#44](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/44) | In review |
