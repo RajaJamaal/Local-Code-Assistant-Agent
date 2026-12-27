@@ -16,6 +16,7 @@ A coding agent that runs entirely on your machine. A small local model, `qwen3:4
 
 Click the Local Assistant icon in the activity bar, type a request such as `Add a function add(a, b) that returns a + b to math_ops.py`, and choose Run.
 
+- **Ask or Edit.** The toggle above Run chooses what the request may do. Edit, the default, may propose changes; Ask only reads and answers, and changes nothing. Each workspace keeps its own choice.
 - **Context.** Add files or folders with `@` in the Context field. With **Local Code Assistant: Use Selection**, the selection goes too. Open editors are not sent: the agent reads what it needs.
 - **While it works**, the sidebar shows a clock, a row per action and the answer as it streams. Stop ends the request at once.
 - **When it finishes**, its changes are listed on one card, with the lines each adds and removes and any problems they leave in Python code. Review opens a diff, and Next proposed file in the diff's title bar opens the next one. An applied change is a normal edit that Ctrl+Z undoes, and Undo apply restores the whole set.
@@ -42,5 +43,6 @@ The status bar shows whether Ollama runs and the model is installed. Click it to
 - **Local Code Assistant: Run Query** asks for a task.
 - **Local Code Assistant: Use Selection** sends the selected code with an instruction.
 - **Local Code Assistant: Open History Panel** shows the sidebar.
+- **Local Code Assistant: Choose Ask or Edit Mode** switches the mode for this workspace.
 
 [The guide](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/blob/main/docs/vscode.md) covers what is sent to the agent, security and troubleshooting. The [project's README](https://github.com/RajaJamaal/Local-Code-Assistant-Agent#readme) has the evaluation results and the architecture.

@@ -34,7 +34,7 @@ flowchart LR
 ## One request, end to end
 
 1. **The user asks**, for example "Add a function add(a, b) that returns a + b to math_ops.py". The extension sends a `chat` request with the prompt, any `@` files and the selection, cut to a token budget ([ADR-0004](adr/0004-token-budget.md)). Open editors are not sent: the agent reads what it needs.
-2. **The gate decides** from the request alone whether files may change. A greeting or a question loses the tools that change files for the whole task. The gate never reads files or context, so text planted in a file cannot unlock changes ([ADR-0013](adr/0013-guard-the-agent-in-the-grammar.md)).
+2. **The gate decides** from the request alone whether files may change. A greeting or a question loses the tools that change files for the whole task. The gate never reads files or context, so text planted in a file cannot unlock changes ([ADR-0013](adr/0013-guard-the-agent-in-the-grammar.md)). In Ask mode the user has decided instead: only the tools that read are offered, and the gate is not asked. A tool withdrawn for the task is never run, even if a model names it ([ADR-0024](adr/0024-ask-and-edit-modes.md)).
 3. **The loop alternates model steps and tool steps.** Each model step is decoded under a JSON schema with one branch per offered tool, which makes every reply a valid action ([ADR-0002](adr/0002-constrained-json-tool-calling.md)). For example:
    - `list_directory` on `.`
    - `read_file` on `math_ops.py`
