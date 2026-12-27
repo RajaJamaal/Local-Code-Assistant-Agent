@@ -32,7 +32,11 @@
     "seed": 1,
     "max_steps": 10,
     "base_url": null,
-    "review_changes": true
+    "review_changes": true,
+    "modes": [
+      "edit",
+      "ask"
+    ]
   },
   "config_file": "evals/config.yaml"
 }
