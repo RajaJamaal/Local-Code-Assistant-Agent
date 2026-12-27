@@ -477,4 +477,4 @@ Decided:
 | After 0.2.0 | `fix/nul-in-file-content` | [#39](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/39) | Merged |
 | 12a | `feat/ux-change-review` | [#40](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/40) | Merged |
 | 12b | `feat/ux-ask-edit-modes` | [#41](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/41) | Merged |
-| 12b follow-up | `test/integration-reset` | | In review |
+| 12b follow-up | `test/integration-reset` | [#42](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/42) | In review |
