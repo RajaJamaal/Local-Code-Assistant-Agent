@@ -93,6 +93,8 @@ The agent never writes files itself ([ADR-0006](adr/0006-review-changes-before-a
 
 If the file changed since the agent read it, for example because you edited it meanwhile, Apply asks before replacing your version. Undo apply asks the same before replacing edits made since Apply.
 
+**If VS Code does not save the file**, for example because the file is read-only or changed on disk meanwhile, VS Code says why. The change stays in the editor, unsaved, and counts as applied, so Undo apply still works. A warning names the file: save it before your next request, because the agent reads files from disk. The same goes for a file Undo apply restores ([ADR-0025](adr/0025-report-a-change-not-saved.md)).
+
 **Changes survive a reload.** Changes waiting for review, and what applied ones replaced, are kept in VS Code's storage for this workspace. A reload or a restart of VS Code keeps them, and Undo apply still works after it. A change set is deleted once nothing in it can be applied or undone, when its answer leaves the history (the last 20 are kept), or when you clear the history ([ADR-0023](adr/0023-keep-proposals-across-reloads.md)). Changes proposed by versions before 0.3 still come back expired.
 
 ## The status bar and the model

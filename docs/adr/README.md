@@ -28,3 +28,4 @@ Each record explains one significant decision: its context, what was decided, th
 | [0022](0022-refuse-a-nul-character.md) | Refuse file text that has a NUL character | Accepted | After 0.2.0 |
 | [0023](0023-keep-proposals-across-reloads.md) | Keep proposed changes across reloads, in the workspace's storage | Accepted | 12a |
 | [0024](0024-ask-and-edit-modes.md) | Ask and Edit modes, with Ask set by the user as the gate's lock | Accepted | 12b |
+| [0025](0025-report-a-change-not-saved.md) | Count a change VS Code did not save as applied, and say it is not saved | Accepted | 12b follow-up |
