@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { QueryResult } from '../../src/lib/types';
 import { test } from './harness';
-import { file } from './helpers';
+import { A_PY, file, resetWorkspace } from './helpers';
 
 interface ModePick extends vscode.QuickPickItem {
   mode: string;
@@ -42,8 +42,7 @@ test('the mode picker offers Ask and Edit and sets the one chosen', async () => 
 });
 
 test('Ask mode answers without proposing a change', async () => {
-  await vscode.workspace.fs.writeFile(vscode.Uri.file(file('a.py')), Buffer.from('x = 1\n'));
-  if (fs.existsSync(file('pkg'))) await vscode.workspace.fs.delete(vscode.Uri.file(file('pkg')), { recursive: true });
+  await resetWorkspace();
   await vscode.commands.executeCommand('localCodeAssistant.setMode', 'ask');
   try {
     // The mock's script writes a.py and pkg/new.py: the server refuses both in Ask mode.
@@ -54,7 +53,7 @@ test('Ask mode answers without proposing a change', async () => {
     assert.ok(result, 'the request was answered');
     assert.strictEqual(result.mode, 'ask');
     assert.strictEqual(result.changes, undefined, 'nothing is proposed');
-    assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), 'x = 1\n');
+    assert.strictEqual(fs.readFileSync(file('a.py'), 'utf8'), A_PY);
     assert.strictEqual(fs.existsSync(file('pkg')), false);
   } finally {
     await vscode.commands.executeCommand('localCodeAssistant.setMode', 'edit');
