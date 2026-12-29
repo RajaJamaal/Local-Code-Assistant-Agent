@@ -9,7 +9,9 @@ import {
   createNonce,
   EXAMPLE_PROMPTS,
   formatDuration,
+  KEY_HINTS,
   MODE_HINTS,
+  PROMPT_HELP,
   PROMPT_PLACEHOLDER,
   renderChanges,
   renderHistory,
@@ -100,12 +102,47 @@ test('the composer comes after the transcript, and the request in progress is it
 });
 
 // UX-8: the view looks like a chat, so it says that each request starts fresh.
-test('the composer says each request starts fresh, and that the selection is sent', () => {
+test('the composer says each request starts fresh, and how to add a file', () => {
   const doc = new JSDOM(render()).window.document;
   assert.equal(doc.getElementById('prompt')?.getAttribute('placeholder'), PROMPT_PLACEHOLDER);
-  assert.match(PROMPT_PLACEHOLDER, /Each request starts fresh/);
-  assert.equal(doc.getElementById('selection-note')?.textContent, 'Text selected in the editor is sent too.');
-  assert.equal(doc.getElementById('context')?.getAttribute('aria-describedby'), 'selection-note');
+  assert.match(PROMPT_PLACEHOLDER, /Each request starts fresh: type @ to add the files it needs/);
+});
+
+// ADR-0028: chips above the prompt, `@` in the prompt, and no Context field or selection note.
+test('the composer has chips and an @ button, and no Context field', () => {
+  const doc = new JSDOM(render()).window.document;
+  assert.equal(doc.getElementById('context'), null);
+  assert.equal(doc.getElementById('selection-note'), null, 'the selection is sent only when its chip is shown');
+  const chips = doc.getElementById('chips');
+  assert.equal(chips?.tagName, 'UL');
+  assert.equal(chips?.classList.contains('hidden'), true, 'no chips until something is added');
+  assert.equal(chips?.nextElementSibling?.classList.contains('prompt-box'), true, 'the chips are above the prompt');
+  const prompt = doc.getElementById('prompt');
+  assert.equal(prompt?.getAttribute('aria-controls'), 'context-dropdown');
+  assert.equal(prompt?.parentElement?.querySelector('#context-dropdown')?.getAttribute('role'), 'listbox');
+  assert.equal(doc.getElementById('add-file')?.getAttribute('aria-label'), 'Add a file or folder');
+});
+
+test('the prompt says which key sends it', () => {
+  const doc = new JSDOM(render()).window.document;
+  assert.equal(doc.getElementById('prompt')?.getAttribute('aria-describedby'), 'prompt-keys');
+  assert.equal(doc.getElementById('prompt-keys')?.textContent, `${KEY_HINTS.enter} ${PROMPT_HELP}`);
+  assert.equal(doc.getElementById('run')?.getAttribute('title'), KEY_HINTS.enter);
+  assert.equal(doc.getElementById('assistant-form')?.getAttribute('data-send-with'), 'enter');
+  const ctrl = new JSDOM(render({ sendWith: 'ctrlEnter' })).window.document;
+  assert.equal(ctrl.getElementById('prompt-keys')?.textContent, `${KEY_HINTS.ctrlEnter} ${PROMPT_HELP}`);
+  assert.equal(ctrl.getElementById('assistant-form')?.getAttribute('data-send-with'), 'ctrlEnter');
+});
+
+test('an entry keeps its prompt and chips for Up, and shows the selection it was sent with', () => {
+  const entry: QueryResult = {
+    response: 'r', cwd: '/w', timestamp: 0, prompt: 'Explain "this"', contexts: ['@a.py'], selection: 'a.py#2-4', model: 'm',
+  };
+  const doc = new JSDOM(render({ history: [entry] })).window.document;
+  const section = doc.querySelector('.entry');
+  assert.equal(section?.getAttribute('data-prompt'), 'Explain "this"');
+  assert.deepEqual(JSON.parse(section?.getAttribute('data-contexts') ?? ''), ['@a.py'], 'the selection is not recalled: its text is not kept');
+  assert.equal(section?.querySelector('.contexts')?.textContent, 'With: @a.py, a.py#2-4');
 });
 
 test('the form has an Ask and Edit toggle, set to the mode, with a hint (ADR-0024)', () => {

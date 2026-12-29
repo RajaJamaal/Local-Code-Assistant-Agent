@@ -73,3 +73,21 @@ export function resolveTargetInsideRoot(root: string, ref: string): string | und
   if (rel.split(path.sep).some((part) => DENIED_PARTS.has(part))) return undefined;
   return real;
 }
+
+/** Whether `file` is `folder` or inside it. The paths are compared as given; links are not followed. */
+export function isInsideFolder(folder: string, file: string): boolean {
+  const rel = path.relative(folder, file);
+  return !(rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel));
+}
+
+/**
+ * The `@` reference for a file or folder chosen in VS Code, such as in the
+ * Explorer: its path relative to `root`, with forward slashes. Undefined for
+ * the root itself, and for anything {@link resolveInsideRoot} refuses.
+ */
+export function workspaceReference(root: string, target: string): string | undefined {
+  const real = resolveInsideRoot(root, target);
+  if (!real) return undefined;
+  const rel = path.relative(fs.realpathSync(root), real);
+  return rel ? `@${rel.split(path.sep).join('/')}` : undefined;
+}

@@ -2,7 +2,7 @@ import * as cp from 'child_process';
 import * as vscode from 'vscode';
 import { AgentClient } from './lib/agentClient';
 import { ChangeStore, ProposedChange, summarize } from './lib/changes';
-import { formatContext, notesIn, referencesIn, ResolvedReference, Selection } from './lib/context';
+import { formatContext, notesIn, referencesIn, ResolvedReference, Selection, selectedLines, selectionLabel } from './lib/context';
 import { expandEnv } from './lib/env';
 import { describeEvent } from './lib/events';
 import { createNonce, MODE_HINTS, renderEntry, renderHistory, renderWebviewHtml } from './lib/html';
@@ -10,12 +10,12 @@ import { parseWebviewMessage } from './lib/messages';
 import { classifyFailure, Outcome, outcomeAnnouncement, OutcomeAction } from './lib/outcome';
 import { modelPicks, resolveOllamaUrl } from './lib/ollama';
 import { EXCLUDE_GLOB } from './lib/pathIndex';
-import { resolveInsideRoot } from './lib/paths';
+import { isInsideFolder, resolveInsideRoot, workspaceReference } from './lib/paths';
 import { ApprovalRequestedParams, ChatEventParams, Strategy } from './lib/protocol';
 import { approvalDetail, CommandOrigin } from './lib/quote';
 import { loadState as readState, reconcileChanges, retiredSettingsNote, saveState } from './lib/state';
 import { Timeline, TimelineStep, TimelineUpdate } from './lib/timeline';
-import { FormMessage, FormState, isMode, Mode, QueryResult, STRATEGIES } from './lib/types';
+import { FormMessage, FormState, isMode, isSendWith, Mode, QueryResult, SendWith, STRATEGIES } from './lib/types';
 import { OllamaStatusBar } from './ollamaStatus';
 import { ProposalFiles } from './proposals';
 import { ChangeReview } from './review';
@@ -27,6 +27,8 @@ interface QueryOverrides {
   contexts?: string[];
   temperature?: number;
   mode?: Mode;
+  /** The selection the user added in the composer; nothing else sends one (ADR-0028). */
+  selection?: Selection;
 }
 
 const responseHistory: QueryResult[] = [];
@@ -51,6 +53,8 @@ let proposalFiles: ProposalFiles | undefined;
 let agent: AgentClient | undefined;
 /** Stops the request in progress, from the notification's Cancel or the sidebar's Stop. */
 let activeRequest: AbortController | undefined;
+/** True while a request waits on the question about unsaved files, so a second one does not start meanwhile. */
+let starting = false;
 /** Ollama and the model, in the status bar. */
 let ollamaStatus: OllamaStatusBar | undefined;
 
@@ -66,8 +70,14 @@ function getConfig() {
     workingDirectory: config.get<string>('workingDirectory', ''),
     allowCommands: config.get<boolean>('allowCommands', false),
     /** The setting as written; empty means OLLAMA_HOST or the default, as for the agent. */
-    ollamaUrlSetting: config.get<string>('ollamaUrl', '').trim()
+    ollamaUrlSetting: config.get<string>('ollamaUrl', '').trim(),
+    /** Which key sends the composer's prompt (ADR-0028). */
+    sendWith: sendWithSetting(config.get<string>('sendWith', 'enter'))
   };
+}
+
+function sendWithSetting(value: unknown): SendWith {
+  return isSendWith(value) ? value : 'enter';
 }
 
 /** The Ollama server, or undefined if the setting is not an http or https URL. */
@@ -248,16 +258,116 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The selection in the active editor, if any, with its workspace-relative path. */
-function currentSelection(): Selection | undefined {
+/** The selection in the active editor, if any, with its workspace-relative path and its lines. */
+function editorSelection(): Selection | undefined {
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.selection.isEmpty || editor.document.isUntitled) return undefined;
+  const text = editor.document.getText(editor.selection);
+  if (!text.trim()) return undefined;
   return {
     path: vscode.workspace.asRelativePath(editor.document.uri, false),
-    startLine: editor.selection.start.line + 1,
-    endLine: editor.selection.end.line + 1,
-    text: editor.document.getText(editor.selection)
+    ...selectedLines(editor.selection.start, editor.selection.end),
+    text
   };
+}
+
+/**
+ * The selection the user added to the composer: a copy of its text, taken
+ * when it was added, so what is sent is what the chip names. Only a request
+ * sent from the composer with its chip shown takes it (ADR-0028).
+ */
+let attachedSelection: Selection | undefined;
+
+/** The name of the editor's selection now, which the composer offers as a dashed chip. */
+let availableSelection: string | undefined;
+
+/** The selection's chip, and the one on offer, as the sidebar shows them. */
+function selectionChips(): { attached: string | null; available: string | null } {
+  return {
+    attached: attachedSelection ? selectionLabel(attachedSelection) : null,
+    available: availableSelection ?? null
+  };
+}
+
+/**
+ * Adds the editor's selection to the composer as a chip, in place of one
+ * added before, and moves to the prompt. Returns the chip's name, or
+ * undefined, after saying why, when nothing is selected.
+ */
+async function addSelection(): Promise<string | undefined> {
+  const selection = editorSelection();
+  if (!selection) {
+    vscode.window.showWarningMessage('Select code in an editor first, then add it to the request.');
+    return undefined;
+  }
+  attachedSelection = selection;
+  chatViewProvider?.showSelection();
+  await chatViewProvider?.focusPrompt();
+  return selectionLabel(selection);
+}
+
+/**
+ * Adds files and folders chosen in VS Code, such as in the Explorer, to the
+ * composer as `@` chips, and moves to the prompt. With none given, the active
+ * editor's file. Returns the references added.
+ */
+async function addFiles(targets: vscode.Uri[]): Promise<string[]> {
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const refs = root
+    ? targets.filter((uri) => uri.scheme === 'file').map((uri) => workspaceReference(root, uri.fsPath))
+    : [];
+  const added = [...new Set(refs.filter((ref): ref is string => Boolean(ref)))];
+  if (!added.length) {
+    vscode.window.showWarningMessage(
+      'Only files and folders in the workspace can be added, outside .git, .vscode, .venv and node_modules.'
+    );
+    return [];
+  }
+  chatViewProvider?.addContexts(added);
+  await chatViewProvider?.focusPrompt();
+  return added;
+}
+
+/**
+ * Files in the given folders with changes not saved. The agent, and the `@`
+ * references, read files from disk, so it would not see those changes (ADR-0028).
+ */
+function unsavedFiles(folders: string[]): vscode.TextDocument[] {
+  return vscode.workspace.textDocuments.filter(
+    (document) =>
+      document.isDirty && document.uri.scheme === 'file' && folders.some((folder) => isInsideFolder(folder, document.uri.fsPath))
+  );
+}
+
+/**
+ * Before a request, when files it could read have unsaved changes: asks
+ * whether to save them first. Resolves to whether the request goes ahead.
+ */
+async function confirmUnsaved(settings: RequestSettings): Promise<boolean> {
+  const unsaved = unsavedFiles([...new Set([settings.cwd, settings.root])]);
+  if (!unsaved.length) return true;
+  const names = unsaved.map((document) => vscode.workspace.asRelativePath(document.uri, false));
+  const message =
+    unsaved.length === 1
+      ? `${names[0]} has changes that are not saved. The agent reads files from disk, so it would not see them.`
+      : `${unsaved.length} files have changes that are not saved. The agent reads files from disk, so it would not see them.`;
+  const choice = await vscode.window.showWarningMessage(
+    message,
+    { modal: true, detail: unsaved.length === 1 ? undefined : names.join('\n') },
+    'Save and Run',
+    'Run Without Saving'
+  );
+  if (choice === 'Run Without Saving') return true;
+  if (choice !== 'Save and Run') return false;
+  const failed: string[] = [];
+  for (const [index, document] of unsaved.entries()) {
+    if (!(await document.save())) failed.push(names[index]);
+  }
+  if (failed.length) {
+    vscode.window.showErrorMessage(`VS Code did not save ${failed.join(', ')}, so the request was not sent.`);
+    return false;
+  }
+  return true;
 }
 
 /** Reads each `@` reference inside the workspace root; see lib/context.ts. */
@@ -290,11 +400,11 @@ async function resolveReferences(refs: string[], root: string): Promise<Resolved
   return resolved;
 }
 
-async function buildContext(contexts: string[], prompt: string, root: string, includeSelection: boolean): Promise<string> {
+async function buildContext(contexts: string[], prompt: string, root: string, selection: Selection | undefined): Promise<string> {
   return formatContext({
     notes: notesIn(contexts),
     references: await resolveReferences(referencesIn(contexts, prompt), root),
-    selection: includeSelection ? currentSelection() : undefined
+    selection
   });
 }
 
@@ -353,7 +463,7 @@ interface QueryCallbacks {
   approve(request: ApprovalRequestedParams): Promise<boolean>;
 }
 
-/** What one request runs with: the folder, the model, the mode and the context entries. */
+/** What one request runs with: the folder, the model, the mode, the context entries and the selection. */
 interface RequestSettings {
   cwd: string;
   root: string;
@@ -362,6 +472,7 @@ interface RequestSettings {
   temperature?: number;
   mode: Mode;
   contexts: string[];
+  selection?: Selection;
 }
 
 /** How a request ended, before it becomes a history entry. */
@@ -385,7 +496,8 @@ function requestSettings(overrides?: QueryOverrides): RequestSettings | undefine
     model: overrides?.model ?? formState.model ?? config.model,
     temperature: overrides?.temperature ?? config.temperature,
     mode: overrides?.mode ?? (isMode(formState.mode) ? formState.mode : 'edit'),
-    contexts: overrides?.contexts ?? formState.contexts ?? []
+    contexts: overrides?.contexts ?? [],
+    selection: overrides?.selection
   };
 }
 
@@ -395,11 +507,10 @@ async function runQuery(
   settings: RequestSettings,
   output: vscode.OutputChannel,
   signal: AbortSignal,
-  callbacks: QueryCallbacks,
-  includeSelection = true
+  callbacks: QueryCallbacks
 ): Promise<RunResult> {
-  const { cwd, strategy, model, temperature, mode, contexts } = settings;
-  const context = await buildContext(contexts, query, settings.root, includeSelection);
+  const { cwd, strategy, model, temperature, mode, contexts, selection } = settings;
+  const context = await buildContext(contexts, query, settings.root, selection);
   output.appendLine(
     `Request: ${model}, ${strategy} tool calling, ${mode === 'ask' ? 'Ask' : 'Edit'} mode, ` +
       `${Buffer.byteLength(context, 'utf8')} bytes of context.`
@@ -445,6 +556,7 @@ async function runQuery(
       timestamp: Date.now(),
       prompt: query,
       contexts: contexts.length ? contexts : undefined,
+      selection: selection ? selectionLabel(selection) : undefined,
       strategy,
       mode,
       model,
@@ -482,6 +594,7 @@ function historyEntry(
     timestamp: Date.now(),
     prompt: query,
     contexts: settings.contexts.length ? settings.contexts : undefined,
+    selection: settings.selection ? selectionLabel(settings.selection) : undefined,
     strategy: settings.strategy,
     mode: settings.mode,
     model: settings.model,
@@ -534,16 +647,25 @@ async function runWithProgress(
   query: string,
   output: vscode.OutputChannel,
   overrides?: QueryOverrides,
-  includeSelection = true
+  onStarted?: () => void
 ): Promise<QueryResult | undefined> {
-  if (activeRequest) {
+  if (activeRequest || starting) {
     vscode.window.showWarningMessage('The assistant is still working on a request. Stop it first.');
     return undefined;
   }
   const settings = requestSettings(overrides);
   if (!settings) return undefined;
+  starting = true;
+  let confirmed: boolean;
+  try {
+    confirmed = await confirmUnsaved(settings);
+  } finally {
+    starting = false;
+  }
+  if (!confirmed) return undefined;
   const controller = new AbortController();
   activeRequest = controller;
+  onStarted?.();
   const timeline = new Timeline();
   const startedAt = Date.now();
   const show = (update: TimelineUpdate | undefined) => {
@@ -587,8 +709,7 @@ async function runWithProgress(
               }
               return approved;
             }
-          },
-          includeSelection
+          }
         );
       }
     );
@@ -663,14 +784,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return;
     }
 
-    formState = {
-      ...formState,
-      prompt,
-      contexts: data.contexts ?? formState.contexts ?? [],
-      mode: data.mode ?? formState.mode
-    };
+    // The prompt and the chips are the sidebar's own state; the mode is kept per workspace.
+    formState = { ...formState, mode: data.mode ?? formState.mode };
     persistState();
-    await runWithProgress('Local Code Assistant', prompt, outputChannel, { mode: data.mode, contexts: data.contexts });
+    const selection = data.selection ? attachedSelection : undefined;
+    await runWithProgress('Local Code Assistant', prompt, outputChannel, { mode: data.mode, contexts: data.contexts ?? [], selection }, () => {
+      // The request started: its prompt and chips move to the transcript.
+      attachedSelection = undefined;
+      chatViewProvider?.composerSent();
+    });
   };
 
   // Opening the sidebar starts the agent, so the model loads while the user types.
@@ -687,20 +809,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!entry) return;
     switch (action) {
       case 'runAgain':
-        // The same prompt, context entries, settings and mode; the editor's current selection is not added.
-        await runWithProgress(
-          'Local Code Assistant',
-          entry.prompt,
-          outputChannel,
-          {
-            strategy: entry.strategy,
-            model: entry.model,
-            temperature: entry.temperature,
-            mode: isMode(entry.mode) ? entry.mode : 'edit',
-            contexts: entry.contexts ?? []
-          },
-          false
-        );
+        // The same prompt, context entries, settings and mode. The selection's text is not kept, so it is not sent again.
+        await runWithProgress('Local Code Assistant', entry.prompt, outputChannel, {
+          strategy: entry.strategy,
+          model: entry.model,
+          temperature: entry.temperature,
+          mode: isMode(entry.mode) ? entry.mode : 'edit',
+          contexts: entry.contexts ?? []
+        });
         return;
       case 'editPrompt':
         chatViewProvider?.setPrompt(entry.prompt, entry.contexts ?? []);
@@ -740,6 +856,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   // A prompt passed as the argument (from a keybinding or a test) skips the input box.
+  // It is sent alone: the composer's chips and selection are the composer's (ADR-0028).
   const runQueryCommand = vscode.commands.registerCommand('localCodeAssistant.runQuery', async (prompt?: unknown) => {
     const query =
       typeof prompt === 'string' && prompt.trim()
@@ -752,24 +869,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return query ? runWithProgress('Local Code Assistant', query, outputChannel) : undefined;
   });
 
-  const runSelectionCommand = vscode.commands.registerCommand('localCodeAssistant.runSelection', async () => {
-    const editor = vscode.window.activeTextEditor;
-    const selectedText = editor?.document.getText(editor.selection).trim() ?? '';
-
-    if (!selectedText) {
-      vscode.window.showWarningMessage('Select some code/text before running this command.');
-      return;
-    }
-
-    const instruction = await vscode.window.showInputBox({
-      prompt: 'Describe what you want done with the selected text (optional)',
-      placeHolder: 'e.g. Review this function',
-      ignoreFocusOut: true
-    });
-
-    const query = instruction ? `${instruction}\n\nContext:\n${selectedText}` : selectedText;
-    await runWithProgress('Local Code Assistant (Selection)', query, outputChannel, undefined, false);
+  // The composer's ways in (ADR-0028): the selection, files from the Explorer, and the prompt itself.
+  const addSelectionCommand = vscode.commands.registerCommand('localCodeAssistant.addSelection', addSelection);
+  const addFileCommand = vscode.commands.registerCommand('localCodeAssistant.addFile', (uri?: unknown, uris?: unknown) => {
+    const isUri = (value: unknown): value is vscode.Uri => value instanceof vscode.Uri;
+    const chosen = Array.isArray(uris) && uris.some(isUri) ? uris.filter(isUri) : isUri(uri) ? [uri] : [];
+    const active = vscode.window.activeTextEditor?.document.uri;
+    return addFiles(chosen.length ? chosen : active ? [active] : []);
   });
+  const focusPromptCommand = vscode.commands.registerCommand('localCodeAssistant.focusPrompt', () => chatViewProvider?.focusPrompt());
+
+  // The composer offers the editor's selection as a dashed chip; its name is
+  // worked out a moment after the selection stops changing.
+  let selectionTimer: NodeJS.Timeout | undefined;
+  const offerSelection = () => {
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(() => {
+      const selection = editorSelection();
+      const label = selection ? selectionLabel(selection) : undefined;
+      if (label === availableSelection) return;
+      availableSelection = label;
+      chatViewProvider?.showSelection();
+    }, 200);
+  };
+  offerSelection();
+  const selectionWatchers = [
+    vscode.window.onDidChangeTextEditorSelection(offerSelection),
+    vscode.window.onDidChangeActiveTextEditor(offerSelection),
+    { dispose: () => clearTimeout(selectionTimer) }
+  ];
 
   // The agent process holds the folder and these settings: start a new one when they change.
   const restartingSettings = ['pythonPath', 'workingDirectory', 'allowCommands', 'ollamaUrl'].map(
@@ -781,6 +909,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     if (event.affectsConfiguration('localCodeAssistant.ollamaUrl') || event.affectsConfiguration('localCodeAssistant.model')) {
       void ollamaStatus?.refresh();
+    }
+    if (event.affectsConfiguration('localCodeAssistant.sendWith')) {
+      chatViewProvider?.showSendWith(getConfig().sendWith);
     }
   });
   const folderWatcher = vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -797,7 +928,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     runQueryCommand,
-    runSelectionCommand,
+    addSelectionCommand,
+    addFileCommand,
+    focusPromptCommand,
+    ...selectionWatchers,
     openPanelCommand,
     configWatcher,
     folderWatcher,
@@ -831,6 +965,8 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = this.getHtml(webviewView.webview);
     this.postState();
     this.replayLive();
+    // What was added to the composer while the sidebar was closed.
+    for (const message of this.queued.splice(0)) this.post(message);
     this.onOpen();
 
     webviewView.webview.onDidReceiveMessage(async (raw: unknown) => {
@@ -851,6 +987,13 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
           return;
         case 'selectModel':
           await selectModel();
+          return;
+        case 'addSelection':
+          await addSelection();
+          return;
+        case 'removeSelection':
+          attachedSelection = undefined;
+          this.showSelection();
           return;
         case 'setMode':
           setMode(message.mode, false);
@@ -957,6 +1100,44 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     this.post({ command: 'setPrompt', prompt, contexts });
   }
 
+  /**
+   * Messages for the composer that wait while the sidebar is closed: VS Code
+   * builds its page again when it is shown, and a message sent before then is lost.
+   */
+  private readonly queued: object[] = [];
+
+  private toComposer(message: object) {
+    if (this.view?.visible) this.post(message);
+    else this.queued.push(message);
+  }
+
+  /** Shows the sidebar, and puts the caret in the prompt. */
+  async focusPrompt(): Promise<void> {
+    await vscode.commands.executeCommand(`${VIEW_ID}.focus`);
+    this.toComposer({ command: 'focusPrompt' });
+  }
+
+  /** Adds `@` chips to the composer (ADR-0028). */
+  addContexts(contexts: string[]) {
+    this.toComposer({ command: 'addContexts', contexts });
+  }
+
+  /** Shows the selection's chip, and the selection on offer; see {@link selectionChips}. */
+  showSelection() {
+    this.post({ command: 'selection', ...selectionChips() });
+  }
+
+  /** The request started: the composer clears, as its prompt and chips are in the transcript now. */
+  composerSent() {
+    this.post({ command: 'sent' });
+    this.showSelection();
+  }
+
+  /** Which key sends the prompt, after the setting changed. */
+  showSendWith(value: SendWith) {
+    this.post({ command: 'sendWith', value });
+  }
+
   private replayLive() {
     if (!this.live || !this.view) return;
     const { prompt, startedAt, action, steps, text } = this.live;
@@ -965,8 +1146,18 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     if (text) this.post({ command: 'live', state: 'text', delta: text });
   }
 
+  /**
+   * The model, the mode, the send key and the selection's chips. The prompt
+   * and the other chips are the sidebar's own state, which VS Code keeps
+   * while it is hidden.
+   */
   private postState() {
-    this.post({ command: 'hydrate', formState });
+    this.post({
+      command: 'hydrate',
+      formState: { model: formState.model, mode: formState.mode },
+      sendWith: getConfig().sendWith
+    });
+    this.showSelection();
   }
 
   /** Shows the model in use on the label under the composer. */
@@ -1003,7 +1194,8 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       history: responseHistory,
       canUndo,
       form: formState,
-      defaultModel: config.model
+      defaultModel: config.model,
+      sendWith: config.sendWith
     });
   }
 

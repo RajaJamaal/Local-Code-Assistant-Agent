@@ -52,3 +52,41 @@ test('the temperature is an advanced setting whose default is the one the evalua
   assert.match(temperature.description, /^Advanced:/);
   assert.match(settings['localCodeAssistant.toolCalling'].description, /^Advanced:/);
 });
+
+// ADR-0028: one key adds the selection when there is one, and otherwise moves to the prompt.
+test('Ctrl+Alt+J (Cmd+Alt+J) adds the selection, or else focuses the prompt', () => {
+  type Binding = { command: string; key: string; mac?: string; when: string };
+  const bindings = manifest.contributes.keybindings as Binding[];
+  assert.deepEqual(
+    bindings.map((b) => [b.command, b.key, b.mac, b.when]),
+    [
+      ['localCodeAssistant.addSelection', 'ctrl+alt+j', 'cmd+alt+j', 'editorTextFocus && editorHasSelection'],
+      ['localCodeAssistant.focusPrompt', 'ctrl+alt+j', 'cmd+alt+j', '!editorTextFocus || !editorHasSelection'],
+    ]
+  );
+  assert.ok(bindings.every((b) => b.key !== 'ctrl+alt+l' && b.key !== 'ctrl+alt+k'), 'Ctrl+Alt+L locks the screen on several Linux desktops');
+});
+
+test('the editor and the Explorer can add to the composer, and Use Selection is gone', () => {
+  const menus = manifest.contributes.menus;
+  assert.deepEqual(menus['editor/context'].map((m: { command: string; when: string }) => [m.command, m.when]), [
+    ['localCodeAssistant.addSelection', 'editorHasSelection'],
+  ]);
+  assert.deepEqual(menus['explorer/context'].map((m: { command: string; when: string }) => [m.command, m.when]), [
+    ['localCodeAssistant.addFile', 'resourceScheme == file'],
+  ]);
+  const commands = (manifest.contributes.commands as Array<{ command: string }>).map((c) => c.command);
+  assert.equal(commands.includes('localCodeAssistant.runSelection'), false);
+  assert.equal(manifest.activationEvents.includes('onCommand:localCodeAssistant.runSelection'), false);
+  for (const command of ['addSelection', 'addFile', 'focusPrompt']) {
+    assert.ok(commands.includes(`localCodeAssistant.${command}`), command);
+    assert.ok(manifest.activationEvents.includes(`onCommand:localCodeAssistant.${command}`), command);
+  }
+});
+
+test('Enter sends by default; Ctrl+Enter is the other choice', () => {
+  const sendWith = settings['localCodeAssistant.sendWith'];
+  assert.deepEqual(sendWith.enum, ['enter', 'ctrlEnter']);
+  assert.equal(sendWith.default, 'enter');
+  assert.equal(sendWith.scope, undefined, 'a preference, which a workspace may set');
+});

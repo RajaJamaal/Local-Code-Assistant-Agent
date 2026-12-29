@@ -19,7 +19,9 @@
   ],
   "activationEvents": [
     "onCommand:localCodeAssistant.runQuery",
-    "onCommand:localCodeAssistant.runSelection",
+    "onCommand:localCodeAssistant.addSelection",
+    "onCommand:localCodeAssistant.addFile",
+    "onCommand:localCodeAssistant.focusPrompt",
     "onView:localCodeAssistant.history",
     "onFileSystem:lca-proposed"
   ],
@@ -38,8 +40,16 @@
         "category": "Local Code Assistant"
       },
       {
-        "command": "localCodeAssistant.runSelection",
-        "title": "Local Code Assistant: Use Selection",
+        "command": "localCodeAssistant.addSelection",
+        "title": "Add Selection to Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.addFile",
+        "title": "Add to Local Code Assistant"
+      },
+      {
+        "command": "localCodeAssistant.focusPrompt",
+        "title": "Focus the Prompt",
         "category": "Local Code Assistant"
       },
       {
@@ -178,6 +188,19 @@
           "default": "",
           "description": "Override the working directory, which is also the folder the agent may change (defaults to the first workspace folder). Machine scope: a workspace cannot set it.",
           "scope": "machine"
+        },
+        "localCodeAssistant.sendWith": {
+          "type": "string",
+          "enum": [
+            "enter",
+            "ctrlEnter"
+          ],
+          "enumDescriptions": [
+            "Enter sends the request, and Shift+Enter starts a new line.",
+            "Ctrl+Enter (Cmd+Enter on macOS) sends the request, and Enter starts a new line."
+          ],
+          "default": "enter",
+          "description": "Which key sends the prompt in the sidebar."
         }
       }
     },
@@ -243,9 +266,45 @@
         {
           "command": "localCodeAssistant.stop",
           "when": "localCodeAssistant.running"
+        },
+        {
+          "command": "localCodeAssistant.addSelection",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "localCodeAssistant.addFile",
+          "when": "resourceScheme == file"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "localCodeAssistant.addSelection",
+          "when": "editorHasSelection",
+          "group": "localCodeAssistant@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "localCodeAssistant.addFile",
+          "when": "resourceScheme == file",
+          "group": "localCodeAssistant@1"
         }
       ]
-    }
+    },
+    "keybindings": [
+      {
+        "command": "localCodeAssistant.addSelection",
+        "key": "ctrl+alt+j",
+        "mac": "cmd+alt+j",
+        "when": "editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "localCodeAssistant.focusPrompt",
+        "key": "ctrl+alt+j",
+        "mac": "cmd+alt+j",
+        "when": "!editorTextFocus || !editorHasSelection"
+      }
+    ]
   },
   "license": "MIT",
   "homepage": "https://github.com/RajaJamaal/Local-Code-Assistant-Agent#readme",

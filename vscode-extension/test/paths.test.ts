@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { resolveInsideRoot, resolveTargetInsideRoot } from '../src/lib/paths';
+import { isInsideFolder, resolveInsideRoot, resolveTargetInsideRoot, workspaceReference } from '../src/lib/paths';
 
 function setup() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'lca-')));
@@ -61,4 +61,22 @@ test('a proposed file outside the workspace or in an off-limits folder is refuse
   for (const ref of ['../secret.txt', '../proj-evil/x.py', 'src/../../x.py', '/etc/passwd', '.git/hooks/pre-commit', 'innocent.txt', '', '.', 'a\0b']) {
     assert.equal(resolveTargetInsideRoot(root, ref), undefined, ref);
   }
+});
+
+// ADR-0028: a file or folder from the Explorer becomes an `@` chip only inside the workspace.
+test('a file or folder chosen in VS Code becomes an @ reference, only inside the workspace', () => {
+  const { base, root } = setup();
+  assert.equal(workspaceReference(root, join(root, 'src', 'a.py')), '@src/a.py');
+  assert.equal(workspaceReference(root, join(root, 'src')), '@src');
+  assert.equal(workspaceReference(root, join(root, 'alias', 'a.py')), '@src/a.py', 'a link is named by where it leads');
+  for (const target of [root, join(base, 'secret.txt'), join(root, 'innocent.txt'), join(root, '.git', 'config'), join(base, 'proj-evil', 'b.py')]) {
+    assert.equal(workspaceReference(root, target), undefined, target);
+  }
+});
+
+test('a file is inside a folder only below it, not beside it', () => {
+  assert.equal(isInsideFolder('/w/proj', '/w/proj/src/a.py'), true);
+  assert.equal(isInsideFolder('/w/proj', '/w/proj'), true);
+  assert.equal(isInsideFolder('/w/proj', '/w/proj-evil/a.py'), false);
+  assert.equal(isInsideFolder('/w/proj', '/w/a.py'), false);
 });

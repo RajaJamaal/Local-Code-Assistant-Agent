@@ -1,7 +1,7 @@
 // PERF-1 (extension side): only @ references, notes and the selection are sent.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatContext, MAX_CHARS_PER_ITEM, notesIn, referencesIn } from '../src/lib/context';
+import { formatContext, MAX_CHARS_PER_ITEM, notesIn, referencesIn, selectedLines, selectionLabel } from '../src/lib/context';
 import { XSS_NAME } from './helpers';
 
 test('a Context entry is one reference, spaces included', () => {
@@ -51,4 +51,14 @@ test('each file is capped', () => {
   const text = formatContext({ notes: [], references: [{ ref: 'big', kind: 'file', text: 'z'.repeat(MAX_CHARS_PER_ITEM * 2) }] });
   assert.ok(text.length < MAX_CHARS_PER_ITEM + 100);
   assert.match(text, /\[cut at 8000 characters\]$/);
+});
+
+// ADR-0028: the selection's chip names its file and lines.
+test('a selection is named by its file and the lines it covers', () => {
+  const at = (line: number, character: number) => ({ line, character });
+  assert.deepEqual(selectedLines(at(3, 4), at(5, 2)), { startLine: 4, endLine: 6 });
+  assert.deepEqual(selectedLines(at(3, 0), at(6, 0)), { startLine: 4, endLine: 6 }, 'whole lines end at the start of the next');
+  assert.deepEqual(selectedLines(at(3, 2), at(3, 9)), { startLine: 4, endLine: 4 });
+  assert.equal(selectionLabel({ path: 'src/app.py', startLine: 4, endLine: 6 }), 'src/app.py#4-6');
+  assert.equal(selectionLabel({ path: 'src/app.py', startLine: 4, endLine: 4 }), 'src/app.py#4');
 });

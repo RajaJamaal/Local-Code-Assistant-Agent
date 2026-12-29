@@ -12,7 +12,7 @@ import { ChangeSummary } from './changes';
 import { renderMarkdown } from './markdown';
 import { classifyFailure, Outcome, outcomeButtons, outcomeHint, outcomeTitle } from './outcome';
 import { FIRST_ACTION, TimelineStep } from './timeline';
-import { FormState, isMode, Mode, QueryResult } from './types';
+import { FormState, isMode, Mode, QueryResult, SendWith } from './types';
 
 export interface WebviewHtmlInput {
   /** `webview.cspSource`. */
@@ -26,10 +26,21 @@ export interface WebviewHtmlInput {
   form: FormState;
   /** The model the label under the composer shows when the form has none. */
   defaultModel: string;
+  /** Which key sends the prompt; Enter when not given (ADR-0028). */
+  sendWith?: SendWith;
 }
 
 /** The composer's placeholder: the transcript looks like a chat, but no request sees an earlier one (UX-8). */
-export const PROMPT_PLACEHOLDER = 'Ask about this folder. Each request starts fresh: add the files it needs with @ in Context.';
+export const PROMPT_PLACEHOLDER = 'Ask about this folder. Each request starts fresh: type @ to add the files it needs.';
+
+/** The prompt's keys, for screen readers and the Run button's tooltip (ADR-0028). */
+export const KEY_HINTS: Record<SendWith, string> = {
+  enter: 'Enter sends the request, and Shift+Enter starts a new line.',
+  ctrlEnter: 'Ctrl+Enter (Cmd+Enter on macOS) sends the request, and Enter starts a new line.',
+};
+
+/** The rest of the prompt's description: how to add a file, and to bring back a request. */
+export const PROMPT_HELP = 'Type @ to add a file or folder. In an empty prompt, Up brings back an earlier request.';
 
 /** What the empty transcript offers; a click puts one in the composer, unsent (UX-9). */
 export const EXAMPLE_PROMPTS = [
@@ -348,9 +359,13 @@ export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo 
   // History saved by older versions has a single `context` string.
   const legacyContext = (entry as QueryResult & { context?: string }).context;
   const contexts = entry.contexts ? entry.contexts : legacyContext ? [legacyContext] : [];
-  const contextBlock = contexts.length
-    ? `<div class="contexts">With: ${escapeHtml(contexts.join(', '))}</div>`
+  // What the request was sent with: its chips, and the selection's name (ADR-0028).
+  const sentWith = typeof entry.selection === 'string' && entry.selection ? [...contexts, entry.selection] : contexts;
+  const contextBlock = sentWith.length
+    ? `<div class="contexts">With: ${escapeHtml(sentWith.join(', '))}</div>`
     : '';
+  // Up in an empty prompt brings back the prompt and its chips (ADR-0028).
+  const recall = `data-prompt="${escapeHtml(prompt)}" data-contexts="${escapeHtml(JSON.stringify(contexts))}"`;
   const duration = typeof entry.elapsedSeconds === 'number' ? formatDuration(entry.elapsedSeconds) : '';
   const steps = Array.isArray(entry.timeline) ? entry.timeline : [];
   const timeline = steps.length
@@ -366,7 +381,7 @@ export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo 
     duration,
     typeof entry.steps === 'number' && entry.steps > 0 ? `${entry.steps} ${entry.steps === 1 ? 'step' : 'steps'}` : '',
   ].filter(Boolean);
-  return `<section class="entry ${outcome}" data-index="${index}" role="article" aria-label="${escapeHtml(`Request: ${shortened(prompt, 80)}`)}">
+  return `<section class="entry ${outcome}" data-index="${index}" ${recall} role="article" aria-label="${escapeHtml(`Request: ${shortened(prompt, 80)}`)}">
       <p class="speaker">Request</p>
       <div class="bubble user">${escapeHtml(prompt)}${contextBlock}</div>
       ${timeline}
@@ -407,11 +422,16 @@ export function renderHistory(history: readonly QueryResult[], canUndo: CanUndo 
  * label that opens VS Code's picker of installed models; tool calling and the
  * temperature are settings (ADR-0027). Clear history is in the view's title
  * bar, with Stop while a request runs.
+ *
+ * The composer's chips, the files and the selection sent with the request,
+ * are drawn by the script from its state (ADR-0028); `@` in the prompt opens
+ * the file list above it.
  */
 export function renderWebviewHtml(input: WebviewHtmlInput): string {
   const { form } = input;
   const model = form.model || input.defaultModel || 'qwen3:4b';
   const mode: Mode = form.mode === 'ask' ? 'ask' : 'edit';
+  const sendWith: SendWith = input.sendWith === 'ctrlEnter' ? 'ctrlEnter' : 'enter';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -438,19 +458,19 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
     </section>
   </main>
   <div id="announcer" class="visually-hidden" role="status"></div>
-  <form id="assistant-form" class="composer">
-    <label for="prompt" class="visually-hidden">Prompt</label>
-    <textarea id="prompt" rows="2" placeholder="${escapeHtml(PROMPT_PLACEHOLDER)}">${escapeHtml(form.prompt || '')}</textarea>
-    <label for="context">Context <span class="hint">(optional: @ adds a file or folder)</span></label>
-    <div class="dropdown">
-      <input id="context" placeholder="@src/app.py, or a note" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="context-dropdown" aria-expanded="false" aria-describedby="selection-note" value="${escapeHtml((form.contexts || []).join(', '))}" />
-      <div id="context-dropdown" class="dropdown-list hidden" role="listbox"></div>
+  <form id="assistant-form" class="composer" data-send-with="${sendWith}">
+    <ul id="chips" class="chips hidden" aria-label="Sent with the request"></ul>
+    <div class="prompt-box">
+      <label for="prompt" class="visually-hidden">Prompt</label>
+      <textarea id="prompt" rows="2" placeholder="${escapeHtml(PROMPT_PLACEHOLDER)}" autocomplete="off" aria-autocomplete="list" aria-controls="context-dropdown" aria-describedby="prompt-keys">${escapeHtml(form.prompt || '')}</textarea>
+      <div id="context-dropdown" class="dropdown-list hidden" role="listbox" aria-label="Files and folders"></div>
     </div>
-    <p class="hint selection-note" id="selection-note">Text selected in the editor is sent too.</p>
+    <p id="prompt-keys" class="visually-hidden" data-enter="${escapeHtml(KEY_HINTS.enter)}" data-ctrl-enter="${escapeHtml(KEY_HINTS.ctrlEnter)}" data-help="${escapeHtml(PROMPT_HELP)}">${escapeHtml(`${KEY_HINTS[sendWith]} ${PROMPT_HELP}`)}</p>
     ${renderModeToggle(mode)}
     <div class="composer-actions">
+      <button type="button" id="add-file" class="add-file secondary" title="Add a file or folder" aria-label="Add a file or folder">@</button>
       <button type="button" id="model-button" class="model-button secondary" title="Choose an installed model" aria-label="${escapeHtml(`Model: ${model}. Choose an installed model`)}">${escapeHtml(model)}</button>
-      <button type="submit" id="run">Run</button>
+      <button type="submit" id="run" title="${escapeHtml(KEY_HINTS[sendWith])}">Run</button>
     </div>
   </form>
   <script nonce="${escapeHtml(input.nonce)}" src="${escapeHtml(input.scriptUri)}"></script>
