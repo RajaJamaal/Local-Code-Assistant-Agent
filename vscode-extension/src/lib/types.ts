@@ -41,27 +41,27 @@ export interface QueryResult {
   };
 }
 
-/** What the webview's form submits. */
+/**
+ * What the webview's form submits. Tool calling and the temperature are
+ * settings, not part of the form (ADR-0027).
+ */
 export interface FormMessage {
   prompt: string;
   contexts?: string[];
-  strategy?: Strategy;
-  model?: string;
-  temperature?: number;
   mode?: Mode;
-  tipsVisible?: boolean;
 }
 
 export interface FormState {
   prompt: string;
   contexts: string[];
-  strategy: string;
+  /** The model the sidebar's requests use: the one chosen with Choose Model, else the `localCodeAssistant.model` setting. */
   model: string;
-  temperature: number;
   /** Kept per workspace, unlike the other settings (ADR-0024). */
   mode: Mode;
-  tipsVisible: boolean;
 }
+
+/** Form fields that versions before 0.3 saved, and that settings now replace (ADR-0027). */
+export const RETIRED_FORM_FIELDS = ['strategy', 'temperature', 'tipsVisible'] as const;
 
 /**
  * What the user lets a request do (ADR-0024). Ask only reads and answers: the agent is

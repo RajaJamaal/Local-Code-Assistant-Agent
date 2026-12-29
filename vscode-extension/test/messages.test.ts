@@ -5,12 +5,11 @@ import { LIMITS, parseWebviewMessage } from '../src/lib/messages';
 
 const valid = {
   command: 'runQuery',
-  data: { prompt: 'Hi', contexts: ['@a.py'], strategy: 'native', model: 'phi4-mini:3.8b', temperature: 0.2 },
+  data: { prompt: 'Hi', contexts: ['@a.py'], mode: 'edit' },
 };
 
 test('well-formed messages pass', () => {
   assert.deepEqual(parseWebviewMessage(valid)?.command, 'runQuery');
-  assert.deepEqual(parseWebviewMessage({ command: 'clearHistory' }), { command: 'clearHistory' });
   assert.equal(parseWebviewMessage({ command: 'newChat' }), undefined, 'removed in Phase 5');
   assert.deepEqual(parseWebviewMessage({ command: 'stop', extra: 1 }), { command: 'stop' });
   assert.deepEqual(parseWebviewMessage({ command: 'applyChange', id: 'abcs1-2' }), { command: 'applyChange', id: 'abcs1-2' });
@@ -24,10 +23,6 @@ test('well-formed messages pass', () => {
   });
   assert.deepEqual(parseWebviewMessage({ command: 'runQuery', data: { prompt: 'only a prompt' } })?.command, 'runQuery');
   assert.deepEqual(parseWebviewMessage({ command: 'selectModel' }), { command: 'selectModel' });
-  assert.deepEqual(parseWebviewMessage({ command: 'setModel', model: 'qwen2.5-coder:3b' }), {
-    command: 'setModel',
-    model: 'qwen2.5-coder:3b',
-  });
   assert.deepEqual(parseWebviewMessage({ command: 'setMode', mode: 'ask' }), { command: 'setMode', mode: 'ask' });
   const asked = parseWebviewMessage({ command: 'runQuery', data: { prompt: 'Why?', mode: 'ask' } });
   assert.ok(asked && asked.command === 'runQuery' && asked.data.mode === 'ask');
@@ -45,16 +40,23 @@ test('unknown fields are dropped', () => {
   assert.equal('backend' in parsed.data, false);
 });
 
+// ADR-0027: the model, tool calling and the temperature are not the sidebar's to send.
+test('a request from the sidebar carries no model, tool calling or temperature', () => {
+  const parsed = parseWebviewMessage({
+    ...valid,
+    data: { ...valid.data, model: '--context-stdin', strategy: 'native', temperature: 2, tipsVisible: false },
+  });
+  assert.ok(parsed && parsed.command === 'runQuery');
+  assert.deepEqual(parsed.data, { prompt: 'Hi', contexts: ['@a.py'], mode: 'edit' });
+  assert.equal(parseWebviewMessage({ command: 'setModel', model: 'qwen2.5-coder:3b' }), undefined, 'only the picker sets the model');
+  assert.equal(parseWebviewMessage({ command: 'clearHistory' }), undefined, 'Clear history is a command in the title bar');
+});
+
 const invalid: Array<[string, unknown]> = [
   ['not an object', 'runQuery'],
   ['unknown command', { command: 'exec', data: 'rm -rf /' }],
   ['missing prompt', { command: 'runQuery', data: {} }],
   ['prompt too long', { command: 'runQuery', data: { prompt: 'x'.repeat(LIMITS.promptChars + 1) } }],
-  ['unknown strategy', { ...valid, data: { ...valid.data, strategy: 'shell' } }],
-  ['model that looks like an option', { ...valid, data: { ...valid.data, model: '--context-stdin' } }],
-  ['model with a space', { ...valid, data: { ...valid.data, model: 'a b' } }],
-  ['temperature out of range', { ...valid, data: { ...valid.data, temperature: 99 } }],
-  ['temperature not a number', { ...valid, data: { ...valid.data, temperature: '0.1' } }],
   ['contexts not strings', { ...valid, data: { ...valid.data, contexts: [{}] } }],
   ['too many contexts', { ...valid, data: { ...valid.data, contexts: Array(LIMITS.contexts + 1).fill('x') } }],
   ['negative index', { command: 'copy', index: -1 }],
@@ -68,8 +70,6 @@ const invalid: Array<[string, unknown]> = [
   ['undo without a set id', { command: 'undoApply' }],
   ['search query too long', { command: 'searchFiles', query: 'x'.repeat(LIMITS.searchChars + 1), requestId: 1 }],
   ['search without a request id', { command: 'searchFiles', query: 'x' }],
-  ['model to set that looks like an option', { command: 'setModel', model: '--help' }],
-  ['model to set missing', { command: 'setModel' }],
   ['mode to set that is not ask or edit', { command: 'setMode', mode: 'auto' }],
   ['mode to set missing', { command: 'setMode' }],
   ['request in an unknown mode', { ...valid, data: { ...valid.data, mode: 'bypass' } }],

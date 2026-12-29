@@ -12,7 +12,7 @@ import { ChangeSummary } from './changes';
 import { renderMarkdown } from './markdown';
 import { classifyFailure, Outcome, outcomeButtons, outcomeHint, outcomeTitle } from './outcome';
 import { FIRST_ACTION, TimelineStep } from './timeline';
-import { FormState, isMode, Mode, QueryResult, STRATEGIES } from './types';
+import { FormState, isMode, Mode, QueryResult } from './types';
 
 export interface WebviewHtmlInput {
   /** `webview.cspSource`. */
@@ -24,9 +24,19 @@ export interface WebviewHtmlInput {
   /** Whether Undo apply can restore something in a change set; see {@link CanUndo}. */
   canUndo?: CanUndo;
   form: FormState;
-  defaultStrategy: string;
+  /** The model the label under the composer shows when the form has none. */
   defaultModel: string;
 }
+
+/** The composer's placeholder: the transcript looks like a chat, but no request sees an earlier one (UX-8). */
+export const PROMPT_PLACEHOLDER = 'Ask about this folder. Each request starts fresh: add the files it needs with @ in Context.';
+
+/** What the empty transcript offers; a click puts one in the composer, unsent (UX-9). */
+export const EXAMPLE_PROMPTS = [
+  'List the files in this folder and say what each one is for',
+  'Read README.md and summarise it in two sentences',
+  "Create a file hello.py that prints 'Hello, world!'",
+] as const;
 
 /** What each mode lets a request do, beside the toggle (ADR-0024). */
 export const MODE_HINTS: Record<Mode, string> = {
@@ -75,12 +85,6 @@ export function contentSecurityPolicy(cspSource: string, nonce: string): string 
     `style-src ${cspSource}`,
     `script-src 'nonce-${nonce}'`,
   ].join('; ');
-}
-
-function options(values: readonly string[], selected: string): string {
-  return values
-    .map((v) => `<option value="${escapeHtml(v)}"${v === selected ? ' selected' : ''}>${escapeHtml(v)}</option>`)
-    .join('');
 }
 
 const STATUS_LABELS: Record<ChangeSummary['status'], string> = {
@@ -355,7 +359,7 @@ export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo 
   const askNote = outcome === 'answered' && entry.mode === 'ask' ? `<p class="mode-note">${escapeHtml(ASK_NOTE)}</p>` : '';
   const body =
     outcome === 'answered'
-      ? `<div class="bubble assistant markdown">${renderMarkdown(String(entry.response ?? ''))}</div>${askNote}`
+      ? `<p class="speaker">Answer</p><div class="bubble assistant markdown">${renderMarkdown(String(entry.response ?? ''))}</div>${askNote}`
       : renderOutcome(entry, index, outcome);
   const facts = [
     time,
@@ -363,6 +367,7 @@ export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo 
     typeof entry.steps === 'number' && entry.steps > 0 ? `${entry.steps} ${entry.steps === 1 ? 'step' : 'steps'}` : '',
   ].filter(Boolean);
   return `<section class="entry ${outcome}" data-index="${index}" role="article" aria-label="${escapeHtml(`Request: ${shortened(prompt, 80)}`)}">
+      <p class="speaker">Request</p>
       <div class="bubble user">${escapeHtml(prompt)}${contextBlock}</div>
       ${timeline}
       ${body}
@@ -381,36 +386,32 @@ export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo 
     </section>`;
 }
 
-const EMPTY_HISTORY = '<p class="empty" id="empty">No answers yet. Ask something above.</p>';
-
-/** Every entry, newest first, or a note that there are none. */
-export function renderHistory(history: readonly QueryResult[], canUndo: CanUndo = () => false): string {
-  return (
-    history
-      .map((entry, index) => renderEntry(entry, index, canUndo))
-      .reverse()
-      .join('\n') || EMPTY_HISTORY
-  );
+/** The transcript before the first request: what the assistant does, and three requests to start from. */
+function renderEmpty(): string {
+  const examples = EXAMPLE_PROMPTS.map((prompt) => `<li><button type="button" class="example secondary">${escapeHtml(prompt)}</button></li>`).join('');
+  return `<div class="empty" id="empty">
+      <p>Ask about the code in this folder, or ask for a change. A change waits until you review it and choose Apply.</p>
+      <p>Try one of these:</p>
+      <ul class="examples">${examples}</ul>
+    </div>`;
 }
 
+/** Every entry, oldest first, as a transcript reads (UX-9); or, with none, the empty state. */
+export function renderHistory(history: readonly QueryResult[], canUndo: CanUndo = () => false): string {
+  return history.map((entry, index) => renderEntry(entry, index, canUndo)).join('\n') || renderEmpty();
+}
+
+/**
+ * The sidebar (UX-9): the transcript, oldest first, with the request in
+ * progress as its last entry, and the composer pinned below it. The model is a
+ * label that opens VS Code's picker of installed models; tool calling and the
+ * temperature are settings (ADR-0027). Clear history is in the view's title
+ * bar, with Stop while a request runs.
+ */
 export function renderWebviewHtml(input: WebviewHtmlInput): string {
   const { form } = input;
-  const strategy = form.strategy || input.defaultStrategy || 'constrained';
   const model = form.model || input.defaultModel || 'qwen3:4b';
-  const temperature = typeof form.temperature === 'number' ? form.temperature : 0.1;
   const mode: Mode = form.mode === 'ask' ? 'ask' : 'edit';
-  const tipsVisible = form.tipsVisible !== false;
-  const tips = tipsVisible
-    ? `<div class="tips">
-      <ul>
-        <li>Ask for a change or a question about this folder, then Run.</li>
-        <li>Type <code>@</code> in Context to add a file or folder; anything else there is a note sent with the prompt.</li>
-        <li>Selected code in the editor is sent too. Changes wait for your Apply.</li>
-        <li>Choose Ask for an answer that changes nothing.</li>
-      </ul>
-      <button type="button" id="dismiss-tips" class="secondary">Dismiss</button>
-    </div>`
-    : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -419,57 +420,39 @@ export function renderWebviewHtml(input: WebviewHtmlInput): string {
   <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(input.cspSource, input.nonce)}">
   <link rel="stylesheet" href="${escapeHtml(input.styleUri)}">
 </head>
-<body data-tips-visible="${tipsVisible ? 'true' : 'false'}">
-  <div class="toolbar">
-    <span class="status" id="status-line"></span>
-    <button type="button" id="clear-history" class="secondary">Clear history</button>
-  </div>
-  ${tips}
-  <form id="assistant-form">
-    <label for="prompt">Prompt</label>
-    <textarea id="prompt" rows="3" placeholder="Ask the assistant...">${escapeHtml(form.prompt || '')}</textarea>
+<body>
+  <main id="transcript" class="transcript" aria-label="Requests and answers">
+    <section id="responses">
+    ${renderHistory(input.history, input.canUndo)}
+    </section>
+    <section id="live" class="live hidden" aria-label="Request in progress">
+      <div class="live-header">
+        <span class="live-status"><span class="pulse" aria-hidden="true"></span><strong>Working</strong>
+          · <span id="live-clock">0:00</span> · <span id="live-action">${FIRST_ACTION}</span></span>
+        <button type="button" id="stop" class="secondary" aria-label="Stop the request">Stop</button>
+      </div>
+      <p class="speaker">Request</p>
+      <div class="bubble user" id="live-prompt"></div>
+      <ul id="live-steps" class="timeline" role="list"></ul>
+      <div class="bubble assistant" id="live-text"></div>
+    </section>
+  </main>
+  <div id="announcer" class="visually-hidden" role="status"></div>
+  <form id="assistant-form" class="composer">
+    <label for="prompt" class="visually-hidden">Prompt</label>
+    <textarea id="prompt" rows="2" placeholder="${escapeHtml(PROMPT_PLACEHOLDER)}">${escapeHtml(form.prompt || '')}</textarea>
     <label for="context">Context <span class="hint">(optional: @ adds a file or folder)</span></label>
     <div class="dropdown">
-      <input id="context" placeholder="@src/app.py, or a note" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="context-dropdown" aria-expanded="false" value="${escapeHtml((form.contexts || []).join(', '))}" />
+      <input id="context" placeholder="@src/app.py, or a note" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="context-dropdown" aria-expanded="false" aria-describedby="selection-note" value="${escapeHtml((form.contexts || []).join(', '))}" />
       <div id="context-dropdown" class="dropdown-list hidden" role="listbox"></div>
     </div>
-    <details class="settings">
-      <summary>Model and settings</summary>
-      <div class="controls-row">
-        <label>Model
-          <span class="model-field">
-            <input id="model" list="model-options" autocomplete="off" value="${escapeHtml(model)}" />
-            <button type="button" id="choose-model" class="secondary" title="Choose an installed model">Choose…</button>
-          </span>
-          <datalist id="model-options"></datalist>
-        </label>
-        <label>Tool calling
-          <select id="strategy">${options(STRATEGIES, strategy)}</select>
-        </label>
-      </div>
-      <div class="controls-row">
-        <label for="temperature">Temperature</label>
-        <input type="range" id="temperature" min="0" max="1" step="0.05" value="${temperature}" />
-        <span class="temperature-display" id="temperature-label">${temperature.toFixed(2)}</span>
-      </div>
-    </details>
+    <p class="hint selection-note" id="selection-note">Text selected in the editor is sent too.</p>
     ${renderModeToggle(mode)}
-    <button type="submit" id="run">Run</button>
-  </form>
-  <section id="live" class="live hidden" aria-label="Request in progress">
-    <div class="live-header">
-      <span class="live-status"><span class="pulse" aria-hidden="true"></span><strong>Working</strong>
-        · <span id="live-clock">0:00</span> · <span id="live-action">${FIRST_ACTION}</span></span>
-      <button type="button" id="stop" class="secondary" aria-label="Stop the request">Stop</button>
+    <div class="composer-actions">
+      <button type="button" id="model-button" class="model-button secondary" title="Choose an installed model" aria-label="${escapeHtml(`Model: ${model}. Choose an installed model`)}">${escapeHtml(model)}</button>
+      <button type="submit" id="run">Run</button>
     </div>
-    <div class="bubble user" id="live-prompt"></div>
-    <ul id="live-steps" class="timeline" role="list"></ul>
-    <div class="bubble assistant" id="live-text"></div>
-  </section>
-  <div id="announcer" class="visually-hidden" role="status"></div>
-  <section id="responses">
-    ${renderHistory(input.history, input.canUndo)}
-  </section>
+  </form>
   <script nonce="${escapeHtml(input.nonce)}" src="${escapeHtml(input.scriptUri)}"></script>
 </body>
 </html>`;

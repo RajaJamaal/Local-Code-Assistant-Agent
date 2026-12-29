@@ -7,8 +7,10 @@ import {
   ASK_NOTE,
   contentSecurityPolicy,
   createNonce,
+  EXAMPLE_PROMPTS,
   formatDuration,
   MODE_HINTS,
+  PROMPT_PLACEHOLDER,
   renderChanges,
   renderHistory,
   renderWebviewHtml,
@@ -24,7 +26,6 @@ function render(overrides: Partial<Parameters<typeof renderWebviewHtml>[0]> = {}
     styleUri: 'vscode-webview://test/media/webview.css',
     history: [],
     form: formState(),
-    defaultStrategy: 'constrained',
     defaultModel: 'phi4-mini:3.8b',
     ...overrides,
   });
@@ -73,13 +74,38 @@ test('history, prompt and context values are escaped', () => {
   assert.match(doc.querySelector('#responses .bubble.assistant')?.textContent ?? '', /<img src=x onerror=alert\(1\)>\.py/);
 });
 
-test('the form offers the tool-calling strategies, and neither the old backend nor the old mode select', () => {
-  const doc = new JSDOM(render({ form: formState({ strategy: 'native' }) })).window.document;
-  const select = doc.getElementById('strategy') as HTMLSelectElement;
-  assert.deepEqual([...select.options].map((o) => o.value), ['constrained', 'native']);
-  assert.equal(select.value, 'native');
-  assert.equal(doc.getElementById('backend'), null);
-  assert.equal(doc.getElementById('mode'), null);
+// ADR-0027: the model is chosen only from installed ones; tool calling and the temperature are settings.
+test('the sidebar has no developer settings: the model is a label that opens the picker', () => {
+  const doc = new JSDOM(render({ form: formState({ model: 'qwen3:4b' }) })).window.document;
+  for (const id of ['strategy', 'temperature', 'model', 'choose-model', 'backend', 'mode']) {
+    assert.equal(doc.getElementById(id), null, `no #${id}`);
+  }
+  assert.equal(doc.querySelectorAll('select, input[type="range"], details.settings').length, 0);
+  const label = doc.getElementById('model-button');
+  assert.equal(label?.tagName, 'BUTTON');
+  assert.equal(label?.textContent, 'qwen3:4b');
+  assert.equal(label?.getAttribute('aria-label'), 'Model: qwen3:4b. Choose an installed model');
+  const fallback = new JSDOM(render({ form: formState({ model: '' }), defaultModel: 'qwen3:4b' })).window.document;
+  assert.equal(fallback.getElementById('model-button')?.textContent, 'qwen3:4b', 'the setting when none was chosen');
+});
+
+// UX-9: the transcript first, oldest first, and the composer pinned below it.
+test('the composer comes after the transcript, and the request in progress is its last entry', () => {
+  const doc = new JSDOM(render()).window.document;
+  const order = [...doc.body.children].map((el) => el.id || el.tagName.toLowerCase());
+  assert.deepEqual(order, ['transcript', 'announcer', 'assistant-form', 'script']);
+  assert.deepEqual([...doc.getElementById('transcript')!.children].map((el) => el.id), ['responses', 'live']);
+  assert.equal(doc.getElementById('assistant-form')?.classList.contains('composer'), true);
+  assert.equal(doc.querySelector('.toolbar, #status-line, #clear-history, .tips'), null, 'no toolbar, status line or tips');
+});
+
+// UX-8: the view looks like a chat, so it says that each request starts fresh.
+test('the composer says each request starts fresh, and that the selection is sent', () => {
+  const doc = new JSDOM(render()).window.document;
+  assert.equal(doc.getElementById('prompt')?.getAttribute('placeholder'), PROMPT_PLACEHOLDER);
+  assert.match(PROMPT_PLACEHOLDER, /Each request starts fresh/);
+  assert.equal(doc.getElementById('selection-note')?.textContent, 'Text selected in the editor is sent too.');
+  assert.equal(doc.getElementById('context')?.getAttribute('aria-describedby'), 'selection-note');
 });
 
 test('the form has an Ask and Edit toggle, set to the mode, with a hint (ADR-0024)', () => {
@@ -106,9 +132,9 @@ test('an answer in Ask mode says nothing was changed, and its details name the m
     legacy,
   ];
   const doc = new JSDOM(renderHistory(entries)).window.document;
-  const notes = [...doc.querySelectorAll('.entry')].reverse().map((e) => e.querySelector('.mode-note')?.textContent);
+  const notes = [...doc.querySelectorAll('.entry')].map((e) => e.querySelector('.mode-note')?.textContent);
   assert.deepEqual(notes, [ASK_NOTE, undefined, undefined, undefined], 'only an Ask answer has the note');
-  const modes = [...doc.querySelectorAll('.entry')].reverse().map((e) =>
+  const modes = [...doc.querySelectorAll('.entry')].map((e) =>
     [...e.querySelectorAll('.run-details dt')].find((dt) => dt.textContent === 'Mode')?.nextElementSibling?.textContent
   );
   assert.deepEqual(modes, ['Ask', 'Edit', 'Ask', undefined]);
@@ -121,9 +147,9 @@ test('history shows time, duration and steps, the rest under Details, and tolera
     timings: [{ step: 0, seconds: 4.62 }, { step: 1, seconds: 12.3 }],
   };
   const legacy = { response: 'r', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm', backend: 'langgraph', mode: 'agent' } as unknown as QueryResult;
-  const doc = new JSDOM(render({ history: [entry, legacy] })).window.document;
+  const doc = new JSDOM(render({ history: [legacy, entry] })).window.document;
   const metas = [...doc.querySelectorAll('.meta')].map((m) => m.textContent ?? '');
-  assert.doesNotMatch(metas[0], /·/, 'newest first; an old entry shows only its time');
+  assert.doesNotMatch(metas[0], /·/, 'oldest first; an old entry shows only its time');
   assert.match(metas[1], / · 42 s · 3 steps$/);
   const details = [...doc.querySelectorAll('.run-details')].map((d) =>
     [...d.querySelectorAll('dt')].map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`)
@@ -150,18 +176,21 @@ test('answers render as Markdown, prompts as text', () => {
   assert.equal(doc.querySelector('#responses .bubble.user')?.textContent, '**not bold**');
 });
 
-test('an empty history says so, and the newest answer comes first', () => {
-  assert.match(renderHistory([]), /No answers yet/);
+test('an empty history offers example requests, and the oldest answer comes first', () => {
+  const empty = new JSDOM(renderHistory([])).window.document;
+  assert.deepEqual([...empty.querySelectorAll('#empty button.example')].map((b) => b.textContent), [...EXAMPLE_PROMPTS]);
   const older = { response: 'old', prompt: 'p', cwd: '/w', timestamp: 0, model: 'm' };
   const newer = { ...older, response: 'new' };
   const doc = new JSDOM(renderHistory([older, newer])).window.document;
   assert.deepEqual(
     [...doc.querySelectorAll('.entry')].map((e) => [e.getAttribute('data-index'), e.querySelector('.assistant')?.textContent?.trim()]),
     [
-      ['1', 'new'],
       ['0', 'old'],
+      ['1', 'new'],
     ]
   );
+  const labels = [...doc.querySelectorAll('.entry')[0].querySelectorAll('.speaker')].map((el) => el.textContent);
+  assert.deepEqual(labels, ['Request', 'Answer'], 'a transcript of requests and answers (UX-8)');
 });
 
 test('nonces are random', () => {

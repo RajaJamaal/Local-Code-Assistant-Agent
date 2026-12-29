@@ -13,7 +13,7 @@ import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, ChatEventParams, Strategy } from './lib/protocol';
 import { approvalDetail, CommandOrigin } from './lib/quote';
-import { loadState as readState, reconcileChanges, saveState } from './lib/state';
+import { loadState as readState, reconcileChanges, retiredSettingsNote, saveState } from './lib/state';
 import { Timeline, TimelineStep, TimelineUpdate } from './lib/timeline';
 import { FormMessage, FormState, isMode, Mode, QueryResult, STRATEGIES } from './lib/types';
 import { OllamaStatusBar } from './ollamaStatus';
@@ -34,16 +34,12 @@ let chatViewProvider: ChatViewProvider | undefined;
 let formState: FormState = {
   prompt: '',
   contexts: [],
-  strategy: 'constrained',
   model: 'qwen3:4b',
-  temperature: 0.1,
-  mode: 'edit',
-  tipsVisible: true
+  mode: 'edit'
 };
 const MAX_HISTORY = 20;
 const VIEW_ID = 'localCodeAssistant.history';
 let extContext: vscode.ExtensionContext;
-const statusMessage = 'Ready';
 
 /** Changes proposed by the agent, waiting for Apply or Reject (ADR-0006). */
 const changeStore = new ChangeStore();
@@ -64,6 +60,8 @@ function getConfig() {
   return {
     pythonPath: expandEnv(config.get<string>('pythonPath', pythonDefault) ?? '', pythonDefault),
     strategy: config.get<string>('toolCalling', 'constrained'),
+    /** Advanced: the evaluation measures 0.1 only (ADR-0027). */
+    temperature: config.get<number>('temperature', 0.1),
     model: config.get<string>('model', 'qwen3:4b'),
     workingDirectory: config.get<string>('workingDirectory', ''),
     allowCommands: config.get<boolean>('allowCommands', false),
@@ -104,7 +102,7 @@ async function selectModel(): Promise<void> {
     placeHolder: `In use: ${current}`,
     matchOnDescription: true
   });
-  if (pick) setModel(pick.name, true);
+  if (pick) setModel(pick.name);
 }
 
 /** Uses `mode` for this workspace's next requests (ADR-0024); `fromCommand` also updates the sidebar. */
@@ -135,12 +133,12 @@ async function chooseMode(mode?: unknown): Promise<Mode> {
   return formState.mode;
 }
 
-/** Uses `model` for the next requests; `fromPicker` also updates the sidebar's field. */
-function setModel(model: string, fromPicker: boolean): void {
+/** Uses `model` for the next requests, and shows it under the composer and in the status bar. */
+function setModel(model: string): void {
   formState.model = model;
   persistState();
   ollamaStatus?.render();
-  if (fromPicker) chatViewProvider?.showModel(model);
+  chatViewProvider?.showModel(model);
 }
 
 function persistState() {
@@ -148,11 +146,50 @@ function persistState() {
   void saveState(extContext.globalState, extContext.workspaceState, formState, responseHistory);
 }
 
-function loadState() {
-  if (!extContext) return;
+/**
+ * Reads the saved form and this workspace's history. Returns what to tell the
+ * user when the sidebar had saved tool calling or a temperature that the
+ * settings now replace (ADR-0027); saving drops those values, so it is said once.
+ * The settings are not written for the user: a saved `native` is the strategy
+ * ADR-0002 records as unreliable, and the user decides what goes in settings.json.
+ */
+function loadState(): string | undefined {
+  if (!extContext) return undefined;
   const saved = readState(extContext.globalState, extContext.workspaceState, MAX_HISTORY);
   formState = { ...formState, ...saved.form, prompt: '', contexts: [] };
   responseHistory.splice(0, responseHistory.length, ...saved.history);
+  const { strategy, temperature } = getConfig();
+  return retiredSettingsNote(saved.retired, { strategy, temperature });
+}
+
+/** Shows Stop in the view's title bar and the Command Palette only while a request runs. */
+function setRunning(running: boolean): void {
+  void vscode.commands.executeCommand('setContext', 'localCodeAssistant.running', running);
+}
+
+/**
+ * Clears this workspace's history after asking, and says how many proposed
+ * changes that are not applied it discards. Resolves to whether it cleared.
+ */
+async function clearHistory(): Promise<boolean> {
+  if (!responseHistory.length) return false;
+  const waiting = changeStore.pending().length;
+  const choice = await vscode.window.showWarningMessage(
+    `Clear all ${responseHistory.length} answers from the history?`,
+    {
+      modal: true,
+      detail: waiting
+        ? `${waiting === 1 ? 'A proposed change that is' : `${waiting} proposed changes that are`} not applied will be discarded.`
+        : undefined
+    },
+    'Clear'
+  );
+  if (choice !== 'Clear') return false;
+  responseHistory.splice(0, responseHistory.length);
+  persistState();
+  forgetDroppedSets();
+  chatViewProvider?.redrawHistory();
+  return true;
 }
 
 /** Shows Apply All and Reject All in the Command Palette only while a change waits. */
@@ -344,9 +381,9 @@ function requestSettings(overrides?: QueryOverrides): RequestSettings | undefine
   return {
     cwd: config.workingDirectory ? config.workingDirectory : workspaceFolder.uri.fsPath,
     root: workspaceFolder.uri.fsPath,
-    strategy: overrides?.strategy ?? formState.strategy ?? config.strategy,
+    strategy: overrides?.strategy ?? config.strategy,
     model: overrides?.model ?? formState.model ?? config.model,
-    temperature: overrides?.temperature ?? formState.temperature,
+    temperature: overrides?.temperature ?? config.temperature,
     mode: overrides?.mode ?? (isMode(formState.mode) ? formState.mode : 'edit'),
     contexts: overrides?.contexts ?? formState.contexts ?? []
   };
@@ -513,8 +550,8 @@ async function runWithProgress(
     if (update) chatViewProvider?.liveUpdate(update);
   };
   ollamaStatus?.setBusy(true);
+  setRunning(true);
   chatViewProvider?.startLive(query, startedAt, timeline.action);
-  chatViewProvider?.setStatus('Working');
   const inView = chatViewProvider?.visible ?? false;
   let run: RunResult;
   try {
@@ -560,13 +597,13 @@ async function runWithProgress(
   } finally {
     activeRequest = undefined;
     ollamaStatus?.setBusy(false);
+    setRunning(false);
   }
 
   const entry = historyEntry(run, query, settings, timeline, startedAt);
   const outcome: Outcome = run.outcome;
   chatViewProvider?.endLive(outcomeAnnouncement(outcome, entry.error, entry.changes?.length ?? 0));
   chatViewProvider?.addResponse(entry);
-  chatViewProvider?.setStatus(outcome === 'answered' ? 'Ready' : outcome === 'stopped' ? 'Stopped' : 'Failed');
   if (run.outcome === 'answered' && entry.changeSetId) {
     updatePendingContext();
     // Saved before the request resolves, so that a reload straight after keeps it.
@@ -594,9 +631,16 @@ async function notifyHidden(entry: QueryResult): Promise<void> {
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   extContext = context;
-  loadState();
+  const retiredNote = loadState();
   const outputChannel = vscode.window.createOutputChannel('Local Code Assistant');
   const log = (line: string) => outputChannel.appendLine(line);
+  if (retiredNote) {
+    log(`[local-code-assistant] ${retiredNote}`);
+    persistState();
+    void vscode.window.showInformationMessage(retiredNote, 'Open Settings').then((choice) => {
+      if (choice === 'Open Settings') void vscode.commands.executeCommand('workbench.action.openSettings', 'localCodeAssistant');
+    });
+  }
   changeReview = new ChangeReview(changeStore, log);
   changeReview.register(context);
   changeStore.onDidChangeStatus(recordStatus);
@@ -610,9 +654,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await restoreProposals(outputChannel);
   outputChannel.appendLine('[local-code-assistant] Extension activated');
 
-  const baseConfig = getConfig();
-  formState.strategy = formState.strategy || baseConfig.strategy;
-  formState.model = formState.model || baseConfig.model;
+  formState.model = formState.model || getConfig().model;
 
   const handleSubmit = async (data: FormMessage) => {
     const prompt = data.prompt?.trim();
@@ -622,23 +664,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
 
     formState = {
+      ...formState,
       prompt,
       contexts: data.contexts ?? formState.contexts ?? [],
-      strategy: data.strategy ?? baseConfig.strategy,
-      model: data.model ?? baseConfig.model,
-      temperature: typeof data.temperature === 'number' ? data.temperature : formState.temperature ?? 0.1,
-      mode: data.mode ?? formState.mode,
-      tipsVisible: data.tipsVisible ?? formState.tipsVisible
+      mode: data.mode ?? formState.mode
     };
     persistState();
-    ollamaStatus?.render();
-    await runWithProgress('Local Code Assistant', prompt, outputChannel, {
-      strategy: data.strategy,
-      model: data.model,
-      temperature: data.temperature,
-      mode: data.mode,
-      contexts: data.contexts
-    });
+    await runWithProgress('Local Code Assistant', prompt, outputChannel, { mode: data.mode, contexts: data.contexts });
   };
 
   // Opening the sidebar starts the agent, so the model loads while the user types.
@@ -675,8 +707,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       case 'checkOllama': {
         const status = await ollamaStatus?.refresh();
-        chatViewProvider?.setStatus(
-          status?.state === 'online' ? 'Ollama is running: Run again' : 'Ollama is still not reachable'
+        chatViewProvider?.noteOnCard(
+          index,
+          status?.state === 'online' ? 'Ollama is running: choose Run again.' : 'Ollama is still not reachable.'
         );
         return;
       }
@@ -695,13 +728,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const workspaceFiles = new WorkspaceFiles();
   chatViewProvider = new ChatViewProvider(context.extensionUri, handleSubmit, handleOutcome, prepareAgent, workspaceFiles);
   ollamaStatus = new OllamaStatusBar(currentModel, ollamaUrl);
-  ollamaStatus.onDidChange((status) => {
-    chatViewProvider?.setModels(status.state === 'online' ? status.models.map((m) => m.name) : []);
-  });
   context.subscriptions.push(
     ollamaStatus,
     vscode.commands.registerCommand('localCodeAssistant.selectModel', selectModel),
     vscode.commands.registerCommand('localCodeAssistant.setMode', chooseMode),
+    // In the view's title bar (UX-9). Clear history resolves to whether it cleared.
+    vscode.commands.registerCommand('localCodeAssistant.clearHistory', clearHistory),
+    vscode.commands.registerCommand('localCodeAssistant.stop', () => activeRequest?.abort()),
     workspaceFiles,
     vscode.window.registerWebviewViewProvider(VIEW_ID, chatViewProvider)
   );
@@ -781,8 +814,6 @@ export async function deactivate(): Promise<void> {
 
 class ChatViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
-  private currentStatus = statusMessage;
-  private models: string[] = [];
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly submitHandler: (data: FormMessage) => void,
@@ -821,9 +852,6 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'selectModel':
           await selectModel();
           return;
-        case 'setModel':
-          setModel(message.model, false);
-          return;
         case 'setMode':
           setMode(message.mode, false);
           return;
@@ -857,26 +885,6 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
         case 'undoApply':
           await changeReview?.undoApply(message.setId);
           return;
-        case 'clearHistory': {
-          if (!responseHistory.length) return;
-          const waiting = changeStore.pending().length;
-          const choice = await vscode.window.showWarningMessage(
-            `Clear all ${responseHistory.length} answers from the history?`,
-            {
-              modal: true,
-              detail: waiting
-                ? `${waiting === 1 ? 'A proposed change that is' : `${waiting} proposed changes that are`} not applied will be discarded.`
-                : undefined
-            },
-            'Clear'
-          );
-          if (choice !== 'Clear') return;
-          responseHistory.splice(0, responseHistory.length);
-          persistState();
-          forgetDroppedSets();
-          this.post({ command: 'setEntries', html: renderHistory(responseHistory, canUndo) });
-          return;
-        }
         case 'copy': {
           const entry = responseHistory[message.index];
           if (!entry) return;
@@ -958,30 +966,28 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   private postState() {
-    this.post({ command: 'hydrate', formState, status: this.currentStatus });
-    this.post({ command: 'models', names: this.models });
+    this.post({ command: 'hydrate', formState });
   }
 
-  /** Fills the sidebar's list of installed models. */
-  setModels(names: string[]) {
-    this.models = names;
-    this.post({ command: 'models', names });
-  }
-
-  /** Puts a model chosen elsewhere into the sidebar's field, leaving the rest of the form alone. */
+  /** Shows the model in use on the label under the composer. */
   showModel(model: string) {
     this.post({ command: 'model', model });
+  }
+
+  /** Puts the result of a card's own button, such as Check again, on the card (UX-1). */
+  noteOnCard(index: number, text: string) {
+    this.post({ command: 'outcomeNote', index, text });
+  }
+
+  /** Draws the whole history again, for example after it was cleared. */
+  redrawHistory() {
+    this.post({ command: 'setEntries', html: renderHistory(responseHistory, canUndo) });
   }
 
   /** Shows a mode chosen elsewhere on the sidebar's toggle. */
   showMode(mode: Mode) {
     this.post({ command: 'mode', mode });
   }
-  setStatus(status: string) {
-    this.currentStatus = status;
-    this.post({ command: 'status', text: status });
-  }
-
   private post(message: object) {
     void this.view?.webview.postMessage(message);
   }
@@ -997,12 +1003,11 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
       history: responseHistory,
       canUndo,
       form: formState,
-      defaultStrategy: config.strategy,
       defaultModel: config.model
     });
   }
 
-  /** Adds an answer at the top; rebuilds the list only when old answers drop off. */
+  /** Adds an answer at the end of the transcript; rebuilds it only when old answers drop off. */
   addResponse(result: QueryResult) {
     responseHistory.push(result);
     const trimmed = responseHistory.length > MAX_HISTORY;

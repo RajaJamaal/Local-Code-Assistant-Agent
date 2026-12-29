@@ -8,11 +8,10 @@
 
 import { CHANGE_ID, SET_ID } from './changes';
 import { OUTCOME_ACTIONS, OutcomeAction } from './outcome';
-import { FormMessage, isMode, Mode, STRATEGIES } from './types';
+import { FormMessage, isMode, Mode } from './types';
 
 export type WebviewMessage =
   | { command: 'runQuery'; data: FormMessage }
-  | { command: 'clearHistory' }
   | { command: 'stop' }
   | { command: 'reviewChange' | 'applyChange' | 'rejectChange' | 'openChange'; id: string }
   | { command: 'applyAll' | 'rejectAll' | 'undoApply'; setId: string }
@@ -21,7 +20,6 @@ export type WebviewMessage =
   | { command: 'outcomeAction'; action: OutcomeAction; index: number }
   | { command: 'searchFiles'; query: string; requestId: number }
   | { command: 'selectModel' }
-  | { command: 'setModel'; model: string }
   | { command: 'setMode'; mode: Mode };
 
 export const LIMITS = {
@@ -30,9 +28,6 @@ export const LIMITS = {
   contextChars: 1_000,
   searchChars: 200,
 } as const;
-
-/** Ollama model names such as `phi4-mini:3.8b` or `library/qwen2.5-coder:3b`. */
-const MODEL_NAME = /^[A-Za-z0-9][\w.:/-]{0,127}$/;
 
 type Json = Record<string, unknown>;
 
@@ -52,18 +47,6 @@ function isOneOf<T extends string>(options: readonly T[]) {
   return (value: unknown): value is T => typeof value === 'string' && (options as readonly string[]).includes(value);
 }
 
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === 'boolean';
-}
-
-function isModel(value: unknown): value is string {
-  return typeof value === 'string' && MODEL_NAME.test(value);
-}
-
-function isTemperature(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 2;
-}
-
 function isContexts(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
@@ -72,21 +55,17 @@ function isContexts(value: unknown): value is string[] {
   );
 }
 
+/**
+ * The form: the prompt, the context entries and the mode. The model, tool
+ * calling and the temperature are not the sidebar's to send (ADR-0027): a
+ * field it does not know is dropped.
+ */
 function parseForm(data: unknown): FormMessage | undefined {
   if (!isObject(data)) return undefined;
-  const { prompt, contexts, strategy, model, temperature, mode, tipsVisible } = data;
+  const { prompt, contexts, mode } = data;
   if (typeof prompt !== 'string' || prompt.length > LIMITS.promptChars) return undefined;
-  if (
-    !optional(contexts, isContexts) ||
-    !optional(strategy, isOneOf(STRATEGIES)) ||
-    !optional(model, isModel) ||
-    !optional(temperature, isTemperature) ||
-    !optional(mode, isMode) ||
-    !optional(tipsVisible, isBoolean)
-  ) {
-    return undefined;
-  }
-  return { prompt, contexts, strategy, model, temperature, mode, tipsVisible };
+  if (!optional(contexts, isContexts) || !optional(mode, isMode)) return undefined;
+  return { prompt, contexts, mode };
 }
 
 /** Returns the message if it is well formed, otherwise undefined. */
@@ -97,14 +76,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       const data = parseForm(raw.data);
       return data ? { command: 'runQuery', data } : undefined;
     }
-    case 'clearHistory':
-      return { command: 'clearHistory' };
     case 'stop':
       return { command: 'stop' };
     case 'selectModel':
       return { command: 'selectModel' };
-    case 'setModel':
-      return isModel(raw.model) ? { command: 'setModel', model: raw.model } : undefined;
     case 'setMode':
       return isMode(raw.mode) ? { command: 'setMode', mode: raw.mode } : undefined;
     case 'reviewChange':

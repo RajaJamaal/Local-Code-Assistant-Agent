@@ -31,3 +31,24 @@ test('the extension starts only when it is used (PERF-4)', () => {
   assert.equal(manifest.activationEvents.includes('onStartupFinished'), false);
   assert.equal(manifest.activationEvents.includes('*'), false);
 });
+
+// UX-9, ADR-0027: Clear history and Stop sit in the view's title bar; the temperature is a setting.
+test("Clear History and Stop are in the view's title bar, Stop only while a request runs", () => {
+  const menu = manifest.contributes.menus['view/title'] as Array<{ command: string; when: string }>;
+  const when = (command: string) => menu.find((item) => item.command === command)?.when;
+  assert.equal(when('localCodeAssistant.clearHistory'), 'view == localCodeAssistant.history');
+  assert.equal(when('localCodeAssistant.stop'), 'view == localCodeAssistant.history && localCodeAssistant.running');
+  const commands = manifest.contributes.commands as Array<{ command: string; icon?: string; enablement?: string }>;
+  const stop = commands.find((c) => c.command === 'localCodeAssistant.stop');
+  assert.equal(stop?.enablement, 'localCodeAssistant.running');
+  assert.ok(commands.every((c) => !['localCodeAssistant.clearHistory', 'localCodeAssistant.stop'].includes(c.command) || c.icon));
+});
+
+test('the temperature is an advanced setting whose default is the one the evaluation measures', () => {
+  const temperature = settings['localCodeAssistant.temperature'];
+  assert.equal(temperature.default, 0.1);
+  assert.equal(temperature.minimum, 0);
+  assert.equal(temperature.maximum, 1);
+  assert.match(temperature.description, /^Advanced:/);
+  assert.match(settings['localCodeAssistant.toolCalling'].description, /^Advanced:/);
+});

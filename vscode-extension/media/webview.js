@@ -12,14 +12,7 @@
   const promptEl = byId('prompt');
   const contextEl = byId('context');
   const dropdownEl = byId('context-dropdown');
-  const strategyEl = byId('strategy');
-  const modelEl = byId('model');
-  const tempSlider = byId('temperature');
-  const tempLabel = byId('temperature-label');
-  const statusLine = byId('status-line');
-  const clearHistoryBtn = byId('clear-history');
-  const tipsDismiss = byId('dismiss-tips');
-  const tipsContainer = document.querySelector('.tips');
+  const transcriptEl = byId('transcript');
   const responsesEl = byId('responses');
   const liveEl = byId('live');
   const livePromptEl = byId('live-prompt');
@@ -30,8 +23,7 @@
   const announcerEl = byId('announcer');
   const stopBtn = byId('stop');
   const runBtn = byId('run');
-  const chooseModelBtn = byId('choose-model');
-  const modelOptions = byId('model-options');
+  const modelBtn = byId('model-button');
   const modeInputs = Array.prototype.slice.call(document.querySelectorAll('input[name="mode"]'));
   const modeHint = byId('mode-hint');
 
@@ -48,50 +40,34 @@
     if (modeHint) modeHint.textContent = modeHint.getAttribute(mode === 'ask' ? 'data-ask' : 'data-edit') || '';
   }
 
+  // The model and the tool-calling and temperature settings are not part of
+  // the form (ADR-0027): the model label opens VS Code's picker.
   function readFormState() {
     const rawContext = contextEl ? contextEl.value : '';
     return {
       prompt: promptEl ? promptEl.value : '',
       contexts: rawContext.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
-      strategy: strategyEl ? strategyEl.value : 'constrained',
-      model: modelEl ? modelEl.value : '',
-      temperature: tempSlider ? Number(tempSlider.value) : 0.1,
       mode: readMode()
     };
   }
 
-  let state = vscode.getState() || {
-    ...readFormState(),
-    tipsVisible: document.body.dataset.tipsVisible !== 'false'
-  };
-
-  function showTemperature(value) {
-    if (tempLabel) tempLabel.textContent = (typeof value === 'number' ? value : 0.1).toFixed(2);
-  }
+  let state = vscode.getState() || readFormState();
 
   function applyStateToForm() {
     if (promptEl) promptEl.value = state.prompt || '';
     const contexts = Array.isArray(state.contexts) ? state.contexts : state.context ? [state.context] : [];
     if (contextEl) contextEl.value = contexts.join(', ');
-    if (strategyEl) strategyEl.value = state.strategy || 'constrained';
-    if (modelEl) modelEl.value = state.model || '';
-    if (tempSlider) tempSlider.value = String(typeof state.temperature === 'number' ? state.temperature : 0.1);
-    showTemperature(state.temperature);
     showMode(state.mode === 'ask' ? 'ask' : 'edit');
-    if (!state.tipsVisible && tipsContainer) tipsContainer.remove();
+    if (state.prompt) fitPrompt();
   }
 
   function saveStateFromForm() {
     state = { ...state, ...readFormState() };
     vscode.setState(state);
-    showTemperature(state.temperature);
   }
 
   applyStateToForm();
-  [promptEl, modelEl, tempSlider].forEach(function (el) {
-    if (el) el.addEventListener('input', saveStateFromForm);
-  });
-  if (strategyEl) strategyEl.addEventListener('change', saveStateFromForm);
+  if (promptEl) promptEl.addEventListener('input', saveStateFromForm);
   // The extension keeps the mode for this workspace as soon as it changes.
   modeInputs.forEach(function (input) {
     input.addEventListener('change', function () {
@@ -101,44 +77,75 @@
     });
   });
 
-  // The model: typed, picked from the installed ones, or chosen in VS Code's
-  // picker. The extension keeps the status bar in step.
-  if (modelEl) {
-    modelEl.addEventListener('change', function () {
-      const model = modelEl.value.trim();
-      if (model) vscode.postMessage({ command: 'setModel', model: model });
-    });
-  }
-  if (chooseModelBtn) {
-    chooseModelBtn.addEventListener('click', function () {
+  // The model in use, under the composer: a click opens VS Code's picker,
+  // which offers only installed models. The extension keeps the status bar in step.
+  if (modelBtn) {
+    modelBtn.addEventListener('click', function () {
       vscode.postMessage({ command: 'selectModel' });
     });
   }
 
-  function showModels(names) {
-    if (!modelOptions) return;
-    modelOptions.replaceChildren();
-    names.forEach(function (name) {
-      if (typeof name !== 'string') return;
-      const option = document.createElement('option');
-      option.value = name;
-      modelOptions.appendChild(option);
-    });
+  function showModel(model) {
+    if (!modelBtn) return;
+    modelBtn.textContent = model;
+    modelBtn.setAttribute('aria-label', 'Model: ' + model + '. Choose an installed model');
   }
 
-  if (tipsDismiss) {
-    tipsDismiss.addEventListener('click', function () {
-      if (tipsContainer) tipsContainer.remove();
-      state.tipsVisible = false;
-      vscode.setState(state);
-    });
+  // Where the transcript scrolls (UX-9). A finished answer shows from its
+  // request, so its first lines are in view however long it is; a run in
+  // progress is followed at its end, unless the user has scrolled up to read.
+  // The element shown from its start stays there when the transcript is
+  // resized (the view opening, the sidebar dragged, the prompt growing) and
+  // text above it rewraps, until the user scrolls.
+  let pinned = null;
+  let placedAt = -1;
+
+  function placeScroll(top) {
+    transcriptEl.scrollTop = top;
+    placedAt = transcriptEl.scrollTop;
   }
 
-  if (clearHistoryBtn) {
-    clearHistoryBtn.addEventListener('click', function () {
-      vscode.postMessage({ command: 'clearHistory' });
-    });
+  function nearEnd() {
+    return !transcriptEl || transcriptEl.scrollHeight - transcriptEl.scrollTop - transcriptEl.clientHeight < 40;
   }
+
+  function scrollToEnd() {
+    pinned = null;
+    if (transcriptEl) placeScroll(transcriptEl.scrollHeight);
+  }
+
+  function scrollToStartOf(el) {
+    pinned = el || null;
+    if (transcriptEl && el) placeScroll(Math.max(0, el.offsetTop - 8));
+  }
+
+  if (transcriptEl) {
+    transcriptEl.addEventListener('scroll', function () {
+      if (Math.abs(transcriptEl.scrollTop - placedAt) > 1) pinned = null;
+    });
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(function () {
+        if (pinned && pinned.isConnected) scrollToStartOf(pinned);
+      }).observe(transcriptEl);
+    }
+  }
+
+  function lastEntry() {
+    const entries = responsesEl ? responsesEl.querySelectorAll('.entry') : [];
+    return entries.length ? entries[entries.length - 1] : null;
+  }
+
+  // On opening: the newest answer, or the top of the empty state.
+  scrollToStartOf(lastEntry());
+
+  // The prompt starts at two lines and grows with what is typed, up to a limit
+  // (CSS), so the composer leaves the transcript room at any zoom.
+  function fitPrompt() {
+    if (!promptEl) return;
+    promptEl.style.height = 'auto';
+    promptEl.style.height = promptEl.scrollHeight + 2 + 'px';
+  }
+  if (promptEl) promptEl.addEventListener('input', fitPrompt);
 
   // @ suggestions. The extension searches the whole workspace (BUG-7) and
   // only the answer to the latest search is shown. Paths are names anyone
@@ -303,15 +310,7 @@
       const current = readFormState();
       vscode.postMessage({
         command: 'runQuery',
-        data: {
-          prompt: current.prompt,
-          contexts: current.contexts,
-          strategy: current.strategy,
-          model: current.model,
-          temperature: current.temperature,
-          mode: current.mode,
-          tipsVisible: state.tipsVisible
-        }
+        data: { prompt: current.prompt, contexts: current.contexts, mode: current.mode }
       });
     });
   }
@@ -403,6 +402,7 @@
 
   function showLive(message) {
     if (!liveEl) return;
+    const following = nearEnd();
     if (message.state === 'start') {
       if (livePromptEl) livePromptEl.textContent = typeof message.prompt === 'string' ? message.prompt : '';
       if (liveStepsEl) liveStepsEl.replaceChildren();
@@ -428,6 +428,9 @@
       if (runBtn) runBtn.disabled = false;
       announce(message.announce);
     }
+    // A new request always shows; later updates follow only a reader at the end.
+    if (message.state === 'start') scrollToStartOf(liveEl);
+    else if (message.state !== 'end' && following) scrollToEnd();
   }
 
   if (stopBtn) {
@@ -467,7 +470,15 @@
       const target = event.target;
       const button = target && target.closest ? target.closest('button') : null;
       if (!button) return;
-      if (button.classList.contains('copy-code')) {
+      if (button.classList.contains('example')) {
+        // An example request fills the composer; the user still chooses Run.
+        if (promptEl) {
+          promptEl.value = button.textContent || '';
+          fitPrompt();
+          saveStateFromForm();
+          promptEl.focus();
+        }
+      } else if (button.classList.contains('copy-code')) {
         copyCode(button);
       } else if (button.classList.contains('copy') || button.classList.contains('open-file')) {
         const command = button.classList.contains('copy') ? 'copy' : 'openFile';
@@ -491,11 +502,28 @@
     });
   }
 
+  // A finished request joins the end of the transcript, oldest first (UX-9).
   function addEntry(html) {
     if (!responsesEl || typeof html !== 'string') return;
     const empty = byId('empty');
     if (empty) empty.remove();
-    responsesEl.insertAdjacentHTML('afterbegin', html);
+    responsesEl.insertAdjacentHTML('beforeend', html);
+    scrollToStartOf(lastEntry());
+  }
+
+  // The result of a card's own button, such as Check again, on the card (UX-1).
+  function noteOnCard(index, text) {
+    const entry = entryElement(index);
+    const card = entry ? entry.querySelector('.outcome') : null;
+    if (!card || typeof text !== 'string') return;
+    let note = card.querySelector('.outcome-note');
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'outcome-note';
+      card.appendChild(note);
+    }
+    note.textContent = text;
+    announce(text);
   }
 
   function replaceEntry(index, html) {
@@ -514,8 +542,8 @@
       case 'live':
         showLive(message);
         return;
-      case 'status':
-        if (statusLine && typeof message.text === 'string') statusLine.textContent = message.text;
+      case 'outcomeNote':
+        noteOnCard(message.index, message.text);
         return;
       case 'addEntry':
         addEntry(message.html);
@@ -538,26 +566,21 @@
         if (typeof message.prompt === 'string' && promptEl) {
           promptEl.value = message.prompt;
           if (contextEl) contextEl.value = Array.isArray(message.contexts) ? message.contexts.filter(function (c) { return typeof c === 'string'; }).join(', ') : '';
+          fitPrompt();
           saveStateFromForm();
           promptEl.focus();
         }
         return;
       case 'hydrate':
-        if (typeof message.status === 'string' && statusLine) statusLine.textContent = message.status;
         if (message.formState) {
+          if (typeof message.formState.model === 'string' && message.formState.model) showModel(message.formState.model);
           state = { ...state, ...message.formState };
           vscode.setState(state);
           applyStateToForm();
         }
         return;
-      case 'models':
-        if (Array.isArray(message.names)) showModels(message.names);
-        return;
       case 'model':
-        if (typeof message.model === 'string' && modelEl) {
-          modelEl.value = message.model;
-          saveStateFromForm();
-        }
+        if (typeof message.model === 'string') showModel(message.model);
         return;
       case 'mode':
         if (message.mode === 'ask' || message.mode === 'edit') {

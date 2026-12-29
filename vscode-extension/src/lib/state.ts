@@ -8,7 +8,7 @@
  */
 
 import { ChangeStatus } from './changes';
-import { FormState, isMode, QueryResult } from './types';
+import { FormState, isMode, QueryResult, RETIRED_FORM_FIELDS } from './types';
 
 /** The part of `vscode.Memento` this module uses, so tests need no VS Code. */
 export interface StateStore {
@@ -40,6 +40,14 @@ export interface LoadedState {
   form: Partial<FormState>;
   /** The workspace's answers, oldest first, at most `maxHistory`. */
   history: QueryResult[];
+  /** What a version before 0.3 saved from the sidebar for what are now settings (ADR-0027). */
+  retired: RetiredSettings;
+}
+
+/** Tool calling and the temperature, as the sidebar saved them before they became settings. */
+export interface RetiredSettings {
+  strategy?: string;
+  temperature?: number;
 }
 
 /**
@@ -49,16 +57,41 @@ export interface LoadedState {
  */
 export function loadState(global: StateStore, workspace: StateStore, maxHistory: number): LoadedState {
   const saved = global.get<Partial<FormState>>(FORM_KEY) ?? global.get<LegacyState>(LEGACY_KEY)?.form ?? {};
+  const old = saved as Record<string, unknown>;
+  const retired: RetiredSettings = {
+    strategy: typeof old.strategy === 'string' ? old.strategy : undefined,
+    temperature: typeof old.temperature === 'number' ? old.temperature : undefined,
+  };
   const form: Partial<FormState> = { ...saved };
-  delete form.prompt;
-  delete form.contexts;
-  delete form.mode;
+  for (const field of ['prompt', 'contexts', 'mode', ...RETIRED_FORM_FIELDS]) delete (form as Record<string, unknown>)[field];
   const mode = workspace.get<unknown>(MODE_KEY);
   if (isMode(mode)) form.mode = mode;
 
   const stored = workspace.get<QueryResult[]>(HISTORY_KEY);
   const history = (Array.isArray(stored) ? stored : []).slice(-maxHistory);
-  return { form, history };
+  return { form, history, retired };
+}
+
+/**
+ * What to tell the user, once, when the sidebar had saved tool calling or a
+ * temperature that the settings now replace. Nothing when the saved values are
+ * the settings' own, as they are unless the user changed them in the sidebar.
+ */
+export function retiredSettingsNote(retired: RetiredSettings, settings: Required<RetiredSettings>): string | undefined {
+  const notes: string[] = [];
+  if (retired.temperature !== undefined && retired.temperature !== settings.temperature) {
+    notes.push(`temperature ${retired.temperature} (localCodeAssistant.temperature is ${settings.temperature})`);
+  }
+  if (retired.strategy !== undefined && retired.strategy !== settings.strategy) {
+    notes.push(`tool calling "${retired.strategy}" (localCodeAssistant.toolCalling is "${settings.strategy}")`);
+  }
+  if (!notes.length) return undefined;
+  const one = notes.length === 1;
+  return (
+    `The sidebar no longer chooses tool calling or the temperature, so the ${one ? 'value' : 'values'} it saved, ` +
+    `${notes.join(' and ')}, ${one ? 'is' : 'are'} no longer used. ` +
+    `To keep ${one ? 'it' : 'them'}, set ${one ? 'it' : 'them'} in Settings.`
+  );
 }
 
 /**
