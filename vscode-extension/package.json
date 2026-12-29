@@ -94,6 +94,19 @@
         "title": "Next Proposed File",
         "category": "Local Code Assistant",
         "icon": "$(arrow-down)"
+      },
+      {
+        "command": "localCodeAssistant.clearHistory",
+        "title": "Clear History",
+        "category": "Local Code Assistant",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "localCodeAssistant.stop",
+        "title": "Stop the Request",
+        "category": "Local Code Assistant",
+        "icon": "$(debug-stop)",
+        "enablement": "localCodeAssistant.running"
       }
     ],
     "viewsContainers": {
@@ -134,12 +147,19 @@
             "The model uses Ollama's own tool calls. For models that support them well."
           ],
           "default": "constrained",
-          "description": "How the model calls tools, unless the sidebar chooses otherwise. See docs/adr/0002."
+          "description": "Advanced: how the model calls tools. Keep `constrained`: small local models call tools reliably only with it (docs/adr/0002, docs/adr/0012)."
+        },
+        "localCodeAssistant.temperature": {
+          "type": "number",
+          "default": 0.1,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Advanced: the model's temperature. The evaluation measures 0.1 only (docs/evals/README.md); a higher value makes the answers less predictable."
         },
         "localCodeAssistant.model": {
           "type": "string",
           "default": "qwen3:4b",
-          "description": "The Ollama model the agent uses, unless the sidebar chooses another."
+          "description": "The Ollama model the agent uses, unless another installed model is chosen with Local Code Assistant: Choose Model."
         },
         "localCodeAssistant.ollamaUrl": {
           "type": "string",
@@ -179,6 +199,18 @@
           "group": "navigation@3"
         }
       ],
+      "view/title": [
+        {
+          "command": "localCodeAssistant.stop",
+          "when": "view == localCodeAssistant.history && localCodeAssistant.running",
+          "group": "navigation@1"
+        },
+        {
+          "command": "localCodeAssistant.clearHistory",
+          "when": "view == localCodeAssistant.history",
+          "group": "navigation@2"
+        }
+      ],
       "commandPalette": [
         {
           "command": "localCodeAssistant.applyChange",
@@ -207,6 +239,10 @@
         {
           "command": "localCodeAssistant.undoApply",
           "when": "false"
+        },
+        {
+          "command": "localCodeAssistant.stop",
+          "when": "localCodeAssistant.running"
         }
       ]
     }

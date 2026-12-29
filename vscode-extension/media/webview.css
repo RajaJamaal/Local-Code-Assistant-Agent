@@ -8,8 +8,13 @@
  * the fallbacks apply.
  */
 
+/* The transcript scrolls; the composer stays at the bottom of the view (UX-9). */
+html, body { height: 100%; }
 body {
-  padding: 0.5rem 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
   color: var(--vscode-foreground);
   background: var(--vscode-sideBar-background);
   font-family: var(--vscode-font-family);
@@ -22,7 +27,7 @@ body {
 label { display: block; margin: 0.4rem 0 0.2rem; }
 .hint { color: var(--vscode-descriptionForeground); font-weight: normal; }
 
-textarea, input:not([type='range']), select {
+textarea, input {
   box-sizing: border-box;
   width: 100%;
   padding: 0.35rem 0.45rem;
@@ -33,13 +38,8 @@ textarea, input:not([type='range']), select {
   font-family: inherit;
   font-size: inherit;
 }
-select {
-  color: var(--vscode-dropdown-foreground);
-  background: var(--vscode-dropdown-background);
-  border-color: var(--vscode-dropdown-border, transparent);
-}
 textarea { resize: vertical; }
-input[type='range'] { flex: 1; accent-color: var(--vscode-button-background); }
+#prompt { max-height: 40vh; }
 ::placeholder { color: var(--vscode-input-placeholderForeground); }
 
 button {
@@ -65,7 +65,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   outline-offset: -1px;
 }
 
-#run { width: 100%; margin-top: 0.6rem; }
 
 /* Ask or Edit (ADR-0024): two radio buttons drawn as one segmented control. */
 .mode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.6rem; margin-top: 0.6rem; }
@@ -89,35 +88,27 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* Layout */
 
-.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }
-.status { color: var(--vscode-descriptionForeground); font-size: 0.9em; }
-
-.tips {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-  padding: 0.4rem 0.6rem;
-  background: var(--vscode-textBlockQuote-background);
-  border-left: 3px solid var(--vscode-textLink-foreground);
+.transcript { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0.5rem 0.75rem; }
+.composer {
+  flex: none;
+  padding: 0.4rem 0.75rem 0.6rem;
+  border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder, transparent));
 }
-.tips ul { margin: 0; padding-left: 1rem; }
+.selection-note { margin: 0.2rem 0 0; font-size: 0.85em; }
+.composer-actions { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.5rem; }
+.model-button { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#run { flex: 1 0 auto; }
 
-.settings { margin-top: 0.5rem; }
-.settings summary { cursor: pointer; color: var(--vscode-descriptionForeground); }
-.controls-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-.controls-row > label { flex: 1; min-width: 8rem; }
-.temperature-display { font-variant-numeric: tabular-nums; }
+.examples { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.3rem 0; padding: 0; list-style: none; }
+.example { width: 100%; text-align: left; white-space: normal; }
 
 /* @ suggestions */
 
 .dropdown { position: relative; }
-.model-field { display: flex; gap: 0.3rem; }
-.model-field input { flex: 1; min-width: 0; }
+/* Above the field: the composer is at the bottom of the view. */
 .dropdown-list {
   position: absolute;
-  top: 100%;
+  bottom: 100%;
   left: 0;
   right: 0;
   z-index: 10;
@@ -138,6 +129,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* Conversation */
 
+.speaker { margin: 0.4rem 0 0; color: var(--vscode-descriptionForeground); font-size: 0.8em; }
+.speaker + .bubble { margin-top: 0.1rem; }
 .bubble { margin: 0.4rem 0; padding: 0.45rem 0.6rem; border-radius: 4px; overflow-wrap: anywhere; }
 .bubble.user {
   white-space: pre-wrap;

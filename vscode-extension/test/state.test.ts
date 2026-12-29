@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ChangeStatus } from '../src/lib/changes';
-import { FORM_KEY, HISTORY_KEY, LEGACY_KEY, loadState, MODE_KEY, reconcileChanges, saveState, StateStore } from '../src/lib/state';
+import { FORM_KEY, HISTORY_KEY, LEGACY_KEY, loadState, MODE_KEY, reconcileChanges, retiredSettingsNote, saveState, StateStore } from '../src/lib/state';
 import { FormState, QueryResult } from '../src/lib/types';
 
 /** An in-memory stand-in for `vscode.Memento`. */
@@ -21,11 +21,8 @@ class MemoryStore implements StateStore {
 const form: FormState = {
   prompt: 'rename greet in client-a',
   contexts: ['src/secret.py'],
-  strategy: 'constrained',
   model: 'qwen3:4b',
-  temperature: 0.1,
-  mode: 'ask',
-  tipsVisible: false
+  mode: 'ask'
 };
 
 const answer = (prompt: string, timestamp = 1): QueryResult => ({
@@ -56,7 +53,31 @@ test('the settings are shared, but the prompt and context entries are not saved 
   assert.equal(saved?.contexts, undefined);
 
   const loaded = loadState(global, new MemoryStore(), 20).form;
-  assert.deepEqual(loaded, { strategy: 'constrained', model: 'qwen3:4b', temperature: 0.1, tipsVisible: false });
+  assert.deepEqual(loaded, { model: 'qwen3:4b' });
+});
+
+// ADR-0027: tool calling and the temperature are settings; the sidebar's saved values are retired.
+test('tool calling, the temperature and the tips saved by an older version are dropped, and returned', () => {
+  const global = new MemoryStore({ [FORM_KEY]: { model: 'qwen3:4b', strategy: 'native', temperature: 0.3, tipsVisible: false } });
+  const loaded = loadState(global, new MemoryStore(), 20);
+  assert.deepEqual(loaded.form, { model: 'qwen3:4b' });
+  assert.deepEqual(loaded.retired, { strategy: 'native', temperature: 0.3 });
+  assert.deepEqual(loadState(new MemoryStore(), new MemoryStore(), 20).retired, { strategy: undefined, temperature: undefined });
+});
+
+test('the user is told about a retired value only if it differs from its setting', () => {
+  const settings = { strategy: 'constrained', temperature: 0.1 };
+  assert.equal(retiredSettingsNote({}, settings), undefined);
+  assert.equal(retiredSettingsNote({ strategy: 'constrained', temperature: 0.1 }, settings), undefined, 'the defaults the sidebar saved');
+  assert.equal(
+    retiredSettingsNote({ temperature: 0.3 }, settings),
+    'The sidebar no longer chooses tool calling or the temperature, so the value it saved, temperature 0.3 ' +
+      '(localCodeAssistant.temperature is 0.1), is no longer used. To keep it, set it in Settings.'
+  );
+  assert.match(
+    retiredSettingsNote({ strategy: 'native', temperature: 0.3 }, settings) ?? '',
+    /the values it saved, temperature 0\.3 .* and tool calling "native" \(localCodeAssistant.toolCalling is "constrained"\), are no longer used\. To keep them/
+  );
 });
 
 test('the mode is kept per workspace, not with the shared settings (ADR-0024)', async () => {

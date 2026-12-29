@@ -16,7 +16,12 @@ afterEach(() => {
   for (const dom of opened.splice(0)) dom.window.close();
 });
 
-function loadSidebar(history: QueryResult[] = [], canUndo?: (setId: string) => boolean, form: Partial<FormState> = {}) {
+function loadSidebar(
+  history: QueryResult[] = [],
+  canUndo?: (setId: string) => boolean,
+  form: Partial<FormState> = {},
+  beforeScript?: (window: JSDOM['window']) => void,
+) {
   const html = renderWebviewHtml({
     cspSource: 'test',
     nonce: 'n',
@@ -25,7 +30,6 @@ function loadSidebar(history: QueryResult[] = [], canUndo?: (setId: string) => b
     history,
     canUndo,
     form: formState(form),
-    defaultStrategy: 'constrained',
     defaultModel: 'phi4-mini:3.8b',
   });
   const dom = new JSDOM(html, { runScripts: 'outside-only' });
@@ -34,6 +38,7 @@ function loadSidebar(history: QueryResult[] = [], canUndo?: (setId: string) => b
   Object.assign(dom.window, {
     acquireVsCodeApi: () => ({ getState: () => undefined, setState: () => undefined, postMessage: (m: unknown) => posted.push(m) }),
   });
+  beforeScript?.(dom.window);
   dom.window.eval(SCRIPT);
   return { dom, doc: dom.window.document, posted };
 }
@@ -129,9 +134,8 @@ test('submitting posts a runQuery message', () => {
   assert.equal(posted.length, 1);
   const message = posted[0] as { command: string; data: Record<string, unknown> };
   assert.equal(message.command, 'runQuery');
-  assert.equal(message.data.strategy, 'constrained');
+  assert.deepEqual(Object.keys(message.data).sort(), ['contexts', 'mode', 'prompt'], 'no model, tool calling or temperature (ADR-0027)');
   assert.equal(message.data.mode, 'edit');
-  assert.equal('backend' in message.data, false);
 });
 
 // ADR-0024: Ask or Edit, kept by the extension for this workspace.
@@ -326,47 +330,102 @@ function send(dom: JSDOM, data: Record<string, unknown>) {
   dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data }));
 }
 
-test('new answers are added at the top, and replaced in place', () => {
+test('new answers are added at the end, oldest first, and replaced in place (UX-9)', () => {
   const { dom, doc } = loadSidebar();
   assert.ok(doc.getElementById('empty'));
   send(dom, { command: 'addEntry', html: '<section class="entry" data-index="0">first</section>' });
   send(dom, { command: 'addEntry', html: '<section class="entry" data-index="1">second</section>' });
   assert.equal(doc.getElementById('empty'), null);
   const texts = () => [...doc.querySelectorAll('.entry')].map((e) => e.textContent);
-  assert.deepEqual(texts(), ['second', 'first']);
+  assert.deepEqual(texts(), ['first', 'second']);
   send(dom, { command: 'replaceEntry', index: 0, html: '<section class="entry" data-index="0">first, applied</section>' });
-  assert.deepEqual(texts(), ['second', 'first, applied']);
-  send(dom, { command: 'status', text: 'Ready' });
-  assert.equal(doc.getElementById('status-line')?.textContent, 'Ready');
+  assert.deepEqual(texts(), ['first, applied', 'second']);
 });
 
-test('Clear history and the Copy buttons post their messages', () => {
+// UX-9: the newest answer shows from its request, and stays so when the view is
+// resized and text above it rewraps, until the user scrolls. jsdom has no layout,
+// so the entry's position, the scroll and the resize are played by hand.
+test('the newest answer stays at the top through a resize, until the user scrolls', () => {
+  const entry = (prompt: string): QueryResult => ({ response: 'r', cwd: '/w', timestamp: 0, prompt, model: 'm' });
+  let top = 300;
+  let scrollTop = 0;
+  const resized: (() => void)[] = [];
+  const { dom, doc } = loadSidebar([entry('first'), entry('second')], undefined, {}, (window) => {
+    const entries = window.document.querySelectorAll('.entry');
+    Object.defineProperty(entries[entries.length - 1], 'offsetTop', { get: () => top });
+    Object.defineProperty(window.document.getElementById('transcript'), 'scrollTop', {
+      get: () => scrollTop,
+      set: (value: number) => (scrollTop = value),
+    });
+    Object.assign(window, {
+      ResizeObserver: class {
+        constructor(callback: () => void) {
+          resized.push(callback);
+        }
+        observe() {}
+      },
+    });
+  });
+  assert.equal(scrollTop, 292, 'opens at the newest request');
+
+  top = 340;
+  resized.forEach((callback) => callback());
+  assert.equal(scrollTop, 332, 'a resize keeps it at the top');
+
+  scrollTop = 100;
+  doc.getElementById('transcript')!.dispatchEvent(new dom.window.Event('scroll'));
+  top = 400;
+  resized.forEach((callback) => callback());
+  assert.equal(scrollTop, 100, 'after the user scrolls, a resize leaves the scroll alone');
+});
+
+test('the Copy button posts its message', () => {
   const entry: QueryResult = { response: 'r', cwd: '/w', timestamp: 0, prompt: 'p', model: 'm' };
   const { doc, posted } = loadSidebar([entry]);
-  (doc.getElementById('clear-history') as HTMLButtonElement).click();
   (doc.querySelector('.entry .copy') as HTMLButtonElement).click();
-  assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'clearHistory' }, { command: 'copy', index: 0 }]));
+  assert.equal(JSON.stringify(posted), JSON.stringify([{ command: 'copy', index: 0 }]));
 });
 
-test('the model field offers installed models and keeps the extension in step', () => {
+// UX-9: the empty transcript offers requests to start from; one fills the composer, unsent.
+test('an example request fills the composer without sending it', () => {
   const { dom, doc, posted } = loadSidebar();
-  const send = (data: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data }));
-  send({ command: 'models', names: ['phi4-mini:3.8b', XSS_NAME, 42] });
-  const options = [...doc.querySelectorAll('#model-options option')].map((o) => (o as HTMLOptionElement).value);
-  assert.deepEqual(options, ['phi4-mini:3.8b', XSS_NAME], 'names become option values, never HTML');
-  assert.equal(doc.querySelectorAll('#model-options img').length, 0);
+  const examples = [...doc.querySelectorAll('#empty button.example')] as HTMLButtonElement[];
+  assert.equal(examples.length, 3);
+  examples[2].click();
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
+  assert.equal(prompt.value, "Create a file hello.py that prints 'Hello, world!'");
+  assert.equal(doc.activeElement, prompt);
+  assert.equal(posted.length, 0, 'nothing is sent until Run');
+  assert.ok(dom);
+});
 
-  const model = doc.getElementById('model') as HTMLInputElement;
+// ADR-0027: the model label opens VS Code's picker, which offers only installed models.
+test('the model label opens the picker and shows the model chosen there', () => {
+  const { dom, doc, posted } = loadSidebar([], undefined, { model: 'qwen3:4b' });
+  const label = doc.getElementById('model-button') as HTMLButtonElement;
   const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
   prompt.value = 'half-typed question';
-  send({ command: 'model', model: 'qwen2.5-coder:3b' });
-  assert.equal(model.value, 'qwen2.5-coder:3b');
+  label.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ command: 'selectModel' }]);
+  send(dom, { command: 'model', model: XSS_NAME });
+  assert.equal(label.textContent, XSS_NAME, 'set as text, never HTML');
+  assert.equal(label.getAttribute('aria-label'), `Model: ${XSS_NAME}. Choose an installed model`);
+  assert.equal(doc.querySelectorAll('#model-button img').length, 0);
   assert.equal(prompt.value, 'half-typed question', 'a model chosen in the picker leaves the prompt alone');
+});
 
-  model.value = 'llama3.2';
-  model.dispatchEvent(new dom.window.Event('change'));
-  doc.getElementById('choose-model')?.dispatchEvent(new dom.window.MouseEvent('click'));
-  assert.deepEqual(JSON.parse(JSON.stringify(posted.slice(-2))), [{ command: 'setModel', model: 'llama3.2' }, { command: 'selectModel' }]);
+// UX-1: Check again's result shows on its card, not in a status line.
+test('a note on a card is set as text and announced', () => {
+  const failed: QueryResult = { response: '', outcome: 'failed', error: 'Cannot reach Ollama at http://127.0.0.1:11434.', cwd: '/w', timestamp: 0, prompt: 'p', model: 'm' };
+  const { dom, doc } = loadSidebar([failed]);
+  send(dom, { command: 'outcomeNote', index: 0, text: XSS_NAME });
+  send(dom, { command: 'outcomeNote', index: 0, text: 'Ollama is still not reachable.' });
+  const notes = doc.querySelectorAll('.entry .outcome .outcome-note');
+  assert.equal(notes.length, 1, 'the note is updated, not repeated');
+  assert.equal(notes[0].textContent, 'Ollama is still not reachable.');
+  assert.equal(doc.getElementById('announcer')?.textContent, 'Ollama is still not reachable.');
+  assert.equal(doc.querySelectorAll('.entry img').length, 0);
+  send(dom, { command: 'outcomeNote', index: 7, text: 'no such entry' });
 });
 
 // UX-1: a failed or stopped run stays in the history, with the next step for its kind.

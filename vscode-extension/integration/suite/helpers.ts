@@ -89,3 +89,30 @@ export async function answering<T>(
     window.showWarningMessage = original;
   }
 }
+
+/**
+ * Runs `work` with the mock model playing `replies`, then puts back the
+ * script the other tests share. The agent reads its script at each request.
+ */
+export async function withMockScript<T>(replies: unknown[], work: () => Promise<T>): Promise<T> {
+  const scriptPath = process.env.LCA_MOCK_SCRIPT;
+  assert.ok(scriptPath, 'runTests.ts gives the mock model a script');
+  const original = fs.readFileSync(scriptPath, 'utf8');
+  fs.writeFileSync(scriptPath, JSON.stringify(replies));
+  try {
+    return await work();
+  } finally {
+    fs.writeFileSync(scriptPath, original);
+  }
+}
+
+/** Runs `work` with a user setting of the extension changed, then puts it back. */
+export async function withSetting<T>(key: string, value: unknown, work: () => Promise<T>): Promise<T> {
+  const config = vscode.workspace.getConfiguration('localCodeAssistant');
+  await config.update(key, value, vscode.ConfigurationTarget.Global);
+  try {
+    return await work();
+  } finally {
+    await config.update(key, undefined, vscode.ConfigurationTarget.Global);
+  }
+}

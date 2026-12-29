@@ -22,17 +22,25 @@ Open the repository root in VS Code and press `F5`. That compiles the extension 
 - **Local Code Assistant: Use Selection**: send the selected code with an instruction.
 - **Local Code Assistant: Open History Panel**: show the sidebar.
 - **Local Code Assistant: Choose Model**: pick one of the models Ollama has installed.
+- **Local Code Assistant: Clear History** and **Local Code Assistant: Stop the Request**, also in the sidebar's title bar.
 
 The extension starts when you open its sidebar or run one of its commands, not when VS Code starts.
 
 ## The sidebar
 
-The sidebar has:
+The sidebar is a transcript, with the composer pinned below it ([ADR-0027](adr/0027-composer-at-the-bottom.md)):
 
-- A prompt.
-- A Context field for `@` references and notes.
-- Under **Model and settings**: the model, the tool-calling strategy and a temperature slider.
-- The **Ask | Edit** toggle, then **Run**.
+- **The transcript** holds each request and its answer, labelled **Request** and **Answer**, oldest first. It opens at the newest request, shown from its start, and an answer that arrives is shown the same way. If the view is resized, that request stays at the top until you scroll. A request in progress is the last entry.
+- **With no history**, the transcript offers three example requests. Clicking one puts it in the prompt without sending it.
+- **The composer** holds:
+  - the prompt, which grows as you type
+  - the Context field, for `@` references and notes
+  - the **Ask | Edit** toggle
+  - the model's name, which opens the model picker
+  - **Run**
+- **The view's title bar** has **Stop** while a request runs, and **Clear History**.
+
+**Each request starts fresh.** The agent sees neither earlier requests nor their answers. That is on purpose: on a laptop CPU, every extra token in the prompt adds time ([ADR-0004](adr/0004-token-budget.md)). The prompt's placeholder says so. To build on an earlier answer, add the files it changed with `@`.
 
 Its colours come from your VS Code theme, so light, dark and high-contrast themes all work.
 
@@ -54,7 +62,7 @@ Each workspace keeps its own mode, so Ask chosen in one project does not stop an
 
 <img src="images/timeline/01-running.png" alt="The sidebar during a request: Working, 0:06, Running python3 -m pytest -q, with rows for List, Read math_ops.py, Read missing.py marked failed, and Run python3 -m pytest -q" width="300"> <img src="images/timeline/03-failed-card.png" alt="Two failed requests in the history: one says Ollama cannot be reached, with Check again and Run again; the other stopped after 10 steps, with Run again and Edit prompt" width="300">
 
-**Stop** ends the request within a second. There is no time limit, and one request runs at a time. While the sidebar is visible, VS Code's progress bar runs on the view; when it is hidden, a notification shows the progress, with **Cancel**, and says how the request ended.
+**Stop** ends the request within a second. It is in the request's header, in the view's title bar, and in the Command Palette as **Local Code Assistant: Stop the Request**. There is no time limit, and one request runs at a time. While the sidebar is visible, VS Code's progress bar runs on the view; when it is hidden, a notification shows the progress, with **Cancel**, and says how the request ended.
 
 **Every request stays in the history**, whether it answered, failed or was stopped. Its actions are kept under **N actions**, collapsed. The summary names the commands it ran or refused, such as **4 actions, 1 command run**.
 
@@ -79,7 +87,7 @@ Under each request is its time, how long it took and its number of steps. **Deta
 
 Each workspace keeps its own history, so one project's prompts and answers never show in another's sidebar. The model and the other settings are shared by every window ([ADR-0015](adr/0015-history-per-workspace.md)).
 
-**Clear history** removes all answers in this workspace, after asking.
+**Clear History**, in the view's title bar and the Command Palette, removes all answers in this workspace, after asking.
 
 ## Reviewing changes
 
@@ -110,7 +118,7 @@ The status bar item on the right shows Ollama and the model the next request wil
 | `⚠ name` | Ollama does not have this model. The tooltip gives the `ollama pull` command. The extension never downloads a model. |
 | `Ollama offline` | Ollama does not answer. The tooltip says why, such as `ECONNREFUSED`. |
 
-Click it, or **Choose…** next to the sidebar's model field, to choose from the installed models. The list shows each model's size, parameters and quantization, and which one is loaded. The model field also suggests installed models as you type. The choice applies to the next requests and is remembered. It does not change the `localCodeAssistant.model` setting.
+Click it, or the model's name beside **Run** in the sidebar, to choose from the installed models. The list shows each model's size, parameters and quantization, and which one is loaded. A model that is not installed cannot be chosen. The choice applies to the next requests and is remembered. It does not change the `localCodeAssistant.model` setting.
 
 The extension checks Ollama in these cases:
 
@@ -141,11 +149,14 @@ The extension contributes these settings (`File → Preferences → Settings →
 | Setting | Description |
 | --- | --- |
 | `localCodeAssistant.pythonPath` | A Python with the `lca` package installed: the one `lca doctor` shows, or a clone's `.venv/bin/python` after `uv sync`. Default: `${env:LOCAL_CODE_ASSISTANT_PYTHON\|python3}` |
-| `localCodeAssistant.model` | The Ollama model, unless the sidebar chooses another. Default: `qwen3:4b` |
-| `localCodeAssistant.toolCalling` | `constrained` (default) or `native`: how the model calls tools ([ADR-0002](adr/0002-constrained-json-tool-calling.md)) |
+| `localCodeAssistant.model` | The Ollama model, unless another installed model is chosen with **Choose Model**. Default: `qwen3:4b` |
+| `localCodeAssistant.toolCalling` | Advanced: `constrained` (default) or `native`, how the model calls tools. Keep `constrained`: `native` is unreliable with small models ([ADR-0002](adr/0002-constrained-json-tool-calling.md), [ADR-0012](adr/0012-one-local-model-qwen3.md)) |
+| `localCodeAssistant.temperature` | Advanced: the model's temperature, from 0 to 1. Default: `0.1`, the only value the evaluation measures ([evals](evals/README.md)) |
 | `localCodeAssistant.workingDirectory` | The folder the agent works in and may change. Default: the first workspace folder |
 | `localCodeAssistant.allowCommands` | Let the agent ask to run programs such as `pytest`, `git` or `npm`. Each command needs your approval. Default: off |
 | `localCodeAssistant.ollamaUrl` | The Ollama server, such as `http://127.0.0.1:11434`. Empty, the default, uses `OLLAMA_HOST`, then `http://127.0.0.1:11434`, as the agent does |
+
+Versions before 0.3 chose tool calling and the temperature in the sidebar. If you had changed either there, the extension says once which value it no longer uses, with **Open Settings**. It does not write your settings for you ([ADR-0027](adr/0027-composer-at-the-bottom.md)).
 
 `pythonPath`, `workingDirectory`, `allowCommands` and `ollamaUrl` are machine-scoped: set them in your user settings, because a workspace's `.vscode/settings.json` cannot change them. A repository you open therefore cannot choose which program the extension runs, or turn commands on. Changing one of these settings, or the workspace folders, restarts the agent. The extension is also disabled in untrusted workspaces (Restricted Mode).
 
@@ -172,6 +183,7 @@ npm run test:integration  # the extension inside a real VS Code
 - review, Apply with undo, Reject and conflicts
 - `@` search following file changes
 - the model picker
+- the temperature and tool-calling settings, and Clear History
 
 The agent is the real `python -m lca serve --stdio` with `LCA_MOCK_MODEL=1`. `LCA_MOCK_SCRIPT` names a JSON file of replies for the mock to play in order, so a test can make it propose changes. The status bar and the picker talk to a stub Ollama API on a free port. Set `VSCODE_VERSION` to test another version: CI runs 1.85.0 and stable under `xvfb-run`. Locally the test window opens on your screen. The runner is a few lines in `integration/suite/harness.ts` rather than mocha: the current mocha releases fail `npm audit` or are ESM-only.
 

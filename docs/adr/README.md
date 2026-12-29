@@ -30,3 +30,4 @@ Each record explains one significant decision: its context, what was decided, th
 | [0024](0024-ask-and-edit-modes.md) | Ask and Edit modes, with Ask set by the user as the gate's lock | Accepted | 12b |
 | [0025](0025-report-a-change-not-saved.md) | Count a change VS Code did not save as applied, and say it is not saved | Accepted | 12b follow-up |
 | [0026](0026-keep-command-answers-in-the-timeline.md) | Keep the command dialog modal, and record each answer in the run's timeline | Accepted | 12c |
+| [0027](0027-composer-at-the-bottom.md) | Pin the composer below the transcript, and keep developer settings in settings.json | Accepted | 11a |
