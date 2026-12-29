@@ -1,12 +1,11 @@
 // ADR-0026 in a real VS Code: the command dialog names the step and the
 // request that asked, and the run's timeline keeps the user's answer.
 import * as assert from 'assert';
-import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { TimelineStep } from '../../src/lib/timeline';
 import { QueryResult } from '../../src/lib/types';
 import { test } from './harness';
-import { answering } from './helpers';
+import { answering, withMockScript, withSetting } from './helpers';
 
 const PROMPT = 'Check which git is installed';
 
@@ -16,25 +15,9 @@ const COMMAND_SCRIPT = [
   { action: 'final_answer', answer: 'Checked git.' },
 ];
 
-/**
- * Runs `work` with commands allowed and the mock model playing
- * {@link COMMAND_SCRIPT}, then puts back the setting and the other tests'
- * script. The agent reads its script at each request, and restarts when the
- * setting changes.
- */
-async function withCommandScript<T>(work: () => Promise<T>): Promise<T> {
-  const scriptPath = process.env.LCA_MOCK_SCRIPT;
-  assert.ok(scriptPath, 'runTests.ts gives the mock model a script');
-  const original = fs.readFileSync(scriptPath, 'utf8');
-  const config = vscode.workspace.getConfiguration('localCodeAssistant');
-  fs.writeFileSync(scriptPath, JSON.stringify(COMMAND_SCRIPT));
-  await config.update('allowCommands', true, vscode.ConfigurationTarget.Global);
-  try {
-    return await work();
-  } finally {
-    await config.update('allowCommands', undefined, vscode.ConfigurationTarget.Global);
-    fs.writeFileSync(scriptPath, original);
-  }
+/** Runs `work` with commands allowed and the mock model playing {@link COMMAND_SCRIPT}. */
+function withCommandScript<T>(work: () => Promise<T>): Promise<T> {
+  return withSetting('allowCommands', true, () => withMockScript(COMMAND_SCRIPT, work));
 }
 
 function commandRow(result: QueryResult | undefined): TimelineStep {
