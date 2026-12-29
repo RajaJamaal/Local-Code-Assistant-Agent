@@ -80,7 +80,7 @@ Open the repository root in VS Code and press `F5`. An Extension Development Hos
 
 - Form state is kept with `vscode.setState` while the sidebar is hidden, and restored from the extension when it opens.
 - The extension sends rendered entries (`addEntry`, `replaceEntry`, `setEntries`) and status lines. The webview never re-renders the whole page.
-- Typing `@` in the Context field posts `searchFiles`. The extension answers with `fileMatches`, and only the latest answer is shown.
+- Typing `@` in the prompt posts `searchFiles`. The extension answers with `fileMatches`, and only the latest answer is shown. The chosen path becomes a chip in the page's own state; the selection's chip is the extension's, which keeps the copy of its text (ADR-0028).
 - While a request runs, a live section shows the prompt, a clock, the current action, a row per action and the streamed answer, with a Stop button. Run is disabled until the request ends. The extension posts each row (`live` messages), and the webview builds every node with `textContent`.
 - Every request becomes a history entry. A failed or stopped one ends with a card whose buttons post `outcomeAction`.
 - Screen readers hear milestones from one hidden `role="status"` element. Nothing else is a live region.
