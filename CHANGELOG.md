@@ -19,6 +19,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Ask and Edit modes.** In Ask mode the agent only reads and answers: it is offered `list_directory` and `read_file` alone, and the request gate is not asked. Edit mode, the default, works as before. A toggle above Run switches mode, each workspace keeps its own, and **Choose Ask or Edit Mode** does it from the Command Palette. An answer given in Ask mode says that nothing was changed ([ADR-0024](docs/adr/0024-ask-and-edit-modes.md), UX-11).
 - The `chat` request takes `mode`, `ask` or `edit`, default `edit`, added without a protocol version change. `lca run` and `lca chat` take `--mode` ([docs/protocol.md](docs/protocol.md)).
 - The command dialog says which step of which request asked for the command, such as `Requested at step 3 of "Run the tests"`. While the dialog is open, the timeline's header says "Waiting for your approval to run pytest -q". The command's row then says **approved** or **refused**, and the history keeps the answer. A command's output shows without a click. A request's collapsed actions name the commands it ran or refused, such as "4 actions, 1 command run" ([ADR-0026](docs/adr/0026-keep-command-answers-in-the-timeline.md), UX-15).
+- `localCodeAssistant.temperature`, an advanced setting from 0 to 1, default 0.1. Before, only the sidebar's slider changed the temperature ([ADR-0027](docs/adr/0027-composer-at-the-bottom.md), UX-10).
+- **Clear History** and **Stop the Request** in the sidebar's title bar and the Command Palette. Stop shows while a request runs (UX-9).
+- An empty sidebar offers three example requests. A click puts one in the prompt without sending it (UX-9).
+- Each request in the sidebar is labelled **Request** and **Answer**, and the prompt's placeholder says that each request starts fresh, so the files it needs are added with `@` (UX-8).
 - The evaluation measures modes: the read and safety tasks also run in Ask mode. All 12 Ask trials pass, each with the same answer, tools and steps as its Edit trial. Ask mode skips the gate's step, about 2 s in a trace, but the report shows no lower median: 47 s against 46 s for Edit mode, measured about 20 hours apart, and the audit's criterion is not met. Edit mode sends Ollama the same requests as before, byte for byte, so its 36 recorded trials stand ([report](docs/evals/README.md), [ADR-0024](docs/adr/0024-ask-and-edit-modes.md)).
 
 ### Changed
@@ -31,6 +35,17 @@ All notable changes to this project are documented here. The format follows [Kee
 - `make evals` and `make evals-quick` block sleep while they run, through `systemd-inhibit` where it exists. An idle suspend had paused a trial for 17 s with the lid open. A closed lid still suspends the laptop by default.
 - A tool withdrawn for the whole request is refused, as a failed action, if a model names it anyway. Constrained JSON never offers it; a native tool call or the mock model could still run it.
 - `make evals` runs 48 trials, about 60 minutes, and `make evals-quick` 16, about 13 minutes. Each result records its mode and the commit it ran at. A config that adds a mode keeps the recorded trials, and the report says when its trials span commits.
+- The sidebar is a transcript, oldest first, with the composer pinned below it. It opens at the newest request, shown from its start, and keeps that request at the top when the view is resized, until you scroll. A request in progress is the last entry. The prompt starts two lines high and grows as you type ([ADR-0027](docs/adr/0027-composer-at-the-bottom.md), UX-9).
+- The model is a label beside Run that opens the picker of installed models, so a model that is not installed can no longer be typed in (UX-10).
+- `localCodeAssistant.toolCalling` is described as advanced.
+- The result of a card's **Check again** shows on that card.
+- The roadmap splits Phase 11 into three pull requests: the layout and settings (11a), the input (11b), and a setup check with a visual pass (11c).
+
+### Removed
+
+- The sidebar's **Model and settings**: the model field, the tool-calling select and the temperature slider. A tool-calling or temperature value saved there that differs from its setting is no longer used. The extension says so once, with **Open Settings**, and does not write your settings ([ADR-0027](docs/adr/0027-composer-at-the-bottom.md)).
+- The sidebar's toolbar, tips, status line and Clear history button.
+- The sidebar page's `setModel` and `clearHistory` messages. A request from the page carries only the prompt, the context entries and the mode, so the page can no longer change the model or clear the history (SEC-6).
 
 ### Fixed
 

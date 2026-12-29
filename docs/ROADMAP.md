@@ -112,6 +112,7 @@ Each is recorded as an Architecture Decision Record (ADR) in `docs/adr/` in the 
 | 0024 | Ask and Edit modes, with Ask set by the user as the gate's lock | The user could not ask for an answer that changes nothing, and every question paid for the gate's model call | 12b |
 | 0025 | Count a change VS Code did not save as applied, and say it is not saved | A refused save left the change marked applied while the agent read the old file from disk | 12b follow-up |
 | 0026 | Keep the command dialog modal, and record each answer in the run's timeline | The dialog did not say which request asked, and a refused command showed as failed | 12c |
+| 0027 | Pin the composer below the transcript, and keep developer settings in settings.json | The answers sat below the fold, and three sidebar controls could each break a request | 11a |
 
 ## Phases
 
@@ -417,20 +418,20 @@ As delivered:
 3. **Phase 12: review and modes** (UX-3, UX-5, UX-11, UX-15). The [UX audit](audit/2026-12-17-ux-audit.md#proposed-phases) has its acceptance criteria. Decided 2026-12-26: three pull requests, in this order, each merged before the next starts:
    - **12a, `feat/ux-change-review`** (UX-3, UX-5): proposals that survive a reload, and a change-set card with diff stats, the remaining problems and an undo, with "Next proposed file" in the diff editor. History per workspace, the other half of UX-3, shipped in `fix/history-per-workspace`. The multi-file diff editor (`vscode.changes`) is left for later: whether it works at 1.85 without an experimental setting is unverified ([ADR-0023](adr/0023-keep-proposals-across-reloads.md)).
    - **12b, `feat/ux-ask-edit-modes`** (UX-11): Ask (read-only) and Edit modes. Edit mode is shown to be unchanged by its requests to Ollama, and Ask mode is measured with the real model (see the decision log). Outcome: Ask mode answers as Edit mode does, trial for trial, but the report shows no lower median, so the audit's timing criterion is not met ([ADR-0024](adr/0024-ask-and-edit-modes.md)). Merged in #41. Decided 2026-12-27: the timing is accepted as measured. Follow-ups: #42 fixed a flaky integration test, and #43 (`fix/apply-unsaved`) says when VS Code did not save an applied change ([ADR-0025](adr/0025-report-a-change-not-saved.md)). Both merged.
-   - **12c, `feat/ux-command-transcript`** (UX-15): commands kept in the transcript. The dialog says which step of which request asked for a command. While it is open, the header waits with the user. The command's row records whether the user approved or refused it, and the history keeps the answer. A command's output shows without a click, and the history's summary names the commands run and refused ([ADR-0026](adr/0026-keep-command-answers-in-the-timeline.md)).
-4. **Phase 11: `feat/ux-composer`** (UX-6, UX-7, UX-8, UX-9, UX-10). The composer:
-   - pinned at the bottom, with chips for files and for an explicitly added selection
-   - Enter to send, keybindings and menus
-   - says that each request starts fresh
-   - the model chosen only from installed ones, and developer settings moved to settings.json
+   - **12c, `feat/ux-command-transcript`** (UX-15): commands kept in the transcript. The dialog says which step of which request asked for a command. While it is open, the header waits with the user. The command's row records whether the user approved or refused it, and the history keeps the answer. A command's output shows without a click, and the history's summary names the commands run and refused ([ADR-0026](adr/0026-keep-command-answers-in-the-timeline.md)). Merged in #44.
+4. **Phase 11: the composer** (UX-6, UX-7, UX-8, UX-9, UX-10, and UX-12 and UX-14 from Phase 13). Decided 2026-12-29: three pull requests, in this order, each merged before the next starts:
+   - **11a, `feat/ux-composer-layout`** (UX-9, UX-10, the wording half of UX-8): the transcript oldest first with the composer pinned below it, example requests in the empty view, Clear History and Stop in the view's title bar, the model chosen from installed ones by a label beside Run, and tool calling and the temperature as advanced settings. The placeholder says that each request starts fresh ([ADR-0027](adr/0027-composer-at-the-bottom.md)).
+   - **11b, `feat/ux-composer-input`** (UX-6, UX-7): chips for files and for an explicitly added selection, Enter to send, keybindings and menus, and a warning before sending while an applied file is unsaved (the follow-up of #43). Measured with `make evals-quick`, since the selection is no longer sent implicitly.
+   - **11c, `feat/ux-onboarding`** (UX-12, UX-14): a setup check through `lca doctor --json`, a walkthrough that downloads nothing, and the visual pass with new screenshots.
 
-**Phase 13: `feat/ux-onboarding`** (UX-12, UX-14) is not a phase of its own. A new user's first request still ends in a card asking for `pythonPath`. Its setup check, its walkthrough and its visual pass fold into Phases 11 and 12, as each is scoped.
+**Phase 13: `feat/ux-onboarding`** (UX-12, UX-14) is not a phase of its own. A new user's first request still ends in a card asking for `pythonPath`. Its setup check, its walkthrough and its visual pass are 11c.
 
 **Still open, for the maintainer:**
 - when to publish beyond GitHub Releases: the VS Code Marketplace, Open VSX or PyPI. Not before the maintainer finds the project refined enough (decided 2026-12-20). Each needs an account in the maintainer's name, and the Marketplace a real publisher ID; `package.json` says `local-dev`.
 
 Decided:
 
+- 2026-12-29: after #44 merged, the maintainer asked for Phase 11's scope, then delegated it ("Deeply analyze your response. and then go on with the next best steps"). Phase 11 ships as three pull requests: the layout and settings (11a), the input (11b), and the setup check with the visual pass (11c). The temperature becomes an advanced setting, since the approved plan moves developer settings to settings.json. Values the sidebar saved are not copied into the user's settings, unlike the audit's suggestion: the extension says once which it no longer uses (ADR-0027). Follow up, the other half of UX-8, is left out: it would add up to 600 tokens to a prompt, up to about 50 s on the test laptop, and needs its own measurement. 11b's keybindings avoid Ctrl+Alt+L, which locks the screen on several Linux desktops.
 - 2026-12-27: after #43 merged, the maintainer approved 12c's scope. The dialog says which step of which request asked for a command. The timeline shows the command with Approved or Refused and the first lines of its output. That row stays in the history. The maintainer approved deleting the merged branches of #42 and #43.
 - 2026-12-27: after #41 and #42 merged, the maintainer accepted 12b's timing as measured, so the two modes are not timed again in one session. When VS Code does not save a file that Apply or Undo apply changed, the change counts as applied, or undone, and a warning says the file is not saved. The other choice was to treat it as not applied (ADR-0025). The maintainer approved deleting the merged branch of #41.
 - 2026-12-27: 12b is measured. Edit mode sends Ollama the same requests as `main`, byte for byte, in all 36 trials, so its recorded trials stand. All 12 Ask-mode trials pass, each with the same answer, tools and steps as its Edit trial. The audit's criterion of a lower median is not met: 47 s against 46 s on the same tasks, measured about 20 hours apart, a difference within the variation between two runs. A trace run back to back shows Ask mode saving the gate's step, about 2 s per request. Whether to accept that, or to time both modes in one session, is the maintainer's call at review ([ADR-0024](adr/0024-ask-and-edit-modes.md)).
@@ -483,4 +484,5 @@ Decided:
 | 12b | `feat/ux-ask-edit-modes` | [#41](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/41) | Merged |
 | 12b follow-up | `test/integration-reset` | [#42](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/42) | Merged |
 | 12b follow-up | `fix/apply-unsaved` | [#43](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/43) | Merged |
-| 12c | `feat/ux-command-transcript` | [#44](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/44) | In review |
+| 12c | `feat/ux-command-transcript` | [#44](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/44) | Merged |
+| 11a | `feat/ux-composer-layout` | | In review |
