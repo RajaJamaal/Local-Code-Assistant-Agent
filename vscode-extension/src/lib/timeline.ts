@@ -2,6 +2,9 @@
  * A run as a timeline (ADR-0016): one row per action, and the current action
  * for the header, built from the `chat/event` stream the agent already sends.
  *
+ * A command's row also records the user's answer to its approval dialog, and
+ * the header says when the run waits for that answer (ADR-0026).
+ *
  * Every label and detail here is text from the model or from files. The
  * webview sets it with `textContent`, and the history renderer escapes it (SEC-3).
  */
@@ -19,6 +22,11 @@ export interface TimelineStep {
   detail?: string;
   /** True when the action failed. */
   failed?: boolean;
+  /**
+   * The user's answer to a command's approval dialog (ADR-0026). A refused
+   * command is not marked failed: it never ran.
+   */
+  approval?: 'approved' | 'refused';
 }
 
 /** One model call: the request gate (step 0) or an agent step. */
@@ -71,17 +79,18 @@ const TOOLS: Record<string, { kind: StepKind; row: string; doing: string }> = {
   run_command: { kind: 'command', row: 'Run', doing: 'Running' },
 };
 
-function toolCall(name: string, args: unknown): { step: TimelineStep; action: string } {
+function toolCall(name: string, args: unknown): { step: TimelineStep; action: string; target: string } {
   const argument = mainArgument(args);
   const tool = TOOLS[name];
   if (!tool) {
     const label = shorten(`${name}${argument ? ` ${argument}` : ''}`);
-    return { step: { kind: 'tool', label }, action: `Using ${label}` };
+    return { step: { kind: 'tool', label }, action: `Using ${label}`, target: argument };
   }
   const target = argument || (tool.kind === 'list' ? '.' : '');
   return {
     step: { kind: tool.kind, label: `${tool.row} ${target}`.trim() },
     action: `${tool.doing} ${target}`.trim(),
+    target,
   };
 }
 
@@ -92,10 +101,20 @@ export class Timeline {
   action = FIRST_ACTION;
   /** The row of the latest tool call, which its `tool_result` completes. */
   private pendingCall: number | undefined;
+  /** That call's agent step, and its main argument, such as the command it runs. */
+  private pendingStepNumber: number | undefined;
+  private pendingTarget = '';
+  /** The command row whose approval the user is being asked for. */
+  private asked: number | undefined;
 
   /** The agent's model steps, without the request gate. */
   get modelSteps(): number {
     return this.timings.filter((t) => t.step > 0).length;
+  }
+
+  /** The agent step that made the latest tool call, until its result: the dialog says "Requested at step 3". */
+  get pendingStep(): number | undefined {
+    return this.pendingCall === undefined ? undefined : this.pendingStepNumber;
   }
 
   apply(event: ChatEventParams): TimelineUpdate | undefined {
@@ -110,8 +129,10 @@ export class Timeline {
         });
         return this.setAction(THINKING);
       case 'tool_call': {
-        const { step, action } = toolCall(String(data.name), data.args);
+        const { step, action, target } = toolCall(String(data.name), data.args);
         this.pendingCall = this.steps.push(step) - 1;
+        this.pendingStepNumber = event.step;
+        this.pendingTarget = target;
         this.action = action;
         return { step: { index: this.pendingCall, step }, action };
       }
@@ -120,8 +141,11 @@ export class Timeline {
         this.pendingCall = undefined;
         if (index === undefined) return this.setAction(THINKING);
         const step = this.steps[index];
-        if (data.ok === false) step.failed = true;
-        if (typeof data.output === 'string' && data.output) step.detail = data.output.slice(0, MAX_DETAIL_CHARS);
+        // A refused command never ran: its row says "refused", and the agent's error would only repeat it.
+        if (step.approval !== 'refused') {
+          if (data.ok === false) step.failed = true;
+          if (typeof data.output === 'string' && data.output) step.detail = data.output.slice(0, MAX_DETAIL_CHARS);
+        }
         this.action = THINKING;
         return { step: { index, step }, action: THINKING };
       }
@@ -144,6 +168,33 @@ export class Timeline {
   /** The answer has started streaming. */
   writing(): TimelineUpdate | undefined {
     return this.setAction(WRITING);
+  }
+
+  /**
+   * The agent asks to run the command of the latest row, and waits: the
+   * header says so until the user answers. Nothing changes unless that row
+   * is a command still waiting for its result.
+   */
+  asking(): TimelineUpdate | undefined {
+    const index = this.pendingCall;
+    if (index === undefined || this.steps[index].kind !== 'command') return undefined;
+    this.asked = index;
+    return this.setAction(`Waiting for your approval to run ${this.pendingTarget}`);
+  }
+
+  /**
+   * The user answered the dialog that {@link asking} announced: the row
+   * records the answer. A row that already has its result is left as it
+   * is: a run stopped while the dialog was open has refused it already.
+   */
+  answered(approved: boolean): TimelineUpdate | undefined {
+    const index = this.asked;
+    this.asked = undefined;
+    if (index === undefined || index !== this.pendingCall) return undefined;
+    const step = this.steps[index];
+    step.approval = approved ? 'approved' : 'refused';
+    this.action = approved ? `Running ${this.pendingTarget}` : THINKING;
+    return { step: { index, step }, action: this.action };
   }
 
   private setAction(action: string): TimelineUpdate | undefined {

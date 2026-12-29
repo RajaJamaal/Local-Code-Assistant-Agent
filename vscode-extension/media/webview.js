@@ -356,6 +356,13 @@
     label.className = 'step-label';
     label.textContent = String(step.label);
     const parts = [label];
+    // A command's row says whether the user approved it (ADR-0026).
+    if (step.approval === 'approved' || step.approval === 'refused') {
+      const answer = document.createElement('span');
+      answer.className = 'step-' + step.approval;
+      answer.textContent = step.approval;
+      parts.push(document.createTextNode(' '), answer);
+    }
     if (step.failed) {
       const mark = document.createElement('span');
       mark.className = 'step-failed';
@@ -364,6 +371,8 @@
     }
     if (typeof step.detail === 'string' && step.detail) {
       const details = document.createElement('details');
+      // What a command printed shows without a click (UX-15).
+      details.open = kind === 'command';
       const summary = document.createElement('summary');
       parts.forEach(function (part) { summary.appendChild(part); });
       const pre = document.createElement('pre');

@@ -249,6 +249,31 @@ test('commands run only after the user approves them', async () => {
   });
 });
 
+test("a chat's own approver is asked in place of the client's", async () => {
+  const process = new FakeProcess((message, p) => {
+    if (message.method === 'chat') {
+      p.send({ method: 'approval/requested', params: { chatId: message.id, approvalId: 'a1', kind: 'command', command: ['git', 'push'], cwd: '/w' } });
+    } else if (message.method === 'approval/respond') {
+      p.reply(message.id, {});
+      p.reply(p.received.find((m) => m.method === 'chat')?.id, chatResult());
+    } else defaultServer(message, p);
+  });
+  const { client, approvals } = setup({ processes: [process] });
+  const asked: string[][] = [];
+  await client.chat(
+    { prompt: 'push it' },
+    {
+      approve: async (request) => {
+        asked.push(request.command);
+        return false;
+      },
+    }
+  );
+  assert.deepEqual(asked, [['git', 'push']]);
+  assert.equal(approvals.length, 0, "the client's approver is not asked");
+  assert.deepEqual(process.received.find((m) => m.method === 'approval/respond')?.params, { approvalId: 'a1', approved: false });
+});
+
 test('a failing or unknown approval is a refusal', async () => {
   const process = new FakeProcess((message, p) => {
     if (message.method === 'chat') {

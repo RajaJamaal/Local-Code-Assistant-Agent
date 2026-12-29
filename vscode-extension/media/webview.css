@@ -226,6 +226,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .step-retry, .step-context { font-style: italic; }
 .step.failed { border-left-color: var(--vscode-errorForeground); }
 .step-failed { color: var(--vscode-errorForeground); }
+.step-approved, .step-refused { font-style: italic; }
 .step-detail {
   margin: 0.2rem 0;
   padding: 0.3rem;

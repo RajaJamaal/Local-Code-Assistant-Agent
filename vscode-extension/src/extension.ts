@@ -12,7 +12,7 @@ import { modelPicks, resolveOllamaUrl } from './lib/ollama';
 import { EXCLUDE_GLOB } from './lib/pathIndex';
 import { resolveInsideRoot } from './lib/paths';
 import { ApprovalRequestedParams, ChatEventParams, Strategy } from './lib/protocol';
-import { formatCommand } from './lib/quote';
+import { approvalDetail, CommandOrigin } from './lib/quote';
 import { loadState as readState, reconcileChanges, saveState } from './lib/state';
 import { Timeline, TimelineStep, TimelineUpdate } from './lib/timeline';
 import { FormMessage, FormState, isMode, Mode, QueryResult, STRATEGIES } from './lib/types';
@@ -265,16 +265,14 @@ function asStrategy(value: string | undefined): Strategy | undefined {
   return (STRATEGIES as readonly string[]).includes(value ?? '') ? (value as Strategy) : undefined;
 }
 
-/** Ask before the agent runs a command (ADR-0008). Only an explicit Run approves it. */
-async function approveCommand(request: ApprovalRequestedParams): Promise<boolean> {
+/**
+ * Ask before the agent runs a command (ADR-0008). Only an explicit Run
+ * approves it. `origin` names the request and the step that asked (ADR-0026).
+ */
+async function approveCommand(request: ApprovalRequestedParams, origin?: CommandOrigin): Promise<boolean> {
   const choice = await vscode.window.showWarningMessage(
     'The Local Code Assistant wants to run a command.',
-    {
-      modal: true,
-      detail:
-        `${formatCommand(request.command)}\n\nIn: ${request.cwd}\n\n` +
-        'It runs with your permissions, without a shell. Choose Run only if you know what it does.'
-    },
+    { modal: true, detail: approvalDetail(request.command, request.cwd, origin) },
     'Run'
   );
   return choice === 'Run';
@@ -314,6 +312,8 @@ async function resetAgent(output: vscode.OutputChannel, reason: string): Promise
 interface QueryCallbacks {
   onEvent(event: ChatEventParams): void;
   onText(delta: string): void;
+  /** Ask the user about a command this request wants to run. */
+  approve(request: ApprovalRequestedParams): Promise<boolean>;
 }
 
 /** What one request runs with: the folder, the model, the mode and the context entries. */
@@ -384,7 +384,8 @@ async function runQuery(
         const line = describeEvent(event);
         if (line) output.appendLine(line);
         callbacks.onEvent(event);
-      }
+      },
+      approve: callbacks.approve
     },
     signal
   );
@@ -523,20 +524,31 @@ async function runWithProgress(
         : { location: vscode.ProgressLocation.Notification, title, cancellable: true },
       (progress, token) => {
         token.onCancellationRequested(() => controller.abort());
+        const report = (update: TimelineUpdate | undefined) => {
+          if (update?.action && !inView) progress.report({ message: update.action });
+          show(update);
+        };
         return runQuery(
           query,
           settings,
           output,
           controller.signal,
           {
-            onEvent: (event) => {
-              const update = timeline.apply(event);
-              if (update?.action && !inView) progress.report({ message: update.action });
-              show(update);
-            },
+            onEvent: (event) => report(timeline.apply(event)),
             onText: (delta) => {
               show(timeline.writing());
               chatViewProvider?.liveText(delta);
+            },
+            // The header waits with the user, and the command's row keeps the answer (ADR-0026).
+            approve: async (request) => {
+              report(timeline.asking());
+              let approved = false;
+              try {
+                approved = await approveCommand(request, { prompt: query, step: timeline.pendingStep });
+              } finally {
+                report(timeline.answered(approved));
+              }
+              return approved;
             }
           },
           includeSelection

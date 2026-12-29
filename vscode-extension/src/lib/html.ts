@@ -236,18 +236,30 @@ export function formatDuration(seconds: number): string {
 
 const STEP_KINDS = new Set(['list', 'read', 'edit', 'write', 'command', 'tool', 'retry', 'context']);
 
-/** The run's actions, one row each; a row with output expands to show it (UX-2). */
+/** The user's answer to a command, as its row shows it; anything else saved in history shows nothing. */
+function approvalOf(step: TimelineStep): 'approved' | 'refused' | undefined {
+  return step.approval === 'approved' || step.approval === 'refused' ? step.approval : undefined;
+}
+
+/**
+ * The run's actions, one row each; a row with output expands to show it (UX-2).
+ * A command's row says whether the user approved it, and shows what it
+ * printed without a click (UX-15, ADR-0026).
+ */
 export function renderTimeline(steps: readonly TimelineStep[]): string {
   const rows = steps
     .filter((step) => step && typeof step.label === 'string')
     .map((step) => {
       const kind = STEP_KINDS.has(step.kind) ? step.kind : 'tool';
       const failed = step.failed ? ' failed' : '';
+      const approval = approvalOf(step);
+      const answer = approval ? ` <span class="step-${approval}">${approval}</span>` : '';
       const mark = step.failed ? ' <span class="step-failed">failed</span>' : '';
-      const label = `<span class="step-label">${escapeHtml(step.label)}</span>${mark}`;
+      const label = `<span class="step-label">${escapeHtml(step.label)}</span>${answer}${mark}`;
+      const open = kind === 'command' ? ' open' : '';
       const body =
         typeof step.detail === 'string' && step.detail
-          ? `<details><summary>${label}</summary><pre class="step-detail">${escapeHtml(step.detail)}</pre></details>`
+          ? `<details${open}><summary>${label}</summary><pre class="step-detail">${escapeHtml(step.detail)}</pre></details>`
           : label;
       return `<li class="step step-${kind}${failed}">${body}</li>`;
     })
@@ -295,6 +307,18 @@ function renderDetails(entry: QueryResult): string {
   return `<details class="run-details"><summary>Details</summary><dl>${rows}</dl></details>`;
 }
 
+/** The summary of a run's collapsed actions, which names the commands it ran or refused: "4 actions, 1 command run". */
+export function actionsSummary(steps: readonly TimelineStep[]): string {
+  const count = `${steps.length} ${steps.length === 1 ? 'action' : 'actions'}`;
+  const commands = (n: number) => `${n} ${n === 1 ? 'command' : 'commands'}`;
+  const run = steps.filter((step) => step && approvalOf(step) === 'approved').length;
+  const refused = steps.filter((step) => step && approvalOf(step) === 'refused').length;
+  if (run && refused) return `${count}, ${commands(run)} run, ${refused} refused`;
+  if (run) return `${count}, ${commands(run)} run`;
+  if (refused) return `${count}, ${commands(refused)} refused`;
+  return count;
+}
+
 function shortened(text: string, max: number): string {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
@@ -326,7 +350,7 @@ export function renderEntry(entry: QueryResult, index: number, canUndo: CanUndo 
   const duration = typeof entry.elapsedSeconds === 'number' ? formatDuration(entry.elapsedSeconds) : '';
   const steps = Array.isArray(entry.timeline) ? entry.timeline : [];
   const timeline = steps.length
-    ? `<details class="run-steps"><summary>${steps.length} ${steps.length === 1 ? 'action' : 'actions'}</summary>${renderTimeline(steps)}</details>`
+    ? `<details class="run-steps"><summary>${escapeHtml(actionsSummary(steps))}</summary>${renderTimeline(steps)}</details>`
     : '';
   const askNote = outcome === 'answered' && entry.mode === 'ask' ? `<p class="mode-note">${escapeHtml(ASK_NOTE)}</p>` : '';
   const body =

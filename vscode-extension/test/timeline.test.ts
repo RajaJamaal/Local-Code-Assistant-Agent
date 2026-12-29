@@ -68,3 +68,51 @@ test('a tool output is kept to the length the agent sends, and a stray result ch
   timeline.apply(event('tool_result', { name: 'read_file', ok: true, output: 'y'.repeat(2000) }));
   assert.equal(timeline.steps[0].detail?.length, MAX_DETAIL_CHARS);
 });
+
+// ADR-0026: a command's row keeps the user's answer, and the header waits with the user.
+test('an approved command waits in the header, then keeps its answer and what it printed', () => {
+  const timeline = new Timeline();
+  timeline.apply(event('tool_call', { name: 'run_command', args: { program: 'pytest', arguments: ['-q'] } }, 3));
+  assert.equal(timeline.pendingStep, 3, 'the step that asked, for the dialog');
+  assert.deepEqual(timeline.asking(), { action: 'Waiting for your approval to run pytest -q' });
+  assert.deepEqual(timeline.answered(true), {
+    step: { index: 0, step: { kind: 'command', label: 'Run pytest -q', approval: 'approved' } },
+    action: 'Running pytest -q',
+  });
+  const output = "Command ['pytest', '-q'] succeeded:\n2 passed";
+  timeline.apply(event('tool_result', { name: 'run_command', ok: true, output }, 3));
+  assert.deepEqual(timeline.steps[0], { kind: 'command', label: 'Run pytest -q', approval: 'approved', detail: output });
+  assert.equal(timeline.pendingStep, undefined, 'no call waits once its result is in');
+});
+
+test("a refused command is not marked failed, and the agent's error is not repeated", () => {
+  const timeline = new Timeline();
+  timeline.apply(event('tool_call', { name: 'run_command', args: { program: 'git', arguments: ['push'] } }));
+  timeline.asking();
+  assert.deepEqual(timeline.answered(false), {
+    step: { index: 0, step: { kind: 'command', label: 'Run git push', approval: 'refused' } },
+    action: 'Thinking',
+  });
+  timeline.apply(
+    event('tool_result', { name: 'run_command', ok: false, output: "Error: the user did not approve running ['git', 'push']." })
+  );
+  assert.deepEqual(timeline.steps[0], { kind: 'command', label: 'Run git push', approval: 'refused' });
+});
+
+test('only a command still waiting for its result is asked about, or takes an answer', () => {
+  const timeline = new Timeline();
+  assert.equal(timeline.asking(), undefined, 'no call yet');
+  timeline.apply(event('tool_call', { name: 'read_file', args: { file_path: 'a.py' } }));
+  assert.equal(timeline.asking(), undefined, 'not a command');
+  assert.equal(timeline.answered(true), undefined);
+  assert.equal(timeline.steps[0].approval, undefined);
+
+  // A run stopped while the dialog is open: the agent refuses the command, then the user answers.
+  timeline.apply(event('tool_call', { name: 'run_command', args: { program: 'pytest' } }, 2));
+  assert.ok(timeline.asking());
+  timeline.apply(event('tool_result', { name: 'run_command', ok: false, output: "Error: the user did not approve running ['pytest']." }, 2));
+  assert.equal(timeline.answered(true), undefined);
+  assert.equal(timeline.steps[1].approval, undefined, 'the finished row is left as it is');
+  assert.equal(timeline.steps[1].failed, true);
+  assert.equal(timeline.action, 'Thinking');
+});
