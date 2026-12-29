@@ -485,4 +485,4 @@ Decided:
 | 12b follow-up | `test/integration-reset` | [#42](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/42) | Merged |
 | 12b follow-up | `fix/apply-unsaved` | [#43](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/43) | Merged |
 | 12c | `feat/ux-command-transcript` | [#44](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/44) | Merged |
-| 11a | `feat/ux-composer-layout` | | In review |
+| 11a | `feat/ux-composer-layout` | [#45](https://github.com/RajaJamaal/Local-Code-Assistant-Agent/pull/45) | In review |
