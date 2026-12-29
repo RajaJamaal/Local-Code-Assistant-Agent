@@ -201,7 +201,9 @@ test('the live view shows the prompt, a row per action and the streamed answer',
 
 test('the header shows the elapsed time and the current action', async () => {
   const { dom, doc } = loadSidebar();
-  live(dom, { state: 'start', prompt: 'p', startedAt: Date.now() - 42_000, action: 'Reading the request' });
+  // Half a second into the 42nd second: the tick is timed by the monotonic
+  // clock but shows Date.now(), so a whole second can read as 999 ms.
+  live(dom, { state: 'start', prompt: 'p', startedAt: Date.now() - 42_500, action: 'Reading the request' });
   assert.equal(doc.getElementById('live-clock')?.textContent, '0:42', 'counted from the start of the run');
   assert.equal(doc.getElementById('live-action')?.textContent, 'Reading the request');
   live(dom, { state: 'action', text: 'Reading math_ops.py' });
