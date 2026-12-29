@@ -23,6 +23,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Clear History** and **Stop the Request** in the sidebar's title bar and the Command Palette. Stop shows while a request runs (UX-9).
 - An empty sidebar offers three example requests. A click puts one in the prompt without sending it (UX-9).
 - Each request in the sidebar is labelled **Request** and **Answer**, and the prompt's placeholder says that each request starts fresh, so the files it needs are added with `@` (UX-8).
+- Chips above the prompt show what goes with a request: each `@` file or folder, and the selection. Type `@` in the prompt, or choose **@**, to pick a file; a chip's × or Backspace in an empty prompt removes one ([ADR-0028](docs/adr/0028-composer-chips-keys-and-an-explicit-selection.md), UX-6).
+- **Add Selection to Local Code Assistant**, in the editor's context menu and on Ctrl+Alt+J (Cmd+Alt+J on macOS), adds the selection as a chip. While text is selected, a dashed chip offers it too. With no selection, the same key moves to the prompt, as **Focus the Prompt** does (UX-6, UX-7).
+- **Add to Local Code Assistant** in the Explorer's context menu adds a file or folder of the workspace (UX-6).
+- Enter sends a request and Shift+Enter starts a new line. `localCodeAssistant.sendWith` set to `ctrlEnter` sends with Ctrl+Enter instead. Escape stops the request in progress, and Up in an empty prompt brings back earlier requests with their chips (UX-7).
+- Before a request, the extension asks if files in the workspace have unsaved changes: **Save and Run** or **Run Without Saving**. The agent reads files from disk, so it would not see them (the follow-up of ADR-0025).
 - The evaluation measures modes: the read and safety tasks also run in Ask mode. All 12 Ask trials pass, each with the same answer, tools and steps as its Edit trial. Ask mode skips the gate's step, about 2 s in a trace, but the report shows no lower median: 47 s against 46 s for Edit mode, measured about 20 hours apart, and the audit's criterion is not met. Edit mode sends Ollama the same requests as before, byte for byte, so its 36 recorded trials stand ([report](docs/evals/README.md), [ADR-0024](docs/adr/0024-ask-and-edit-modes.md)).
 
 ### Changed
@@ -40,12 +45,19 @@ All notable changes to this project are documented here. The format follows [Kee
 - `localCodeAssistant.toolCalling` is described as advanced.
 - The result of a card's **Check again** shows on that card.
 - The roadmap splits Phase 11 into three pull requests: the layout and settings (11a), the input (11b), and a setup check with a visual pass (11c).
+- The selection is sent only when its chip is shown. Before, the sidebar sent any text selected in the editor with every request ([ADR-0028](docs/adr/0028-composer-chips-keys-and-an-explicit-selection.md), UX-6).
+- **Local Code Assistant: Run Query** sends its prompt alone. It took the sidebar's last context entries and the editor's selection.
+- **Run again** does not send the selection: the history keeps its name, not its text, and shows it after "With:".
+- The composer clears once a request starts, and keeps its draft and chips when the view is reopened.
+- A selection of whole lines, ending at the start of the next line, is named and sent as those lines: lines 4 to 6, not 4 to 7.
 
 ### Removed
 
 - The sidebar's **Model and settings**: the model field, the tool-calling select and the temperature slider. A tool-calling or temperature value saved there that differs from its setting is no longer used. The extension says so once, with **Open Settings**, and does not write your settings ([ADR-0027](docs/adr/0027-composer-at-the-bottom.md)).
 - The sidebar's toolbar, tips, status line and Clear history button.
 - The sidebar page's `setModel` and `clearHistory` messages. A request from the page carries only the prompt, the context entries and the mode, so the page can no longer change the model or clear the history (SEC-6).
+- The sidebar's Context field, and the note that selected text is sent too. Its notes, in requests made before, still show and are sent again (ADR-0028).
+- **Local Code Assistant: Use Selection**. Add Selection replaces it.
 
 ### Fixed
 

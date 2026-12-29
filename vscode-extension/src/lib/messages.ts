@@ -20,7 +20,8 @@ export type WebviewMessage =
   | { command: 'outcomeAction'; action: OutcomeAction; index: number }
   | { command: 'searchFiles'; query: string; requestId: number }
   | { command: 'selectModel' }
-  | { command: 'setMode'; mode: Mode };
+  | { command: 'setMode'; mode: Mode }
+  | { command: 'addSelection' | 'removeSelection' };
 
 export const LIMITS = {
   promptChars: 32_000,
@@ -55,17 +56,23 @@ function isContexts(value: unknown): value is string[] {
   );
 }
 
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
 /**
- * The form: the prompt, the context entries and the mode. The model, tool
- * calling and the temperature are not the sidebar's to send (ADR-0027): a
- * field it does not know is dropped.
+ * The form: the prompt, the context entries, the mode, and whether the
+ * selection's chip was shown. The selection's text is not the page's to send:
+ * the extension keeps the copy the user added (ADR-0028). The model, tool
+ * calling and the temperature are not the sidebar's to send either
+ * (ADR-0027): a field it does not know is dropped.
  */
 function parseForm(data: unknown): FormMessage | undefined {
   if (!isObject(data)) return undefined;
-  const { prompt, contexts, mode } = data;
+  const { prompt, contexts, mode, selection } = data;
   if (typeof prompt !== 'string' || prompt.length > LIMITS.promptChars) return undefined;
-  if (!optional(contexts, isContexts) || !optional(mode, isMode)) return undefined;
-  return { prompt, contexts, mode };
+  if (!optional(contexts, isContexts) || !optional(mode, isMode) || !optional(selection, isBoolean)) return undefined;
+  return { prompt, contexts, mode, selection };
 }
 
 /** Returns the message if it is well formed, otherwise undefined. */
@@ -79,7 +86,9 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'stop':
       return { command: 'stop' };
     case 'selectModel':
-      return { command: 'selectModel' };
+    case 'addSelection':
+    case 'removeSelection':
+      return { command: raw.command };
     case 'setMode':
       return isMode(raw.mode) ? { command: 'setMode', mode: raw.mode } : undefined;
     case 'reviewChange':

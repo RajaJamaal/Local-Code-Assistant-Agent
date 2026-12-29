@@ -21,6 +21,8 @@ export interface QueryResult {
   timestamp: number;
   prompt: string;
   contexts?: string[];
+  /** The selection sent with the request, as its chip named it (`a.py#4-6`); its text is not kept (ADR-0028). */
+  selection?: string;
   /** The tool-calling strategy; missing in history saved before 0.2. */
   strategy?: string;
   /** The request's mode; missing in history saved before 0.3, when every request was in Edit mode. */
@@ -49,6 +51,8 @@ export interface FormMessage {
   prompt: string;
   contexts?: string[];
   mode?: Mode;
+  /** Whether the composer showed the selection's chip, so the selection the user added goes too (ADR-0028). */
+  selection?: boolean;
 }
 
 export interface FormState {
@@ -72,6 +76,14 @@ export type Mode = (typeof MODES)[number];
 
 export function isMode(value: unknown): value is Mode {
   return value === 'ask' || value === 'edit';
+}
+
+/** Which key sends the composer's prompt: Enter, or Ctrl+Enter (Cmd+Enter on macOS) (ADR-0028). */
+export const SEND_KEYS = ['enter', 'ctrlEnter'] as const;
+export type SendWith = (typeof SEND_KEYS)[number];
+
+export function isSendWith(value: unknown): value is SendWith {
+  return value === 'enter' || value === 'ctrlEnter';
 }
 
 /** How the model calls tools: `lca run --strategy` (see docs/adr/0002). */

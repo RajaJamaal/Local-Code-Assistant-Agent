@@ -10,8 +10,10 @@
   const byId = function (id) { return document.getElementById(id); };
   const form = byId('assistant-form');
   const promptEl = byId('prompt');
-  const contextEl = byId('context');
+  const chipsEl = byId('chips');
   const dropdownEl = byId('context-dropdown');
+  const keysEl = byId('prompt-keys');
+  const addFileBtn = byId('add-file');
   const transcriptEl = byId('transcript');
   const responsesEl = byId('responses');
   const liveEl = byId('live');
@@ -27,7 +29,9 @@
   const modeInputs = Array.prototype.slice.call(document.querySelectorAll('input[name="mode"]'));
   const modeHint = byId('mode-hint');
 
-  // Form state, kept by VS Code while the sidebar is hidden.
+  // The extension checks these limits too (lib/messages.ts).
+  const MAX_CONTEXTS = 50;
+  const MAX_CONTEXT_CHARS = 1000;
 
   // Ask or Edit (ADR-0024): the checked radio button, Edit if none is.
   function readMode() {
@@ -40,38 +44,46 @@
     if (modeHint) modeHint.textContent = modeHint.getAttribute(mode === 'ask' ? 'data-ask' : 'data-edit') || '';
   }
 
-  // The model and the tool-calling and temperature settings are not part of
-  // the form (ADR-0027): the model label opens VS Code's picker.
-  function readFormState() {
-    const rawContext = contextEl ? contextEl.value : '';
-    return {
-      prompt: promptEl ? promptEl.value : '',
-      contexts: rawContext.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
-      mode: readMode()
-    };
+  function cleanContexts(list) {
+    if (!Array.isArray(list)) return [];
+    const kept = [];
+    list.forEach(function (entry) {
+      const text = typeof entry === 'string' ? entry.trim() : '';
+      if (text && text.length <= MAX_CONTEXT_CHARS && !kept.includes(text) && kept.length < MAX_CONTEXTS) kept.push(text);
+    });
+    return kept;
   }
 
-  let state = vscode.getState() || readFormState();
+  // The form's state, kept by VS Code while the sidebar is hidden: the prompt,
+  // the context entries on the chips, and the mode (ADR-0028). The model, tool
+  // calling and the temperature are not part of it (ADR-0027). The selection's
+  // chip is the extension's to say: it keeps the copy the user added.
+  const saved = vscode.getState() || {};
+  let state = {
+    prompt: typeof saved.prompt === 'string' ? saved.prompt : promptEl ? promptEl.value : '',
+    contexts: cleanContexts(saved.contexts),
+    mode: saved.mode === 'ask' || saved.mode === 'edit' ? saved.mode : readMode()
+  };
+  let selection = { attached: null, available: null };
+  let sendWith = form && form.getAttribute('data-send-with') === 'ctrlEnter' ? 'ctrlEnter' : 'enter';
 
-  function applyStateToForm() {
-    if (promptEl) promptEl.value = state.prompt || '';
-    const contexts = Array.isArray(state.contexts) ? state.contexts : state.context ? [state.context] : [];
-    if (contextEl) contextEl.value = contexts.join(', ');
-    showMode(state.mode === 'ask' ? 'ask' : 'edit');
-    if (state.prompt) fitPrompt();
-  }
-
-  function saveStateFromForm() {
-    state = { ...state, ...readFormState() };
+  function saveState() {
+    state.prompt = promptEl ? promptEl.value : '';
+    state.mode = readMode();
     vscode.setState(state);
   }
 
-  applyStateToForm();
-  if (promptEl) promptEl.addEventListener('input', saveStateFromForm);
+  function applyStateToForm() {
+    if (promptEl) promptEl.value = state.prompt || '';
+    showMode(state.mode === 'ask' ? 'ask' : 'edit');
+    renderChips();
+    fitPrompt();
+  }
+
   // The extension keeps the mode for this workspace as soon as it changes.
   modeInputs.forEach(function (input) {
     input.addEventListener('change', function () {
-      saveStateFromForm();
+      saveState();
       showMode(state.mode);
       vscode.postMessage({ command: 'setMode', mode: state.mode });
     });
@@ -89,6 +101,17 @@
     if (!modelBtn) return;
     modelBtn.textContent = model;
     modelBtn.setAttribute('aria-label', 'Model: ' + model + '. Choose an installed model');
+  }
+
+  // Which key sends the prompt (the sendWith setting), said to screen readers
+  // and in the Run button's tooltip.
+  function showSendWith(value) {
+    sendWith = value === 'ctrlEnter' ? 'ctrlEnter' : 'enter';
+    if (form) form.setAttribute('data-send-with', sendWith);
+    if (!keysEl) return;
+    const keys = keysEl.getAttribute(sendWith === 'ctrlEnter' ? 'data-ctrl-enter' : 'data-enter') || '';
+    keysEl.textContent = keys + ' ' + (keysEl.getAttribute('data-help') || '');
+    if (runBtn) runBtn.title = keys;
   }
 
   // Where the transcript scrolls (UX-9). A finished answer shows from its
@@ -145,30 +168,109 @@
     promptEl.style.height = 'auto';
     promptEl.style.height = promptEl.scrollHeight + 2 + 'px';
   }
-  if (promptEl) promptEl.addEventListener('input', fitPrompt);
 
-  // @ suggestions. The extension searches the whole workspace (BUG-7) and
-  // only the answer to the latest search is shown. Paths are names anyone
-  // who controls the repository can choose: built with textContent, never as
-  // HTML (SEC-3).
+  // The chips (ADR-0028): what goes with the request besides the prompt. One
+  // per context entry, an `@` file or folder (or a note kept by an older
+  // request), then the selection the user added. While the editor has a
+  // selection that is not the one added, a dashed chip offers it. Names are
+  // set with textContent (SEC-3).
+  function chip(text, kind, removeLabel, onRemove) {
+    const item = document.createElement('li');
+    item.className = 'chip chip-' + kind;
+    const label = document.createElement('span');
+    label.className = 'chip-label';
+    label.textContent = text;
+    label.title = text;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'chip-remove';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', removeLabel);
+    remove.addEventListener('click', onRemove);
+    item.append(label, remove);
+    return item;
+  }
+
+  function renderChips() {
+    if (!chipsEl) return;
+    const items = state.contexts.map(function (entry, index) {
+      return chip(entry, entry.charAt(0) === '@' ? 'file' : 'note', 'Remove ' + entry, function () { removeContext(index); });
+    });
+    if (selection.attached) {
+      items.push(chip(selection.attached, 'selection', 'Remove the selection ' + selection.attached, removeSelection));
+    }
+    if (selection.available && selection.available !== selection.attached) {
+      const item = document.createElement('li');
+      const offer = document.createElement('button');
+      offer.type = 'button';
+      offer.id = 'add-selection';
+      offer.className = 'chip chip-offer';
+      offer.textContent = '+ ' + selection.available;
+      offer.title = 'Add the selection in the editor to the next request';
+      offer.setAttribute('aria-label', 'Add the selection ' + selection.available);
+      offer.addEventListener('click', function () {
+        vscode.postMessage({ command: 'addSelection' });
+      });
+      item.appendChild(offer);
+      items.push(item);
+    }
+    chipsEl.replaceChildren.apply(chipsEl, items);
+    chipsEl.classList.toggle('hidden', !items.length);
+  }
+
+  function addContexts(list) {
+    state.contexts = cleanContexts(state.contexts.concat(Array.isArray(list) ? list : []));
+    saveState();
+    renderChips();
+  }
+
+  function removeContext(index) {
+    state.contexts.splice(index, 1);
+    saveState();
+    renderChips();
+    if (promptEl) promptEl.focus();
+  }
+
+  function removeSelection() {
+    selection.attached = null;
+    renderChips();
+    vscode.postMessage({ command: 'removeSelection' });
+    if (promptEl) promptEl.focus();
+  }
+
+  // Backspace in an empty prompt removes the last chip.
+  function removeLastChip() {
+    if (selection.attached) removeSelection();
+    else if (state.contexts.length) removeContext(state.contexts.length - 1);
+    else return false;
+    return true;
+  }
+
+  applyStateToForm();
+
+  // @ suggestions. `@` typed in the prompt searches the whole workspace
+  // (BUG-7); only the answer to the latest search is shown, and the chosen
+  // path becomes a chip. Paths are names anyone who controls the repository
+  // can choose: built with textContent, never as HTML (SEC-3).
 
   let searchSeq = 0;
   let searchTimer;
   let activeIndex = -1;
 
-  function getFilterToken() {
-    const parts = (contextEl ? contextEl.value : '').split(',');
-    return parts[parts.length - 1].trim();
-  }
-
-  function setContexts(list) {
-    if (!contextEl) return;
-    contextEl.value = list.join(', ') + (list.length ? ', ' : '');
-    saveStateFromForm();
+  // The `@` being typed just before the caret: where it starts, and the text after it.
+  function mentionAtCaret() {
+    if (!promptEl || promptEl.selectionStart !== promptEl.selectionEnd) return null;
+    const before = promptEl.value.slice(0, promptEl.selectionStart);
+    const match = /(^|\s)@([^\s@]*)$/.exec(before);
+    return match ? { start: before.length - match[2].length - 1, query: match[2] } : null;
   }
 
   function suggestionItems() {
     return dropdownEl ? dropdownEl.querySelectorAll('.dropdown-item') : [];
+  }
+
+  function suggestionsOpen() {
+    return Boolean(dropdownEl && !dropdownEl.classList.contains('hidden') && suggestionItems().length);
   }
 
   function hideSuggestions() {
@@ -177,10 +279,7 @@
       dropdownEl.classList.add('hidden');
       dropdownEl.replaceChildren();
     }
-    if (contextEl) {
-      contextEl.setAttribute('aria-expanded', 'false');
-      contextEl.removeAttribute('aria-activedescendant');
-    }
+    if (promptEl) promptEl.removeAttribute('aria-activedescendant');
   }
 
   function setActive(index) {
@@ -192,21 +291,25 @@
       el.setAttribute('aria-selected', i === activeIndex ? 'true' : 'false');
     });
     const active = items[activeIndex];
-    if (contextEl) contextEl.setAttribute('aria-activedescendant', active.id);
+    if (promptEl) promptEl.setAttribute('aria-activedescendant', active.id);
     if (typeof active.scrollIntoView === 'function') active.scrollIntoView({ block: 'nearest' });
   }
 
-  // Replaces the reference being typed with the chosen one.
+  // Takes the `@` being typed out of the prompt, and adds the chosen path as a chip.
   function choose(path) {
-    if (!contextEl) return;
-    const parts = contextEl.value.split(',');
-    parts.pop();
-    const kept = parts.map(function (s) { return s.trim(); }).filter(Boolean);
-    const item = '@' + path;
-    if (!kept.includes(item)) kept.push(item);
-    setContexts(kept);
+    const mention = mentionAtCaret();
+    if (mention && promptEl) {
+      const value = promptEl.value;
+      let end = promptEl.selectionStart;
+      // One space is enough where the mention was.
+      if (value.charAt(mention.start - 1) === ' ' && value.charAt(end) === ' ') end++;
+      promptEl.value = value.slice(0, mention.start) + value.slice(end);
+      promptEl.selectionStart = promptEl.selectionEnd = mention.start;
+    }
     hideSuggestions();
-    contextEl.focus();
+    addContexts(['@' + path]);
+    fitPrompt();
+    if (promptEl) promptEl.focus();
   }
 
   // The path with its matched characters wrapped in <mark>.
@@ -237,7 +340,7 @@
   }
 
   function renderSuggestions(items) {
-    if (!dropdownEl || !contextEl) return;
+    if (!dropdownEl || !promptEl) return;
     hideSuggestions();
     items.forEach(function (item, i) {
       if (!item || typeof item.path !== 'string') return;
@@ -257,61 +360,190 @@
     });
     if (!suggestionItems().length) return;
     dropdownEl.classList.remove('hidden');
-    contextEl.setAttribute('aria-expanded', 'true');
     setActive(0);
   }
 
   function requestSuggestions() {
     clearTimeout(searchTimer);
-    const token = getFilterToken();
-    if (!token.startsWith('@')) {
+    const mention = mentionAtCaret();
+    if (!mention) {
       searchSeq++;
       hideSuggestions();
       return;
     }
     searchTimer = setTimeout(function () {
       searchSeq++;
-      vscode.postMessage({ command: 'searchFiles', query: token.slice(1), requestId: searchSeq });
+      vscode.postMessage({ command: 'searchFiles', query: mention.query, requestId: searchSeq });
     }, 60);
   }
 
-  if (contextEl) {
-    contextEl.addEventListener('input', function () {
-      saveStateFromForm();
+  // Up in an empty prompt brings back the transcript's requests, newest first,
+  // each with its chips; Down goes forward again, and past the newest, back
+  // to the chips that were there. Typing ends it (ADR-0028).
+  let recallIndex = -1;
+  let recallShown = '';
+  let draftContexts = [];
+
+  function entryContexts(entry) {
+    try {
+      return cleanContexts(JSON.parse(entry.getAttribute('data-contexts') || '[]'));
+    } catch {
+      return [];
+    }
+  }
+
+  function earlierRequests() {
+    const entries = responsesEl ? Array.prototype.slice.call(responsesEl.querySelectorAll('.entry[data-prompt]')) : [];
+    return entries.reverse().map(function (entry) {
+      return { prompt: entry.getAttribute('data-prompt') || '', contexts: entryContexts(entry) };
+    });
+  }
+
+  function recalling() {
+    return recallIndex >= 0 && Boolean(promptEl) && promptEl.value === recallShown;
+  }
+
+  function showRecalled(index, list) {
+    if (index < 0) {
+      recallIndex = -1;
+      promptEl.value = '';
+      state.contexts = draftContexts;
+    } else {
+      recallIndex = index;
+      recallShown = list[index].prompt;
+      promptEl.value = recallShown;
+      state.contexts = list[index].contexts.slice();
+    }
+    promptEl.selectionStart = promptEl.selectionEnd = promptEl.value.length;
+    fitPrompt();
+    saveState();
+    renderChips();
+  }
+
+  function recallOlder() {
+    if (!promptEl || (promptEl.value !== '' && !recalling())) return false;
+    const list = earlierRequests();
+    if (recallIndex + 1 >= list.length) return recalling();
+    if (recallIndex < 0) draftContexts = state.contexts.slice();
+    showRecalled(recallIndex + 1, list);
+    return true;
+  }
+
+  function recallNewer() {
+    if (!recalling()) return false;
+    showRecalled(recallIndex - 1, earlierRequests());
+    return true;
+  }
+
+  function running() {
+    return Boolean(liveEl) && !liveEl.classList.contains('hidden');
+  }
+
+  // Sends the prompt, its chips and the mode; whether the selection goes is
+  // the chip's to say. An empty prompt is not sent, nor one while a request runs.
+  function send() {
+    if (!promptEl) return;
+    if (running()) {
+      announce('A request is running. Escape stops it.');
+      return;
+    }
+    if (!promptEl.value.trim()) {
+      promptEl.focus();
+      return;
+    }
+    hideSuggestions();
+    saveState();
+    vscode.postMessage({
+      command: 'runQuery',
+      data: { prompt: state.prompt, contexts: state.contexts.slice(), mode: state.mode, selection: Boolean(selection.attached) }
+    });
+  }
+
+  // The request started: its prompt and chips are in the transcript now.
+  function clearComposer() {
+    if (!promptEl) return;
+    promptEl.value = '';
+    state.contexts = [];
+    recallIndex = -1;
+    hideSuggestions();
+    fitPrompt();
+    saveState();
+    renderChips();
+  }
+
+  if (promptEl) {
+    promptEl.addEventListener('input', function () {
+      fitPrompt();
+      saveState();
       requestSuggestions();
     });
-    contextEl.addEventListener('focus', requestSuggestions);
-    contextEl.addEventListener('blur', function () {
+    promptEl.addEventListener('click', requestSuggestions);
+    promptEl.addEventListener('blur', function () {
       setTimeout(hideSuggestions, 150);
     });
-    contextEl.addEventListener('keydown', function (evt) {
-      const items = suggestionItems();
-      if (!dropdownEl || dropdownEl.classList.contains('hidden') || !items.length) return;
-      if (evt.key === 'ArrowDown') {
-        evt.preventDefault();
-        setActive(activeIndex + 1);
-      } else if (evt.key === 'ArrowUp') {
-        evt.preventDefault();
-        setActive(activeIndex - 1);
-      } else if ((evt.key === 'Enter' || evt.key === 'Tab') && activeIndex >= 0) {
-        evt.preventDefault();
-        choose(items[activeIndex].dataset.path);
-      } else if (evt.key === 'Escape') {
-        evt.preventDefault();
-        hideSuggestions();
+    promptEl.addEventListener('keydown', function (evt) {
+      // An input method is still composing: its Enter is not ours.
+      if (evt.isComposing || evt.keyCode === 229) return;
+      if (suggestionsOpen()) {
+        if (evt.key === 'ArrowDown') {
+          evt.preventDefault();
+          setActive(activeIndex + 1);
+          return;
+        }
+        if (evt.key === 'ArrowUp') {
+          evt.preventDefault();
+          setActive(activeIndex - 1);
+          return;
+        }
+        if ((evt.key === 'Enter' || evt.key === 'Tab') && activeIndex >= 0) {
+          evt.preventDefault();
+          choose(suggestionItems()[activeIndex].dataset.path);
+          return;
+        }
+        if (evt.key === 'Escape') {
+          // Closes the list only; it does not stop a request.
+          evt.preventDefault();
+          hideSuggestions();
+          return;
+        }
       }
+      const modified = evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey;
+      if (evt.key === 'Enter' && !evt.shiftKey && !evt.altKey) {
+        if (evt.ctrlKey || evt.metaKey || sendWith === 'enter') {
+          evt.preventDefault();
+          send();
+        }
+      } else if (evt.key === 'ArrowUp' && !modified) {
+        if (recallOlder()) evt.preventDefault();
+      } else if (evt.key === 'ArrowDown' && !modified) {
+        if (recallNewer()) evt.preventDefault();
+      } else if (evt.key === 'Backspace' && !modified && promptEl.value === '') {
+        if (removeLastChip()) evt.preventDefault();
+      }
+    });
+  }
+
+  // The @ button starts a mention at the caret, as typing @ does.
+  if (addFileBtn && promptEl) {
+    addFileBtn.addEventListener('click', function () {
+      const value = promptEl.value;
+      const start = typeof promptEl.selectionStart === 'number' ? promptEl.selectionStart : value.length;
+      const end = typeof promptEl.selectionEnd === 'number' ? promptEl.selectionEnd : start;
+      const before = value.slice(0, start);
+      const insert = (before && !/\s$/.test(before) ? ' ' : '') + '@';
+      promptEl.value = before + insert + value.slice(end);
+      promptEl.focus();
+      promptEl.selectionStart = promptEl.selectionEnd = before.length + insert.length;
+      fitPrompt();
+      saveState();
+      requestSuggestions();
     });
   }
 
   if (form) {
     form.addEventListener('submit', function (event) {
       event.preventDefault();
-      saveStateFromForm();
-      const current = readFormState();
-      vscode.postMessage({
-        command: 'runQuery',
-        data: { prompt: current.prompt, contexts: current.contexts, mode: current.mode }
-      });
+      send();
     });
   }
 
@@ -433,12 +665,20 @@
     else if (message.state !== 'end' && following) scrollToEnd();
   }
 
-  if (stopBtn) {
-    stopBtn.addEventListener('click', function () {
-      stopBtn.disabled = true;
-      vscode.postMessage({ command: 'stop' });
-    });
+  function stopRequest() {
+    if (stopBtn) stopBtn.disabled = true;
+    vscode.postMessage({ command: 'stop' });
   }
+
+  if (stopBtn) stopBtn.addEventListener('click', stopRequest);
+
+  // Escape stops the request in progress, wherever the focus is in the
+  // sidebar, unless something nearer used it, as the file list does.
+  document.addEventListener('keydown', function (evt) {
+    if (evt.key !== 'Escape' || evt.defaultPrevented || !running()) return;
+    evt.preventDefault();
+    stopRequest();
+  });
 
   // The history. Entries come rendered from the extension; buttons in them
   // are handled here, by delegation, so new entries need no wiring.
@@ -475,7 +715,7 @@
         if (promptEl) {
           promptEl.value = button.textContent || '';
           fitPrompt();
-          saveStateFromForm();
+          saveState();
           promptEl.focus();
         }
       } else if (button.classList.contains('copy-code')) {
@@ -562,22 +802,46 @@
         return;
       }
       case 'setPrompt':
-        // Edit prompt: the run's prompt and context back in the form.
+        // Edit prompt: the run's prompt and chips back in the composer.
         if (typeof message.prompt === 'string' && promptEl) {
           promptEl.value = message.prompt;
-          if (contextEl) contextEl.value = Array.isArray(message.contexts) ? message.contexts.filter(function (c) { return typeof c === 'string'; }).join(', ') : '';
+          state.contexts = cleanContexts(message.contexts);
+          recallIndex = -1;
           fitPrompt();
-          saveStateFromForm();
+          saveState();
+          renderChips();
           promptEl.focus();
         }
         return;
       case 'hydrate':
+        // The model, the mode and the send key. The prompt and the chips are
+        // the sidebar's own state, so a hidden sidebar shown again keeps them.
         if (message.formState) {
           if (typeof message.formState.model === 'string' && message.formState.model) showModel(message.formState.model);
-          state = { ...state, ...message.formState };
-          vscode.setState(state);
-          applyStateToForm();
+          if (message.formState.mode === 'ask' || message.formState.mode === 'edit') showMode(message.formState.mode);
+          saveState();
         }
+        if (message.sendWith) showSendWith(message.sendWith);
+        return;
+      case 'sendWith':
+        showSendWith(message.value);
+        return;
+      case 'selection':
+        // The selection the user added, and the one the editor has now (ADR-0028).
+        selection = {
+          attached: typeof message.attached === 'string' && message.attached ? message.attached : null,
+          available: typeof message.available === 'string' && message.available ? message.available : null
+        };
+        renderChips();
+        return;
+      case 'addContexts':
+        addContexts(message.contexts);
+        return;
+      case 'focusPrompt':
+        if (promptEl) promptEl.focus();
+        return;
+      case 'sent':
+        clearComposer();
         return;
       case 'model':
         if (typeof message.model === 'string') showModel(message.model);
@@ -585,11 +849,11 @@
       case 'mode':
         if (message.mode === 'ask' || message.mode === 'edit') {
           showMode(message.mode);
-          saveStateFromForm();
+          saveState();
         }
         return;
       case 'fileMatches':
-        if (message.requestId === searchSeq && getFilterToken().startsWith('@')) {
+        if (message.requestId === searchSeq && mentionAtCaret()) {
           renderSuggestions(Array.isArray(message.items) ? message.items : []);
         }
         return;

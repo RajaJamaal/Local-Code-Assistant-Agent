@@ -47,9 +47,18 @@ test('a request from the sidebar carries no model, tool calling or temperature',
     data: { ...valid.data, model: '--context-stdin', strategy: 'native', temperature: 2, tipsVisible: false },
   });
   assert.ok(parsed && parsed.command === 'runQuery');
-  assert.deepEqual(parsed.data, { prompt: 'Hi', contexts: ['@a.py'], mode: 'edit' });
+  assert.deepEqual(parsed.data, { prompt: 'Hi', contexts: ['@a.py'], mode: 'edit', selection: undefined });
   assert.equal(parseWebviewMessage({ command: 'setModel', model: 'qwen2.5-coder:3b' }), undefined, 'only the picker sets the model');
   assert.equal(parseWebviewMessage({ command: 'clearHistory' }), undefined, 'Clear history is a command in the title bar');
+});
+
+// ADR-0028: the page says whether the selection's chip was shown; the text is the extension's copy.
+test('a request says whether the selection goes, and the page can add or remove it', () => {
+  const parsed = parseWebviewMessage({ ...valid, data: { ...valid.data, selection: true, selectionText: 'rm -rf /' } });
+  assert.ok(parsed && parsed.command === 'runQuery');
+  assert.deepEqual(parsed.data, { prompt: 'Hi', contexts: ['@a.py'], mode: 'edit', selection: true });
+  assert.deepEqual(parseWebviewMessage({ command: 'addSelection', text: 'x' }), { command: 'addSelection' });
+  assert.deepEqual(parseWebviewMessage({ command: 'removeSelection' }), { command: 'removeSelection' });
 });
 
 const invalid: Array<[string, unknown]> = [
@@ -73,6 +82,7 @@ const invalid: Array<[string, unknown]> = [
   ['mode to set that is not ask or edit', { command: 'setMode', mode: 'auto' }],
   ['mode to set missing', { command: 'setMode' }],
   ['request in an unknown mode', { ...valid, data: { ...valid.data, mode: 'bypass' } }],
+  ['selection that is not true or false', { ...valid, data: { ...valid.data, selection: 'a.py#1-3' } }],
   ['search query not a string', { command: 'searchFiles', query: 1, requestId: 1 }],
 ];
 

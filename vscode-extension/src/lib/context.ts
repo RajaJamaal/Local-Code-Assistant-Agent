@@ -1,10 +1,11 @@
 /**
  * The context sent with a task (the extension side of audit PERF-1).
  *
- * Only what the user asks for is sent: `@` files and folders, notes typed in
- * the Context field, and the current selection. Whole open editors are not
- * sent; the agent reads more through its tools, and trims what it gets to
- * its token budget (docs/adr/0004).
+ * Only what the user asks for is sent: the `@` files and folders on the
+ * composer's chips or in the prompt, notes kept by older history entries, and
+ * a selection the user added (ADR-0028). Whole open editors are not sent; the
+ * agent reads more through its tools, and trims what it gets to its token
+ * budget (docs/adr/0004).
  */
 
 /** Characters sent per file or selection; the agent's budget cuts further. */
@@ -23,6 +24,28 @@ export interface Selection {
   startLine: number;
   endLine: number;
   text: string;
+}
+
+/** A position as VS Code gives it: both counted from 0. */
+export interface Position {
+  line: number;
+  character: number;
+}
+
+/**
+ * The lines a selection covers, counted from 1. A selection that ends at the
+ * start of a line, as one made by selecting whole lines does, does not cover
+ * that line.
+ */
+export function selectedLines(start: Position, end: Position): { startLine: number; endLine: number } {
+  const last = end.character === 0 && end.line > start.line ? end.line - 1 : end.line;
+  return { startLine: start.line + 1, endLine: last + 1 };
+}
+
+/** How a selection's chip names it: `src/app.py#4-6`, or `src/app.py#4` for one line. */
+export function selectionLabel(selection: Pick<Selection, 'path' | 'startLine' | 'endLine'>): string {
+  const { path, startLine, endLine } = selection;
+  return `${path}#${startLine}${endLine > startLine ? `-${endLine}` : ''}`;
 }
 
 /**

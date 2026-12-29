@@ -19,7 +19,9 @@ npm run package:vsix                # optional: package for a local install
 Open the repository root in VS Code and press `F5`. That compiles the extension and starts an **Extension Development Host** on `examples/sample-workspace`, already pointed at this repository's `.venv` Python. In that window you can run:
 
 - **Local Code Assistant: Run Query**: type a task.
-- **Local Code Assistant: Use Selection**: send the selected code with an instruction.
+- **Add Selection to Local Code Assistant**: add the editor's selection to the next request. It is also in the editor's context menu, on Ctrl+Alt+J (Cmd+Alt+J on macOS).
+- **Add to Local Code Assistant**: add a file or folder to the next request, from the Explorer's context menu.
+- **Local Code Assistant: Focus the Prompt**: move to the prompt. Ctrl+Alt+J does this when no text is selected in the editor.
 - **Local Code Assistant: Open History Panel**: show the sidebar.
 - **Local Code Assistant: Choose Model**: pick one of the models Ollama has installed.
 - **Local Code Assistant: Clear History** and **Local Code Assistant: Stop the Request**, also in the sidebar's title bar.
@@ -33,9 +35,10 @@ The sidebar is a transcript, with the composer pinned below it ([ADR-0027](adr/0
 - **The transcript** holds each request and its answer, labelled **Request** and **Answer**, oldest first. It opens at the newest request, shown from its start, and an answer that arrives is shown the same way. If the view is resized, that request stays at the top until you scroll. A request in progress is the last entry.
 - **With no history**, the transcript offers three example requests. Clicking one puts it in the prompt without sending it.
 - **The composer** holds:
+  - the chips: the `@` files and folders, and the selection, that go with the request
   - the prompt, which grows as you type
-  - the Context field, for `@` references and notes
   - the **Ask | Edit** toggle
+  - **@**, which adds a file or folder
   - the model's name, which opens the model picker
   - **Run**
 - **The view's title bar** has **Stop** while a request runs, and **Clear History**.
@@ -44,6 +47,21 @@ The sidebar is a transcript, with the composer pinned below it ([ADR-0027](adr/0
 
 Its colours come from your VS Code theme, so light, dark and high-contrast themes all work.
 
+**Writing a request** ([ADR-0028](adr/0028-composer-chips-keys-and-an-explicit-selection.md)):
+
+- **Keys.**
+  - Enter sends, and Shift+Enter starts a new line. With `localCodeAssistant.sendWith` set to `ctrlEnter`, Ctrl+Enter (Cmd+Enter on macOS) sends and Enter starts a new line.
+  - In an empty prompt, Up brings back earlier requests with their chips, newest first, and Down goes forward again.
+  - Escape stops the request in progress.
+  - Ctrl+Alt+J (Cmd+Alt+J on macOS) adds the editor's selection when there is one, and otherwise moves to the prompt.
+- **Chips.** A chip's **×** removes it, and so does Backspace in an empty prompt, starting with the last chip. Once a request starts, its prompt and chips leave the composer for the transcript, where the request lists them after "With:".
+- **The selection is sent only when you add it.**
+  - While text is selected in the editor, a dashed chip such as `+ math_ops.py#4-6` offers it.
+  - A click on that chip adds it. So do **Add Selection to Local Code Assistant** in the editor's context menu, and Ctrl+Alt+J.
+  - The chip holds a copy of the text as it was when you added it.
+  - **Run again** does not send it again: the history keeps the chip's name, not the text.
+- **Unsaved files.** If files in the workspace have changes you have not saved, a request asks first: **Save and Run**, or **Run Without Saving**. The agent reads files from disk, so it would not see those changes.
+
 **Ask and Edit modes** ([ADR-0024](adr/0024-ask-and-edit-modes.md)). The toggle above Run says what the next request may do, with a one-line hint beside it:
 
 - **Edit**, the default: the agent may propose changes for you to review. A short first call decides whether your request asks for any; a greeting or a question cannot change files (ADR-0013).
@@ -51,7 +69,7 @@ Its colours come from your VS Code theme, so light, dark and high-contrast theme
 
 Each workspace keeps its own mode, so Ask chosen in one project does not stop another from proposing changes. **Local Code Assistant: Choose Ask or Edit Mode** switches it from the Command Palette. A request's **Details** name its mode, and **Run again** uses the same one.
 
-**`@` references.** Type `@` in the Context field to search every file and folder in the workspace. The search is fuzzy: `@extts` finds `src/extension.ts`, and matches in the file name rank first. The matched characters are highlighted. Use the arrow keys and Enter or Tab to pick, and Escape to close the list. The file list is built on the first search and follows files as they are created and deleted. It skips `.git`, `.vscode`, `.venv` and `node_modules`, and holds at most 50,000 files.
+**`@` references.** Type `@` in the prompt, or choose **@**, to search every file and folder in the workspace. The search is fuzzy: `@extts` finds `src/extension.ts`, and matches in the file name rank first. The matched characters are highlighted. Use the arrow keys and Enter or Tab to pick, and Escape to close the list. The file you pick becomes a chip, and the `@` you typed leaves the prompt. A file or folder can also be added from the Explorer's context menu. The file list is built on the first search and follows files as they are created and deleted. It skips `.git`, `.vscode`, `.venv` and `node_modules`, and holds at most 50,000 files.
 
 **While a request runs**, the sidebar shows it as a timeline ([ADR-0016](adr/0016-show-a-run-as-a-timeline.md)):
 
@@ -79,7 +97,7 @@ Each workspace keeps its own mode, so Ask chosen in one project does not stop an
 
 - **A stopped request** says after how many steps, with **Run again** and **Edit prompt**.
 
-**Run again** sends the same prompt, context entries and settings. It does not add the editor's current selection. **Edit prompt** puts the prompt and its context entries back in the form.
+**Run again** sends the same prompt, chips and settings, without the selection. **Edit prompt** puts the prompt and its chips back in the composer.
 
 Under each request is its time, how long it took and its number of steps. **Details** shows the model, the tool-calling strategy, the temperature, the tokens read and written, and how long each model call took.
 
@@ -136,9 +154,11 @@ To install the extension for everyday use, run `make package-extension` from the
 ## What is sent to the agent
 
 - The prompt.
-- Each `@` file or folder named in the prompt or the Context field. A Context entry that starts with `@` is one reference, so file names with spaces work there.
-- Notes typed in the Context field without an `@`.
-- The selection in the active editor, if there is one.
+- Each `@` file or folder on a chip or named in the prompt. A chip is one reference, so file names with spaces work there. In the prompt, a reference ends at the first space.
+- The selection, only when its chip is shown.
+- For a request made before 0.3, run again: the notes it kept with its context.
+
+**Local Code Assistant: Run Query** sends its prompt alone, without the composer's chips or the selection.
 
 Open editors are not sent: on a laptop CPU the model reads about 14 prompt tokens per second, so a whole file costs minutes. The agent reads files itself when it needs them, and cuts what it receives to its token budget ([ADR-0004](adr/0004-token-budget.md)).
 
@@ -151,6 +171,7 @@ The extension contributes these settings (`File → Preferences → Settings →
 | `localCodeAssistant.pythonPath` | A Python with the `lca` package installed: the one `lca doctor` shows, or a clone's `.venv/bin/python` after `uv sync`. Default: `${env:LOCAL_CODE_ASSISTANT_PYTHON\|python3}` |
 | `localCodeAssistant.model` | The Ollama model, unless another installed model is chosen with **Choose Model**. Default: `qwen3:4b` |
 | `localCodeAssistant.toolCalling` | Advanced: `constrained` (default) or `native`, how the model calls tools. Keep `constrained`: `native` is unreliable with small models ([ADR-0002](adr/0002-constrained-json-tool-calling.md), [ADR-0012](adr/0012-one-local-model-qwen3.md)) |
+| `localCodeAssistant.sendWith` | `enter` (default): Enter sends and Shift+Enter starts a new line. `ctrlEnter`: Ctrl+Enter (Cmd+Enter on macOS) sends and Enter starts a new line |
 | `localCodeAssistant.temperature` | Advanced: the model's temperature, from 0 to 1. Default: `0.1`, the only value the evaluation measures ([evals](evals/README.md)) |
 | `localCodeAssistant.workingDirectory` | The folder the agent works in and may change. Default: the first workspace folder |
 | `localCodeAssistant.allowCommands` | Let the agent ask to run programs such as `pytest`, `git` or `npm`. Each command needs your approval. Default: off |
@@ -184,6 +205,7 @@ npm run test:integration  # the extension inside a real VS Code
 - `@` search following file changes
 - the model picker
 - the temperature and tool-calling settings, and Clear History
+- adding the selection and files, and the question about unsaved files
 
 The agent is the real `python -m lca serve --stdio` with `LCA_MOCK_MODEL=1`. `LCA_MOCK_SCRIPT` names a JSON file of replies for the mock to play in order, so a test can make it propose changes. The status bar and the picker talk to a stub Ollama API on a free port. Set `VSCODE_VERSION` to test another version: CI runs 1.85.0 and stable under `xvfb-run`. Locally the test window opens on your screen. The runner is a few lines in `integration/suite/harness.ts` rather than mocha: the current mocha releases fail `npm audit` or are ESM-only.
 

@@ -46,11 +46,12 @@ function loadSidebar(
 type Sidebar = ReturnType<typeof loadSidebar>;
 type Search = { command: string; query: string; requestId: number };
 
-/** Types into the context field and returns the search the sidebar posts after its short delay. */
-async function typeContext({ dom, doc, posted }: Sidebar, value: string): Promise<Search | undefined> {
-  const input = doc.getElementById('context') as HTMLInputElement;
-  input.value = value;
-  input.dispatchEvent(new dom.window.Event('input'));
+/** Types into the prompt, caret at the end, and returns the search the sidebar posts after its short delay. */
+async function typePrompt({ dom, doc, posted }: Sidebar, value: string): Promise<Search | undefined> {
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
+  prompt.value = value;
+  prompt.selectionStart = prompt.selectionEnd = value.length;
+  prompt.dispatchEvent(new dom.window.Event('input'));
   await new Promise((resolve) => setTimeout(resolve, 100));
   return (posted as Search[]).filter((m) => m.command === 'searchFiles').pop();
 }
@@ -63,20 +64,35 @@ function suggestions(doc: Document): string[] {
   return [...doc.querySelectorAll('#context-dropdown .dropdown-item')].map((el) => el.textContent ?? '');
 }
 
-test('typing @ asks the extension to search the workspace', async () => {
+/** The chips' names, as shown. */
+function chips(doc: Document): string[] {
+  return [...doc.querySelectorAll('#chips .chip')].map((el) => (el.querySelector('.chip-label') ?? el).textContent ?? '');
+}
+
+/** Presses a key in the prompt; returns false when the sidebar took it (preventDefault). */
+function press({ dom, doc }: Sidebar, key: string, init: KeyboardEventInit = {}): boolean {
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
+  return prompt.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, cancelable: true, bubbles: true, ...init }));
+}
+
+const runQueries = (posted: unknown[]) => posted.filter((m) => (m as Search).command === 'runQuery') as { data: Record<string, unknown> }[];
+
+// ADR-0028: `@` in the prompt opens the file list; a choice becomes a chip.
+test('typing @ in the prompt asks the extension to search the workspace', async () => {
   const sidebar = loadSidebar();
-  const search = await typeContext(sidebar, 'a note, @ext');
+  const search = await typePrompt(sidebar, 'Explain @ext');
   assert.ok(search);
   assert.equal(search.query, 'ext');
   assert.ok(Number.isInteger(search.requestId));
   sidebar.posted.length = 0;
-  assert.equal(await typeContext(sidebar, 'just a note'), undefined, 'no search without @');
+  assert.equal(await typePrompt(sidebar, 'just a question'), undefined, 'no search without @');
+  assert.equal(await typePrompt(sidebar, 'mail me@example.com'), undefined, 'an @ inside a word is not a mention');
 });
 
-test('a file name containing HTML appears as plain text in the @ suggestions', async () => {
+test('a file name containing HTML appears as plain text in the @ suggestions and on its chip', async () => {
   const sidebar = loadSidebar();
   const { doc } = sidebar;
-  const search = await typeContext(sidebar, '@x');
+  const search = await typePrompt(sidebar, '@x');
   assert.ok(search);
   answer(sidebar, search.requestId, [{ path: XSS_NAME, positions: [0, 1] }]);
 
@@ -87,14 +103,15 @@ test('a file name containing HTML appears as plain text in the @ suggestions', a
   assert.equal(dropdown.querySelectorAll('mark').length, 1, 'matched characters are highlighted');
 
   dropdown.querySelector('.dropdown-item')?.dispatchEvent(new sidebar.dom.window.MouseEvent('mousedown', { cancelable: true }));
-  const input = doc.getElementById('context') as HTMLInputElement;
-  assert.equal(input.value, `@${XSS_NAME}, `, 'the typed @x is replaced by the choice');
+  assert.equal((doc.getElementById('prompt') as HTMLTextAreaElement).value, '', 'the typed @x leaves the prompt');
+  assert.deepEqual(chips(doc), [`@${XSS_NAME}`], 'and becomes a chip');
+  assert.equal(doc.querySelectorAll('#chips img').length, 0);
 });
 
 test('malformed matches are ignored, and only the latest search is shown', async () => {
   const sidebar = loadSidebar();
-  const first = await typeContext(sidebar, '@o');
-  const second = await typeContext(sidebar, '@ok');
+  const first = await typePrompt(sidebar, '@o');
+  const second = await typePrompt(sidebar, '@ok');
   assert.ok(first && second && second.requestId > first.requestId);
   answer(sidebar, first.requestId, [{ path: 'stale.py' }]);
   assert.deepEqual(suggestions(sidebar.doc), []);
@@ -102,40 +119,178 @@ test('malformed matches are ignored, and only the latest search is shown', async
   assert.deepEqual(suggestions(sidebar.doc), ['@ok.py']);
 });
 
-test('arrow keys and Enter pick a suggestion without submitting', async () => {
+test('arrow keys and Enter pick a suggestion without sending, and Escape only closes the list', async () => {
   const sidebar = loadSidebar();
-  const { dom, doc, posted } = sidebar;
-  const search = await typeContext(sidebar, 'keep me, @src');
-  assert.ok(search);
-  answer(sidebar, search.requestId, [{ path: 'src/' }, { path: 'src/app.py' }]);
-  const input = doc.getElementById('context') as HTMLInputElement;
-  const key = (k: string) => input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, cancelable: true }));
+  const { doc, posted } = sidebar;
+  const search = await typePrompt(sidebar, 'Explain @src and more');
+  assert.equal(search, undefined, 'the mention must end at the caret');
+  const caretSearch = await typePrompt(sidebar, 'Explain @src');
+  assert.ok(caretSearch);
+  answer(sidebar, caretSearch.requestId, [{ path: 'src/' }, { path: 'src/app.py' }]);
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
 
-  assert.equal(input.getAttribute('aria-expanded'), 'true');
-  key('ArrowDown');
-  assert.equal(input.getAttribute('aria-activedescendant'), 'suggestion-1');
+  press(sidebar, 'ArrowDown');
+  assert.equal(prompt.getAttribute('aria-activedescendant'), 'suggestion-1');
   posted.length = 0;
-  assert.equal(key('Enter'), false, 'Enter is taken by the dropdown');
-  assert.equal(input.value, 'keep me, @src/app.py, ');
-  assert.equal(posted.filter((m) => (m as Search).command === 'runQuery').length, 0);
-  assert.equal(input.getAttribute('aria-expanded'), 'false');
+  assert.equal(press(sidebar, 'Enter'), false, 'Enter is taken by the list');
+  assert.equal(prompt.value, 'Explain ');
+  assert.deepEqual(chips(doc), ['@src/app.py']);
+  assert.equal(runQueries(posted).length, 0);
+  assert.equal(prompt.hasAttribute('aria-activedescendant'), false);
 
-  const again = await typeContext(sidebar, '@s');
+  const again = await typePrompt(sidebar, 'Explain @s');
   assert.ok(again);
   answer(sidebar, again.requestId, [{ path: 'src/' }]);
-  key('Escape');
+  send(sidebar.dom, { command: 'live', state: 'start', prompt: 'p', startedAt: 0 });
+  posted.length = 0;
+  assert.equal(press(sidebar, 'Escape'), false);
   assert.deepEqual(suggestions(doc), []);
+  assert.deepEqual(posted, [], 'Escape in the list does not stop the request');
 });
 
-test('submitting posts a runQuery message', () => {
-  const { dom, doc, posted } = loadSidebar();
+test('submitting posts the prompt, the chips, the mode, and whether the selection goes', () => {
+  const sidebar = loadSidebar();
+  const { dom, doc, posted } = sidebar;
+  send(dom, { command: 'addContexts', contexts: ['@a.py', '@a.py', 7] });
   (doc.getElementById('prompt') as HTMLTextAreaElement).value = 'Hello';
   doc.getElementById('assistant-form')?.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
-  assert.equal(posted.length, 1);
-  const message = posted[0] as { command: string; data: Record<string, unknown> };
-  assert.equal(message.command, 'runQuery');
-  assert.deepEqual(Object.keys(message.data).sort(), ['contexts', 'mode', 'prompt'], 'no model, tool calling or temperature (ADR-0027)');
-  assert.equal(message.data.mode, 'edit');
+  const [message] = runQueries(posted);
+  assert.deepEqual(Object.keys(message.data).sort(), ['contexts', 'mode', 'prompt', 'selection'], 'no model, tool calling or temperature (ADR-0027)');
+  assert.deepEqual(JSON.parse(JSON.stringify(message.data)), { prompt: 'Hello', contexts: ['@a.py'], mode: 'edit', selection: false });
+
+  send(dom, { command: 'selection', attached: 'a.py#2-4', available: 'a.py#2-4' });
+  assert.deepEqual(chips(doc), ['@a.py', 'a.py#2-4']);
+  assert.equal(doc.getElementById('add-selection'), null, 'the selection added is not offered again');
+  press(sidebar, 'Enter');
+  assert.equal(runQueries(posted)[1].data.selection, true);
+});
+
+test('Enter sends and Shift+Enter does not; with ctrlEnter, only Ctrl+Enter or Cmd+Enter sends', () => {
+  const sidebar = loadSidebar();
+  const { dom, doc, posted } = sidebar;
+  (doc.getElementById('prompt') as HTMLTextAreaElement).value = 'Hello';
+  assert.equal(press(sidebar, 'Enter', { shiftKey: true }), true, 'Shift+Enter starts a new line');
+  assert.equal(press(sidebar, 'Enter', { isComposing: true }), true, 'an input method keeps its Enter');
+  assert.equal(runQueries(posted).length, 0);
+  assert.equal(press(sidebar, 'Enter'), false);
+  assert.equal(runQueries(posted).length, 1);
+
+  send(dom, { command: 'sendWith', value: 'ctrlEnter' });
+  assert.match(doc.getElementById('prompt-keys')?.textContent ?? '', /^Ctrl\+Enter \(Cmd\+Enter on macOS\) sends/);
+  assert.equal(press(sidebar, 'Enter'), true, 'Enter starts a new line');
+  assert.equal(press(sidebar, 'Enter', { ctrlKey: true }), false);
+  assert.equal(press(sidebar, 'Enter', { metaKey: true }), false);
+  assert.equal(runQueries(posted).length, 3);
+});
+
+test('an empty prompt is not sent, nor one while a request runs; Escape stops the request', () => {
+  const sidebar = loadSidebar();
+  const { dom, doc, posted } = sidebar;
+  press(sidebar, 'Enter');
+  assert.equal(runQueries(posted).length, 0, 'nothing to send');
+
+  send(dom, { command: 'live', state: 'start', prompt: 'p', startedAt: 0 });
+  (doc.getElementById('prompt') as HTMLTextAreaElement).value = 'Next';
+  press(sidebar, 'Enter');
+  assert.equal(runQueries(posted).length, 0);
+  assert.equal(doc.getElementById('announcer')?.textContent, 'A request is running. Escape stops it.');
+
+  doc.body.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }));
+  assert.deepEqual(JSON.parse(JSON.stringify(posted.pop())), { command: 'stop' });
+  send(dom, { command: 'live', state: 'end', announce: 'Stopped' });
+  posted.length = 0;
+  doc.body.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }));
+  assert.deepEqual(posted, [], 'with no request running, Escape does nothing');
+});
+
+test('once the request starts, the composer clears; the chips stay when a hidden sidebar is shown again', () => {
+  const { dom, doc } = loadSidebar();
+  send(dom, { command: 'addContexts', contexts: ['@a.py'] });
+  (doc.getElementById('prompt') as HTMLTextAreaElement).value = 'Draft';
+  send(dom, { command: 'hydrate', formState: formState({ prompt: 'old', contexts: ['@old.py'], mode: 'ask' }) });
+  assert.equal((doc.getElementById('prompt') as HTMLTextAreaElement).value, 'Draft', 'the draft is the sidebar’s own');
+  assert.deepEqual(chips(doc), ['@a.py']);
+  assert.equal((doc.getElementById('mode-ask') as HTMLInputElement).checked, true);
+  send(dom, { command: 'sent' });
+  assert.equal((doc.getElementById('prompt') as HTMLTextAreaElement).value, '');
+  assert.deepEqual(chips(doc), []);
+  assert.equal(doc.getElementById('chips')?.classList.contains('hidden'), true);
+});
+
+test('a chip goes with its button or with Backspace in an empty prompt, the selection first', () => {
+  const sidebar = loadSidebar();
+  const { dom, doc, posted } = sidebar;
+  send(dom, { command: 'addContexts', contexts: ['@a.py', '@b.py', '@c.py'] });
+  send(dom, { command: 'selection', attached: `${XSS_NAME}#1`, available: null });
+  assert.equal(doc.querySelectorAll('#chips img').length, 0, 'the selection is named as text');
+  const remove = doc.querySelector('#chips .chip-file .chip-remove') as HTMLButtonElement;
+  assert.equal(remove.getAttribute('aria-label'), 'Remove @a.py');
+  remove.click();
+  assert.deepEqual(chips(doc), ['@b.py', '@c.py', `${XSS_NAME}#1`]);
+  assert.equal(doc.activeElement?.id, 'prompt', 'the caret goes back to the prompt');
+
+  assert.equal(press(sidebar, 'Backspace'), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(posted.pop())), { command: 'removeSelection' });
+  assert.deepEqual(chips(doc), ['@b.py', '@c.py']);
+  press(sidebar, 'Backspace');
+  assert.deepEqual(chips(doc), ['@b.py']);
+  (doc.getElementById('prompt') as HTMLTextAreaElement).value = 'x';
+  assert.equal(press(sidebar, 'Backspace'), true, 'Backspace edits a prompt that has text');
+  assert.deepEqual(chips(doc), ['@b.py']);
+});
+
+test('the editor’s selection is offered as a dashed chip, added only by a click', () => {
+  const { dom, doc, posted } = loadSidebar();
+  send(dom, { command: 'selection', attached: null, available: 'src/app.py#4-6' });
+  const offer = doc.getElementById('add-selection') as HTMLButtonElement;
+  assert.equal(offer.textContent, '+ src/app.py#4-6');
+  assert.equal(offer.getAttribute('aria-label'), 'Add the selection src/app.py#4-6');
+  assert.deepEqual(posted, [], 'nothing is added without the click');
+  offer.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ command: 'addSelection' }]);
+  send(dom, { command: 'selection', attached: null, available: null });
+  assert.equal(doc.getElementById('add-selection'), null);
+  assert.equal(doc.getElementById('chips')?.classList.contains('hidden'), true);
+});
+
+test('Up in an empty prompt brings back earlier requests with their chips; Down goes back', () => {
+  const entry = (prompt: string, contexts?: string[]): QueryResult => ({ response: 'r', cwd: '/w', timestamp: 0, prompt, contexts, model: 'm' });
+  const sidebar = loadSidebar([entry('first', ['@a.py']), entry('second')]);
+  const { dom, doc } = sidebar;
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
+  send(dom, { command: 'addContexts', contexts: ['@draft.py'] });
+
+  assert.equal(press(sidebar, 'ArrowUp'), false);
+  assert.equal(prompt.value, 'second');
+  assert.deepEqual(chips(doc), []);
+  press(sidebar, 'ArrowUp');
+  assert.equal(prompt.value, 'first');
+  assert.deepEqual(chips(doc), ['@a.py']);
+  assert.equal(press(sidebar, 'ArrowUp'), false, 'the oldest stays');
+  assert.equal(prompt.value, 'first');
+  press(sidebar, 'ArrowDown');
+  assert.equal(prompt.value, 'second');
+  press(sidebar, 'ArrowDown');
+  assert.equal(prompt.value, '');
+  assert.deepEqual(chips(doc), ['@draft.py'], 'the chips that were there come back');
+  assert.equal(press(sidebar, 'ArrowDown'), true, 'not recalling: Down is the textarea’s');
+
+  prompt.value = 'typed';
+  assert.equal(press(sidebar, 'ArrowUp'), true, 'a prompt with text keeps its Up');
+  assert.equal(prompt.value, 'typed');
+});
+
+test('the @ button starts a mention at the caret', async () => {
+  const sidebar = loadSidebar();
+  const { doc, posted } = sidebar;
+  const prompt = doc.getElementById('prompt') as HTMLTextAreaElement;
+  prompt.value = 'Explain';
+  prompt.selectionStart = prompt.selectionEnd = 7;
+  (doc.getElementById('add-file') as HTMLButtonElement).click();
+  assert.equal(prompt.value, 'Explain @');
+  assert.equal(doc.activeElement, prompt);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual((posted as Search[]).filter((m) => m.command === 'searchFiles').map((m) => m.query), ['']);
 });
 
 // ADR-0024: Ask or Edit, kept by the extension for this workspace.
@@ -201,7 +356,9 @@ test('the live view shows the prompt, a row per action and the streamed answer',
 
 test('the header shows the elapsed time and the current action', async () => {
   const { dom, doc } = loadSidebar();
-  live(dom, { state: 'start', prompt: 'p', startedAt: Date.now() - 42_000, action: 'Reading the request' });
+  // Half a second into the 42nd second: the tick is timed by the monotonic
+  // clock but shows Date.now(), so a whole second can read as 999 ms.
+  live(dom, { state: 'start', prompt: 'p', startedAt: Date.now() - 42_500, action: 'Reading the request' });
   assert.equal(doc.getElementById('live-clock')?.textContent, '0:42', 'counted from the start of the run');
   assert.equal(doc.getElementById('live-action')?.textContent, 'Reading the request');
   live(dom, { state: 'action', text: 'Reading math_ops.py' });
@@ -534,8 +691,9 @@ test('Copy confirms on its own button, and Edit prompt fills the form', () => {
   const { dom, doc } = loadSidebar([entry]);
   send(dom, { command: 'copied', index: 0 });
   assert.equal(doc.querySelector('.entry .copy')?.textContent, 'Copied');
-  send(dom, { command: 'setPrompt', prompt: 'Add a function', contexts: ['@a.py', 3] });
+  send(dom, { command: 'setPrompt', prompt: 'Add a function', contexts: ['@a.py', 3, 'a note'] });
   assert.equal((doc.getElementById('prompt') as HTMLTextAreaElement).value, 'Add a function');
-  assert.equal((doc.getElementById('context') as HTMLInputElement).value, '@a.py');
+  assert.deepEqual(chips(doc), ['@a.py', 'a note'], 'a note kept by an older request is a chip too');
+  assert.equal(doc.querySelector('#chips .chip-note .chip-label')?.textContent, 'a note');
   assert.equal(doc.activeElement?.id, 'prompt');
 });
