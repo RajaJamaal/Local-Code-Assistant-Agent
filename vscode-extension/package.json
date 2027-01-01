@@ -335,9 +335,9 @@
     "globals": "^17.15.1",
     "jsdom": "^31.3.0",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.77.0"
+    "typescript-eslint": "^8.79.0"
   },
   "dependencies": {
-    "markdown-it": "^15.2.0"
+    "markdown-it": "^15.2.2"
   }
 }
